@@ -1407,6 +1407,10 @@ static int spi_imx_sdma_init(struct device *dev, struct spi_imx_data *spi_imx,
 
 	spi_imx->wml = spi_imx->devtype_data->fifo_size / 2;
 
+	/* A node that names no DMA channel runs by interrupt: none is requested */
+	if (!of_property_present(dev->of_node, "dmas"))
+		return -ENODEV;
+
 	/* Prepare for TX DMA: */
 	controller->dma_tx = dma_request_chan(dev, "tx");
 	if (IS_ERR(controller->dma_tx)) {
