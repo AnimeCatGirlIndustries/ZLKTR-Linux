@@ -50,9 +50,10 @@ def test_a_build_is_published_once_under_its_key_and_its_commit(source, capsys):
     assert cli.main(['build', '--variants', 'utility', 'recovery']) == 0
     build_key = capsys.readouterr().out.strip()
     commit = subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-    assert build_key == store.key(commit, 'sha256:' + 'a' * 64, ['recovery', 'utility'])
+    tree = store.inputs(subprocess.run(['git', '-C', str(repo), 'ls-tree', '-r', '--full-tree', commit], capture_output=True, text=True).stdout)
+    assert build_key == store.key(tree, 'sha256:' + 'a' * 64, ['recovery', 'utility'])
     record = json.loads((store.STORE / build_key / 'manifest.json').read_text())
-    assert record['source'] == {'commit': commit, 'branch': 'xdj-xz/7.3', 'upstream': 'v7.3.4', 'modified': False}
+    assert record['source'] == {'commit': commit, 'inputs': tree, 'branch': 'xdj-xz/7.3', 'upstream': 'v7.3.4', 'modified': False}
     assert record['toolchain']['compiler'] == COMPILER and set(record['variants']) == {'utility', 'recovery'}
     assert (store.STORE / 'by-commit' / commit).resolve() == (store.STORE / build_key).resolve()
     assert not [p for p in store.STORE.iterdir() if p.name.startswith('.')]
@@ -65,7 +66,7 @@ def test_a_consumer_names_a_key_or_commit_and_gets_checked_files(source, capsys)
     cli.main(['build', '--variants', 'utility'])
     build_key = capsys.readouterr().out.strip()
     commit = subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-    for name in (build_key, commit, commit[:12]):
+    for name in (build_key, build_key[:12], commit, commit[:12]):
         assert cli.main(['path', name, 'utility']) == 0
         assert capsys.readouterr().out.strip() == str(store.STORE / build_key / 'utility')
     assert cli.main(['require', commit, 'utility', 'zImage', 'imx6q-xdj-xz-emu.dtb']) == 0
@@ -73,7 +74,7 @@ def test_a_consumer_names_a_key_or_commit_and_gets_checked_files(source, capsys)
     (store.STORE / build_key / 'utility' / 'zImage').write_text('changed')
     assert cli.main(['require', build_key, 'utility']) == 1 and 'not the file the manifest records' in capsys.readouterr().err
     assert cli.main(['require', build_key, 'utility', 'config']) == 0
-    assert cli.main(['path', 'f' * 12, 'utility']) == 1 and 'no build' in capsys.readouterr().err
+    assert cli.main(['path', 'f' * 12, 'utility']) == 1 and 'neither a key nor a commit' in capsys.readouterr().err
 
 
 def test_only_a_clean_tree_is_built(source, capsys):
@@ -115,3 +116,20 @@ def test_a_manifest_that_is_not_its_entrys_is_refused(source, capsys):
     record['key'] = 'b' * 64
     path.write_text(json.dumps(record))
     assert cli.main(['require', build_key, 'utility']) == 1 and 'not this entry' in capsys.readouterr().err
+
+
+def test_a_change_to_xzk_alone_keeps_the_key(source, capsys):
+    repo, calls = source
+    cli.main(['key'])
+    before = capsys.readouterr().out.strip()
+    (repo / 'xz' / 'src').mkdir(parents=True)
+    (repo / 'xz' / 'src' / 'tool.py').write_text('a change to the tool')
+    (repo / 'xz' / 'README.md').write_text('a change to its documentation')
+    subprocess.run(['git', '-C', str(repo), 'add', '-A'], check=True)
+    subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'tooling'], check=True)
+    cli.main(['key'])
+    assert capsys.readouterr().out.strip() == before
+    (repo / 'Makefile').write_text('VERSION = 8\n')
+    subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'kernel'], check=True)
+    cli.main(['key'])
+    assert capsys.readouterr().out.strip() != before

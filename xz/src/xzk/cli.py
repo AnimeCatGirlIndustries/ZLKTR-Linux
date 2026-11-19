@@ -55,14 +55,15 @@ def build(variants):
     if git('status', '--porcelain'):
         raise store.Refused('the checkout has changes: only a clean tree is built into the store')
     commit, digest = git('rev-parse', 'HEAD'), image()
-    build_key = store.key(commit, digest, variants)
+    tree = store.inputs(git('ls-tree', '-r', '--full-tree', commit))
+    build_key = store.key(tree, digest, variants)
     if (store.STORE / build_key / 'manifest.json').is_file():
         return build_key, False
     store.STORE.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix=f'.{build_key[:12]}-', dir=store.STORE))
     try:
         run_build(out, variants, build_key, digest)
-        record = store.manifest(out, build_key=build_key, commit=commit, branch=git('rev-parse', '--abbrev-ref', 'HEAD'),
+        record = store.manifest(out, build_key=build_key, commit=commit, tree=tree, branch=git('rev-parse', '--abbrev-ref', 'HEAD'),
                                 upstream=git('describe', '--tags', '--abbrev=0'), image=digest, variants=variants,
                                 holder=os.environ.get('XZII_HOLDER', 'unnamed'))
         store.publish(out, record)
@@ -92,7 +93,8 @@ def main(argv=None):
             build_key, made = build(args.variants)
             print(build_key if made else f'{build_key} (already in the store)')
         elif args.verb == 'key':
-            print(store.key(git('rev-parse', args.commit or 'HEAD'), image(), args.variants))
+            listing = git('ls-tree', '-r', '--full-tree', git('rev-parse', args.commit or 'HEAD'))
+            print(store.key(store.inputs(listing), image(), args.variants))
         elif args.verb == 'path':
             entry, _ = store.require(args.name, args.variant)
             print(entry / args.variant)

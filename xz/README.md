@@ -50,10 +50,13 @@ The store is `$XZK_STORE`, default `/Volumes/PMD/build/kernel`:
 - `<key>/manifest.json` and `<key>/<variant>/...`, with the files `build.sh` leaves;
 - `by-commit/<commit> -> <key>`.
 
-The key is the SHA-256 of the commit, the image ID and the variant list, all known before
-anything is built. The manifest (`schema` 1, `kind` `kernel`) records:
+The key is the SHA-256 of the build's inputs, the image ID and the variant list, all known
+before anything is built. The inputs are the commit's tree without xzk's own files (`xz/src/`,
+`xz/tests/`, `xz/pyproject.toml`, `xz/uv.lock`, `xz/.gitignore`, this README). So a change to the
+tool or its documentation keeps the key, and any other change makes a new one. A key, or a commit,
+can be given by a prefix of at least 7 hex digits that fits exactly one build. The manifest (`schema` 1, `kind` `kernel`) records:
 
-- the source: commit, branch, upstream tag, `modified: false`;
+- the source: commit, input digest, branch, upstream tag, `modified: false`;
 - the image and the compiler, which must be the same in every variant's config;
 - each variant's release and its files, with kind, bytes and SHA-256.
 

@@ -6,9 +6,11 @@
                                imx6q-xdj-xz.dtb, imx6q-xdj-xz-emu.dtb, drivers.json, modules/*.ko
     $XZK_STORE/by-commit/<commit> -> ../<key>
 
-The key is the SHA-256 of the branch commit, the build image's digest and the variant list: all of
-it known before anything is built. The image fixes the compiler; its version text is recorded in the
-manifest and must be the same in every variant. Only a clean tree is built into the store.
+The key is the SHA-256 of the build's inputs, the build image's digest and the variant list, all
+known before anything is built. The inputs are the commit's tree without xzk's own files (TOOLING),
+so a change to this tool or its documentation never makes a new key for the same kernel. The image
+fixes the compiler; its version text is recorded in the manifest and must be the same in every
+variant. Only a clean tree is built into the store.
 
 A consumer names a key or a commit and is refused unless the manifest says that key, the source was
 not modified, and every artifact it uses has the manifest's hash. Nothing is found by "latest".
@@ -26,7 +28,15 @@ VARIANTS = ('release', 'utility', 'recovery', 'recovery-stock')
 KINDS = {'zImage': 'kernel', 'config': 'kernel-config', 'System.map': 'system-map', 'version.txt': 'version',
          'imx6q-xdj-xz.dtb': 'hardware-tree', 'imx6q-xdj-xz-emu.dtb': 'emulator-tree', 'drivers.json': 'drivers'}
 KEY = re.compile(r'[0-9a-f]{64}')
-COMMIT = re.compile(r'[0-9a-f]{7,40}')
+HEX = re.compile(r'[0-9a-f]{7,64}')
+# xzk's own files: not inputs of the kernel build
+TOOLING = ('xz/src/', 'xz/tests/', 'xz/pyproject.toml', 'xz/uv.lock', 'xz/.gitignore', 'xz/README.md')
+
+
+def inputs(listing):
+    """The SHA-256 of a `git ls-tree -r --full-tree` listing without xzk's own files."""
+    kept = [line for line in listing.splitlines() if not line.split('\t', 1)[1].startswith(TOOLING)]
+    return hashlib.sha256('\n'.join(kept).encode()).hexdigest()
 
 
 class Refused(Exception):
@@ -41,14 +51,14 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def key(commit, image, variants):
+def key(tree, image, variants):
     """The store key of a build: what it is built from, all known before it is built."""
-    if not re.fullmatch(r'[0-9a-f]{40}', commit):
-        raise Refused(f'not a full commit: {commit}')
+    if not KEY.fullmatch(tree):
+        raise Refused(f'not an input digest: {tree}')
     unknown = [v for v in variants if v not in VARIANTS]
     if unknown or not variants:
         raise Refused(f'unknown variant(s): {", ".join(unknown) or "none given"}')
-    text = json.dumps({'commit': commit, 'image': image, 'variants': sorted(variants)}, sort_keys=True)
+    text = json.dumps({'inputs': tree, 'image': image, 'variants': sorted(variants)}, sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -64,7 +74,7 @@ def artifacts(directory, variant):
             for name, kind in found]
 
 
-def manifest(directory, *, build_key, commit, branch, upstream, image, variants, holder):
+def manifest(directory, *, build_key, commit, tree, branch, upstream, image, variants, holder):
     """The manifest of a finished build in `directory`, checked against what the build left."""
     toolchain = (Path(directory) / 'toolchain.txt').read_text().strip() if (Path(directory) / 'toolchain.txt').is_file() else ''
     if not toolchain:
@@ -79,7 +89,7 @@ def manifest(directory, *, build_key, commit, branch, upstream, image, variants,
         each[variant] = dict(release=(Path(directory) / variant / 'version.txt').read_text().strip(),
                              artifacts=artifacts(directory, variant))
     return dict(schema=1, kind='kernel', key=build_key,
-                source=dict(commit=commit, branch=branch, upstream=upstream, modified=False),
+                source=dict(commit=commit, inputs=tree, branch=branch, upstream=upstream, modified=False),
                 toolchain=dict(image=image, compiler=toolchain),
                 built=dict(by=holder, reproducible=True, source_date_epoch=0), variants=each)
 
@@ -103,18 +113,17 @@ def publish(directory, record, store=None):
 
 
 def resolve(name, store=None):
-    """The store entry a key or commit names. A commit must be unambiguous."""
+    """The store entry a key or a commit names, whole or by a prefix of at least 7 hex digits that fits
+    exactly one entry."""
     store = Path(store or STORE)
-    if KEY.fullmatch(name):
-        entry = store / name
-    elif COMMIT.fullmatch(name):
-        links = store / 'by-commit'
-        matches = [p for p in links.iterdir() if p.name.startswith(name)] if links.is_dir() else []
-        if len(matches) != 1:
-            raise Refused(f'commit {name}: {"no build" if not matches else "more than one build"} in the store')
-        entry = matches[0].resolve()
-    else:
+    if not HEX.fullmatch(name):
         raise Refused(f'not a key or a commit: {name}')
+    entries = {p.resolve() for p in store.iterdir() if KEY.fullmatch(p.name) and p.name.startswith(name)} if store.is_dir() else set()
+    links = store / 'by-commit'
+    entries |= {p.resolve() for p in links.iterdir() if p.name.startswith(name)} if links.is_dir() else set()
+    if len(entries) != 1:
+        raise Refused(f'{name}: {"neither a key nor a commit of a build" if not entries else "fits more than one build"} in the store')
+    entry = entries.pop()
     if not (entry / 'manifest.json').is_file():
         raise Refused(f'{name}: no build in the store')
     return entry
