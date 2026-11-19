@@ -32,3 +32,36 @@ A build is named by a key over this branch's commit, the container's image ID an
 variants, and is kept once in the store; `xzk build` runs `build.sh` under the `kernel-build`
 lease. The same inputs give the same bytes: no host, user, time or build count goes into the
 image, and `LOCALVERSION` is set, empty, so the release stays `7.3.4` past the tag.
+
+## The store and `xzk`
+
+`xzk` (`src/xzk/`, a uv project in this directory) builds this branch's commit into the kernel
+store and gives consumers its files only after checking them.
+
+```sh
+uv run --project xz xzk build [--variants release utility recovery recovery-stock]
+uv run --project xz xzk key [COMMIT]                         # the key a build would have; builds nothing
+uv run --project xz xzk path KEY|COMMIT VARIANT              # the variant's directory, after the checks
+uv run --project xz xzk require KEY|COMMIT VARIANT [FILE ...]  # the checks alone: exit 0, or 1 and why
+```
+
+The store is `$XZK_STORE`, default `/Volumes/PMD/build/kernel`:
+
+- `<key>/manifest.json` and `<key>/<variant>/...`, with the files `build.sh` leaves;
+- `by-commit/<commit> -> <key>`.
+
+The key is the SHA-256 of the commit, the image ID and the variant list, all known before
+anything is built. The manifest (`schema` 1, `kind` `kernel`) records:
+
+- the source: commit, branch, upstream tag, `modified: false`;
+- the image and the compiler, which must be the same in every variant's config;
+- each variant's release and its files, with kind, bytes and SHA-256.
+
+`xzk build` refuses a tree with changes and does nothing when the key is already in the store.
+Otherwise it runs `build.sh` in the container under xzii-services' `kernel-build` lease, into a
+temporary directory in the store. That directory becomes `<key>` once the manifest is written; an
+entry is never changed afterwards. A consumer names a key or a commit. It is refused unless the
+manifest is that entry's, the source was not modified, and every file it uses has the manifest's
+hash. Nothing is found by "latest".
+
+Tests use a stand-in build (no Docker, no kernel): `uv run --project xz pytest -q`.

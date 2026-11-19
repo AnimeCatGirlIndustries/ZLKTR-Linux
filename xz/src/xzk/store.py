@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""The kernel store: one build per set of inputs, each written once, with a manifest.
+
+    $XZK_STORE/<key>/manifest.json
+    $XZK_STORE/<key>/<variant>/zImage, config, System.map, version.txt,
+                               imx6q-xdj-xz.dtb, imx6q-xdj-xz-emu.dtb, drivers.json, modules/*.ko
+    $XZK_STORE/by-commit/<commit> -> ../<key>
+
+The key is the SHA-256 of the branch commit, the build image's digest and the variant list: all of
+it known before anything is built. The image fixes the compiler; its version text is recorded in the
+manifest and must be the same in every variant. Only a clean tree is built into the store.
+
+A consumer names a key or a commit and is refused unless the manifest says that key, the source was
+not modified, and every artifact it uses has the manifest's hash. Nothing is found by "latest".
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+from pathlib import Path
+
+STORE = Path(os.environ.get('XZK_STORE', '/Volumes/PMD/build/kernel'))
+VARIANTS = ('release', 'utility', 'recovery', 'recovery-stock')
+# Each output file of a variant and its kind; modules/*.ko may be absent (a driver built in).
+KINDS = {'zImage': 'kernel', 'config': 'kernel-config', 'System.map': 'system-map', 'version.txt': 'version',
+         'imx6q-xdj-xz.dtb': 'hardware-tree', 'imx6q-xdj-xz-emu.dtb': 'emulator-tree', 'drivers.json': 'drivers'}
+KEY = re.compile(r'[0-9a-f]{64}')
+COMMIT = re.compile(r'[0-9a-f]{7,40}')
+
+
+class Refused(Exception):
+    """Something the store does not give or take; the text says why."""
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as file:
+        for block in iter(lambda: file.read(1 << 20), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def key(commit, image, variants):
+    """The store key of a build: what it is built from, all known before it is built."""
+    if not re.fullmatch(r'[0-9a-f]{40}', commit):
+        raise Refused(f'not a full commit: {commit}')
+    unknown = [v for v in variants if v not in VARIANTS]
+    if unknown or not variants:
+        raise Refused(f'unknown variant(s): {", ".join(unknown) or "none given"}')
+    text = json.dumps({'commit': commit, 'image': image, 'variants': sorted(variants)}, sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def artifacts(directory, variant):
+    """[{path, kind, bytes, sha256}] of one variant's outputs; refused when a required file is missing."""
+    base = Path(directory) / variant
+    missing = [name for name in KINDS if not (base / name).is_file()]
+    if missing:
+        raise Refused(f'{variant}: the build left no {", ".join(missing)}')
+    found = [(name, kind) for name, kind in KINDS.items()]
+    found += [(f'modules/{p.name}', 'module') for p in sorted((base / 'modules').glob('*.ko'))] if (base / 'modules').is_dir() else []
+    return [dict(path=f'{variant}/{name}', kind=kind, bytes=(base / name).stat().st_size, sha256=sha256(base / name))
+            for name, kind in found]
+
+
+def manifest(directory, *, build_key, commit, branch, upstream, image, variants, holder):
+    """The manifest of a finished build in `directory`, checked against what the build left."""
+    toolchain = (Path(directory) / 'toolchain.txt').read_text().strip() if (Path(directory) / 'toolchain.txt').is_file() else ''
+    if not toolchain:
+        raise Refused('the build left no toolchain.txt (CONFIG_CC_VERSION_TEXT)')
+    each = {}
+    for variant in variants:
+        config = (Path(directory) / variant / 'config')
+        cc = next((line.split('=', 1)[1].strip('"') for line in config.read_text().splitlines()
+                   if line.startswith('CONFIG_CC_VERSION_TEXT=')), None) if config.is_file() else None
+        if cc != toolchain:
+            raise Refused(f'{variant} was built by "{cc}", not the toolchain.txt compiler "{toolchain}"')
+        each[variant] = dict(release=(Path(directory) / variant / 'version.txt').read_text().strip(),
+                             artifacts=artifacts(directory, variant))
+    return dict(schema=1, kind='kernel', key=build_key,
+                source=dict(commit=commit, branch=branch, upstream=upstream, modified=False),
+                toolchain=dict(image=image, compiler=toolchain),
+                built=dict(by=holder, reproducible=True, source_date_epoch=0), variants=each)
+
+
+def publish(directory, record, store=None):
+    """Move a finished build into the store under its key, once; link its commit to it. Returns the entry."""
+    store = Path(store or STORE)
+    target = store / record['key']
+    (Path(directory) / 'manifest.json').write_text(json.dumps(record, indent=2, sort_keys=True) + '\n')
+    if target.exists():
+        shutil.rmtree(directory)
+    else:
+        os.rename(directory, target)
+    links = store / 'by-commit'
+    links.mkdir(exist_ok=True)
+    temporary = links / f'.{record["source"]["commit"]}.{os.getpid()}'
+    temporary.unlink(missing_ok=True)
+    temporary.symlink_to(Path('..') / record['key'])
+    os.replace(temporary, links / record['source']['commit'])
+    return target
+
+
+def resolve(name, store=None):
+    """The store entry a key or commit names. A commit must be unambiguous."""
+    store = Path(store or STORE)
+    if KEY.fullmatch(name):
+        entry = store / name
+    elif COMMIT.fullmatch(name):
+        links = store / 'by-commit'
+        matches = [p for p in links.iterdir() if p.name.startswith(name)] if links.is_dir() else []
+        if len(matches) != 1:
+            raise Refused(f'commit {name}: {"no build" if not matches else "more than one build"} in the store')
+        entry = matches[0].resolve()
+    else:
+        raise Refused(f'not a key or a commit: {name}')
+    if not (entry / 'manifest.json').is_file():
+        raise Refused(f'{name}: no build in the store')
+    return entry
+
+
+def require(name, variant, names=(), store=None):
+    """(entry, manifest) after the consumer's checks: the manifest names its own key, the source was not
+    modified, and each artifact used (all of the variant's, by default) has the manifest's hash."""
+    entry = resolve(name, store)
+    record = json.loads((entry / 'manifest.json').read_text())
+    if record.get('schema') != 1 or record.get('kind') != 'kernel' or record.get('key') != entry.name:
+        raise Refused(f'{entry}: the manifest is not this entry\'s')
+    if record['source']['modified']:
+        raise Refused(f'{entry}: built from a modified tree')
+    if variant not in record['variants']:
+        raise Refused(f'{entry.name[:12]} has no {variant} variant (it has {", ".join(record["variants"])})')
+    listed = {a['path'].split('/', 1)[1]: a for a in record['variants'][variant]['artifacts']}
+    wanted = list(names) or list(listed)
+    for item in wanted:
+        artifact = listed.get(item)
+        if artifact is None:
+            raise Refused(f'{variant} has no {item}')
+        path = entry / artifact['path']
+        if not path.is_file() or path.stat().st_size != artifact['bytes'] or sha256(path) != artifact['sha256']:
+            raise Refused(f'{path} is not the file the manifest records')
+    return entry, record

@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""xzk: the XDJ-XZ kernel's builds.
+
+    xzk build [--variants V ...]            build this checkout's commit into the store; prints the key
+    xzk key [COMMIT] [--variants V ...]      the key a build would have; builds nothing
+    xzk path KEY|COMMIT VARIANT             the variant's directory, after the consumer's checks
+    xzk require KEY|COMMIT VARIANT [FILE ...]   the consumer's checks alone: exit 0, or 1 and why
+
+A build runs xz/build.sh in the build image (xz/kbuild.Dockerfile), under xzii-services' kernel-build
+lease, into a temporary directory in the store, which becomes the entry once its manifest is written.
+xz/build.sh is given VARIANTS and OUT, and writes OUT/<variant>/... and OUT/toolchain.txt.
+"""
+import argparse
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from xzk import store
+
+SOURCE = Path(os.environ.get("XZK_SOURCE", Path(__file__).resolve().parents[3]))
+XS = Path(os.environ.get('XZII_SERVICES', SOURCE.parent / 'xzii-services')) / '.venv' / 'bin' / 'xs'
+IMAGE_TAG = 'xz-kbuild'
+
+
+def git(*args):
+    return subprocess.run(['git', '-C', str(SOURCE), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def image():
+    """The build image's digest: built from xz/kbuild.Dockerfile (cached after the first time)."""
+    done = subprocess.run(['docker', 'build', '-q', '-t', IMAGE_TAG, '-f', str(SOURCE / 'xz' / 'kbuild.Dockerfile'), str(SOURCE / 'xz')],
+                          capture_output=True, text=True)
+    if done.returncode:
+        raise store.Refused(f'the build image did not build: {done.stderr.strip()[-300:]}')
+    return done.stdout.strip()
+
+
+def run_build(out, variants, build_key, digest):
+    """xz/build.sh in the build image, writing into `out`, under the kernel-build lease."""
+    objects = SOURCE / 'build' / 'kobj'
+    objects.mkdir(parents=True, exist_ok=True)
+    line = [str(XS), 'lease', 'run', 'kernel-build', '--for', f'xzk build {build_key[:12]}', '--',
+            'docker', 'run', '--rm', '-v', f'{SOURCE}:/src:ro', '-v', f'{out}:/out', '-v', f'{objects}:/kobj',
+            '-e', f'VARIANTS={" ".join(variants)}', '-e', 'OUT=/out', '-e', 'KOBJ=/kobj', digest, 'sh', '/src/xz/build.sh']
+    done = subprocess.run(line)
+    if done.returncode == 75:
+        raise store.Refused('another holder has the kernel-build lease: xs lease status says who')
+    if done.returncode:
+        raise store.Refused(f'xz/build.sh failed (exit {done.returncode})')
+
+
+def build(variants):
+    if git('status', '--porcelain'):
+        raise store.Refused('the checkout has changes: only a clean tree is built into the store')
+    commit, digest = git('rev-parse', 'HEAD'), image()
+    build_key = store.key(commit, digest, variants)
+    if (store.STORE / build_key / 'manifest.json').is_file():
+        return build_key, False
+    store.STORE.mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix=f'.{build_key[:12]}-', dir=store.STORE))
+    try:
+        run_build(out, variants, build_key, digest)
+        record = store.manifest(out, build_key=build_key, commit=commit, branch=git('rev-parse', '--abbrev-ref', 'HEAD'),
+                                upstream=git('describe', '--tags', '--abbrev=0'), image=digest, variants=variants,
+                                holder=os.environ.get('XZII_HOLDER', 'unnamed'))
+        store.publish(out, record)
+    finally:
+        if out.exists():
+            subprocess.run(['rm', '-rf', str(out)], check=False)
+    return build_key, True
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog='xzk', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    verbs = parser.add_subparsers(dest='verb', required=True)
+    built = verbs.add_parser('build', help='build this checkout into the store')
+    built.add_argument('--variants', nargs='+', default=list(store.VARIANTS), choices=store.VARIANTS)
+    keyed = verbs.add_parser('key', help='the key a build would have')
+    keyed.add_argument('commit', nargs='?')
+    keyed.add_argument('--variants', nargs='+', default=list(store.VARIANTS), choices=store.VARIANTS)
+    for name in ('path', 'require'):
+        sub = verbs.add_parser(name)
+        sub.add_argument('name', help='a store key or a commit')
+        sub.add_argument('variant', choices=store.VARIANTS)
+        if name == 'require':
+            sub.add_argument('files', nargs='*', help='only these files of the variant (default: all)')
+    args = parser.parse_args(argv)
+    try:
+        if args.verb == 'build':
+            build_key, made = build(args.variants)
+            print(build_key if made else f'{build_key} (already in the store)')
+        elif args.verb == 'key':
+            print(store.key(git('rev-parse', args.commit or 'HEAD'), image(), args.variants))
+        elif args.verb == 'path':
+            entry, _ = store.require(args.name, args.variant)
+            print(entry / args.variant)
+        else:
+            store.require(args.name, args.variant, args.files)
+    except store.Refused as refusal:
+        print(f'xzk: {refusal}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

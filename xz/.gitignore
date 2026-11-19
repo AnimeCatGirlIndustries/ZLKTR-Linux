@@ -1,0 +1,4 @@
+# xzk: its environment and caches
+/.venv/
+/.cache/
+__pycache__/

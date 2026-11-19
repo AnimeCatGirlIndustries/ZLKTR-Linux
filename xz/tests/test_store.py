@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""The store and xzk with a stand-in build: no Docker, no kernel."""
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from xzk import cli, store
+
+COMPILER = 'arm-linux-gnueabihf-gcc (Debian 14.2.0-19) 14.2.0'
+
+
+def fake_build(out, variants, build_key, digest, modules=True):
+    for variant in variants:
+        base = Path(out) / variant
+        (base / 'modules').mkdir(parents=True)
+        for name in store.KINDS:
+            (base / name).write_text(f'{variant} {name}')
+        (base / 'config').write_text(f'CONFIG_ARM=y\nCONFIG_CC_VERSION_TEXT="{COMPILER}"\n')
+        (base / 'version.txt').write_text('7.3.4\n')
+        if modules:
+            (base / 'modules' / 'mculink.ko').write_bytes(b'module')
+    (Path(out) / 'toolchain.txt').write_text(COMPILER + '\n')
+
+
+@pytest.fixture
+def source(tmp_path, monkeypatch):
+    repo = tmp_path / 'xz-linux'
+    repo.mkdir()
+    subprocess.run(['git', 'init', '-q', '-b', 'xdj-xz/7.3', str(repo)], check=True)
+    (repo / 'Makefile').write_text('VERSION = 7\n')
+    subprocess.run(['git', '-C', str(repo), 'add', '-A'], check=True)
+    subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'v7.3.4'], check=True)
+    subprocess.run(['git', '-C', str(repo), 'tag', 'v7.3.4'], check=True)
+    monkeypatch.setattr(cli, 'SOURCE', repo)
+    monkeypatch.setattr(store, 'STORE', tmp_path / 'store')
+    monkeypatch.setattr(cli, 'image', lambda: 'sha256:' + 'a' * 64)
+    calls = []
+
+    def run(out, variants, build_key, digest):
+        calls.append(variants)
+        fake_build(out, variants, build_key, digest)
+    monkeypatch.setattr(cli, 'run_build', run)
+    return repo, calls
+
+
+def test_a_build_is_published_once_under_its_key_and_its_commit(source, capsys):
+    repo, calls = source
+    assert cli.main(['build', '--variants', 'utility', 'recovery']) == 0
+    build_key = capsys.readouterr().out.strip()
+    commit = subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    assert build_key == store.key(commit, 'sha256:' + 'a' * 64, ['recovery', 'utility'])
+    record = json.loads((store.STORE / build_key / 'manifest.json').read_text())
+    assert record['source'] == {'commit': commit, 'branch': 'xdj-xz/7.3', 'upstream': 'v7.3.4', 'modified': False}
+    assert record['toolchain']['compiler'] == COMPILER and set(record['variants']) == {'utility', 'recovery'}
+    assert (store.STORE / 'by-commit' / commit).resolve() == (store.STORE / build_key).resolve()
+    assert not [p for p in store.STORE.iterdir() if p.name.startswith('.')]
+    assert cli.main(['build', '--variants', 'recovery', 'utility']) == 0
+    assert 'already in the store' in capsys.readouterr().out and len(calls) == 1
+
+
+def test_a_consumer_names_a_key_or_commit_and_gets_checked_files(source, capsys):
+    repo, _ = source
+    cli.main(['build', '--variants', 'utility'])
+    build_key = capsys.readouterr().out.strip()
+    commit = subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    for name in (build_key, commit, commit[:12]):
+        assert cli.main(['path', name, 'utility']) == 0
+        assert capsys.readouterr().out.strip() == str(store.STORE / build_key / 'utility')
+    assert cli.main(['require', commit, 'utility', 'zImage', 'imx6q-xdj-xz-emu.dtb']) == 0
+    assert cli.main(['require', build_key, 'release']) == 1 and 'no release variant' in capsys.readouterr().err
+    (store.STORE / build_key / 'utility' / 'zImage').write_text('changed')
+    assert cli.main(['require', build_key, 'utility']) == 1 and 'not the file the manifest records' in capsys.readouterr().err
+    assert cli.main(['require', build_key, 'utility', 'config']) == 0
+    assert cli.main(['path', 'f' * 12, 'utility']) == 1 and 'no build' in capsys.readouterr().err
+
+
+def test_only_a_clean_tree_is_built(source, capsys):
+    repo, calls = source
+    (repo / 'Makefile').write_text('VERSION = 8\n')
+    assert cli.main(['build']) == 1 and 'changes' in capsys.readouterr().err and not calls
+
+
+def test_a_build_that_leaves_less_or_another_compiler_publishes_nothing(source, monkeypatch, capsys):
+    repo, _ = source
+
+    def short(out, variants, build_key, digest):
+        fake_build(out, variants, build_key, digest)
+        (Path(out) / variants[0] / 'imx6q-xdj-xz-emu.dtb').unlink()
+    monkeypatch.setattr(cli, 'run_build', short)
+    assert cli.main(['build', '--variants', 'utility']) == 1 and 'left no imx6q-xdj-xz-emu.dtb' in capsys.readouterr().err
+
+    def other(out, variants, build_key, digest):
+        fake_build(out, variants, build_key, digest)
+        (Path(out) / 'toolchain.txt').write_text('another compiler\n')
+    monkeypatch.setattr(cli, 'run_build', other)
+    assert cli.main(['build', '--variants', 'utility']) == 1 and 'not the toolchain.txt compiler' in capsys.readouterr().err
+    assert not store.STORE.exists() or not any(store.STORE.iterdir())
+
+
+def test_a_built_in_driver_needs_no_modules(source, monkeypatch, capsys):
+    monkeypatch.setattr(cli, 'run_build', lambda out, variants, k, d: fake_build(out, variants, k, d, modules=False))
+    assert cli.main(['build', '--variants', 'release']) == 0
+    build_key = capsys.readouterr().out.strip()
+    kinds = {a['kind'] for a in json.loads((store.STORE / build_key / 'manifest.json').read_text())['variants']['release']['artifacts']}
+    assert 'module' not in kinds and 'kernel' in kinds
+
+
+def test_a_manifest_that_is_not_its_entrys_is_refused(source, capsys):
+    cli.main(['build', '--variants', 'utility'])
+    build_key = capsys.readouterr().out.strip()
+    path = store.STORE / build_key / 'manifest.json'
+    record = json.loads(path.read_text())
+    record['key'] = 'b' * 64
+    path.write_text(json.dumps(record))
+    assert cli.main(['require', build_key, 'utility']) == 1 and 'not this entry' in capsys.readouterr().err
