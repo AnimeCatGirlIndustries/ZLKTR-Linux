@@ -1,0 +1,260 @@
+# kernel: tasks and their state. docs/status/ is generated from this file by
+# tools/docs/build.py; the fields are described in docs/README.md, Status.
+owner = "xzii - Firmware/Emulator"
+summary = "The upstream kernel as a submodule, our patches, configurations and device trees."
+
+[[task]]
+id = "kernel.submodule"
+title = "Kernel source as a pinned submodule, built out of tree"
+state = "done"
+phase = "before-unit"
+
+[[task]]
+id = "kernel.imx6-config"
+title = "Configuration: SDMA built in, appended tree, ATAGs, the emulator's stand-ins"
+state = "done"
+phase = "before-unit"
+needs = ["kernel.submodule"]
+
+[[task]]
+id = "kernel.xz-dts"
+title = "XZ device tree transcribed from the stock board file; assumptions marked"
+state = "done"
+phase = "before-unit"
+estimate = 3
+
+[[task]]
+id = "kernel.image-size"
+title = "The release kernel within its budget: a configuration built from nothing, xz, Thumb-2, -Os"
+state = "done"
+phase = "bring-up"
+needs = ["kernel.imx6-config"]
+estimate = 2
+
+
+[[task]]
+id = "kernel.dts-assumptions"
+title = "Settle the device tree's ASSUMED entries against the unit"
+state = "todo"
+phase = "bring-up"
+needs = ["bench.pmic-registers", "kernel.backlight"]
+estimate = 3
+
+[[task]]
+id = "kernel.boot-on-unit"
+title = "Our kernel boots and runs on the unit, by network boot and by kexec, with network, NAND, the panel and touch"
+state = "done"
+phase = "bring-up"
+needs = ["bench.tftp-boot"]
+estimate = 5
+
+
+[[task]]
+id = "kernel.dsp-links"
+title = "The DSP's two audio links as a sound card with generic codecs, no module of ours"
+state = "done"
+phase = "before-unit"
+needs = ["kernel.xz-dts"]
+
+[[task]]
+id = "kernel.dsp-clocking"
+title = "Clock roles and master clock ratio on both DSP links: the DSP clocks both links at 44,100 Hz, 24-bit, with the stock application absent; the master clock ratio is not measured"
+state = "todo"
+phase = "bring-up"
+needs = ["bench.audio-setup"]
+estimate = 2
+
+
+[[task]]
+id = "kernel.first-sound"
+title = "A tone reaches the DSP and the master output on the unit (both links have carried silence, alone and together; no tone yet, and nobody has listened)"
+state = "active"
+session = "xzii - Audio/Deck"
+phase = "bring-up"
+needs = ["kernel.dsp-clocking"]
+estimate = 3
+
+
+[[task]]
+id = "kernel.dsp-record-input"
+title = "The DSP's record output as a capture stream on the second link"
+state = "todo"
+phase = "instrument"
+needs = ["kernel.first-sound"]
+estimate = 2
+
+[[task]]
+id = "kernel.schematic-sheets"
+title = "Read MAIN sheets 1, 6, 9 and 15 of 15: connectors, audio links, the reset path"
+state = "todo"
+phase = "before-unit"
+estimate = 2
+
+
+[[task]]
+id = "kernel.cmdline"
+title = "The command line the deck boots with: core isolation, interrupt affinity, UBI attach, what the boot loader adds"
+state = "done"
+phase = "before-unit"
+needs = ["kernel.image-size"]
+estimate = 1
+
+[[task]]
+id = "kernel.boot-image"
+title = "Design of the one image the stock boot loader starts from a slot: kernel, tree and root image"
+state = "done"
+phase = "before-unit"
+needs = ["kernel.image-size"]
+estimate = 1
+
+[[task]]
+id = "kernel.preempt-rt"
+title = "The fully pre-emptible kernel (PREEMPT_RT) in both variants; our drivers checked under it"
+state = "done"
+phase = "before-unit"
+needs = ["kernel.image-size"]
+estimate = 2
+
+[[task]]
+id = "kernel.ubi-reserve"
+title = "UBI's bad-block reserve on the deck's partitions: by default it keeps 40 of the settings partition's 80 blocks; choose the limit (MTD_UBI_BEB_LIMIT or ubi.mtd's max_beb_per1024) and state it on the command line"
+state = "todo"
+phase = "before-unit"
+needs = ["kernel.cmdline"]
+estimate = 1
+
+[[task]]
+id = "kernel.pads-explicit"
+title = "The deck's tree states every pad's electrical setting from the unit's registers, so it does not depend on which boot loader ran; pads.py checks the stated values"
+state = "done"
+phase = "before-unit"
+needs = ["kernel.xz-dts"]
+estimate = 1
+
+[[task]]
+id = "kernel.fault-file-removal"
+title = "/proc/deck/faults goes: the deckfault driver, mculink's raises, the supervisor's reader and raises (identity becomes a `missing` line in its record), the check's fault assertions"
+state = "done"
+phase = "before-unit"
+needs = ["mculink.device-state", "deck.device-state"]
+estimate = 2
+
+
+[[task]]
+id = "kernel.standby-survey"
+title = "What the deck's standby does to the SoC: the main supply goes off and the power switch wakes it into a cold start; across it the power controller's reply drops one byte and the program answers with a last frame (board hardware.md)"
+state = "done"
+phase = "first-contact"
+needs = ["bench.shell"]
+estimate = 1
+
+
+[[task]]
+id = "kernel.switch-off-design"
+title = "Switching off, designed: the power controller's switch byte as a key event, the supervisor's stop order, the last frame as the kernel's power-off (supervisor spec, Switching off). No suspend to RAM: with the switch off the SoC has no supply"
+state = "done"
+phase = "before-unit"
+needs = ["kernel.standby-survey"]
+estimate = 2
+
+
+[[task]]
+id = "kernel.power-controller-driver"
+title = "The power controller's driver: the link polled, the power switch as a key event and a level, the last frame from the kernel's power-off handler; shown on the emulator (the power_switch case); to show on the unit: the key on a press, the supply going at a power-off"
+state = "active"
+session = "xzii - Firmware/Emulator"
+phase = "before-unit"
+needs = ["kernel.switch-off-design", "emulator.power-switch"]
+estimate = 5
+
+
+[[task]]
+id = "kernel.stock-stop"
+title = "Whether the power controller resets or powers down a quiet SoC: it does not; with the switch off and nothing answering it keeps the supply on (board hardware.md)"
+state = "done"
+phase = "first-contact"
+needs = ["bench.shell"]
+estimate = 1
+
+
+[[task]]
+id = "kernel.unit-controller-registers"
+title = "The SPI, I2C and NAND controller registers read off the unit, and of the graphics cores what the stock driver's record does not give (raw limit registers, chip date and time, idle and control), with the stock drivers idle or a driver of ours holding the clock"
+state = "blocked"
+phase = "first-contact"
+needs = ["kernel.stock-stop"]
+blocked_by = "the stock program stopped"
+estimate = 1
+
+[[task]]
+id = "kernel.sdma-rom-scripts"
+title = "SDMA on its ROM scripts alone: no firmware file and no loader; the SSIs keep their channels, the four ECSPIs take none and run by interrupt on the deck as in the emulator; the probe's firmware warning gone"
+state = "done"
+phase = "bring-up"
+needs = ["kernel.imx6-config", "kernel.xz-dts"]
+estimate = 1
+
+[[task]]
+id = "kernel.usb-a-hub"
+title = "The USB-A hub enumerates under our kernel: it waits at 0x44 on I2C1 to be told its configuration is finished, and a small driver (patch 0005) tells it at start; the hub and a stick appear with nothing run"
+state = "done"
+phase = "bring-up"
+needs = ["kernel.xz-dts"]
+estimate = 1
+
+
+[[task]]
+id = "kernel.backlight"
+title = "The backlight on the unit, with Display/GPU: loader B turns PWM1 and the backlight off and stops the IPU before it jumps, so Linux starts dark and makes a full mode set; pwm-backlight does not give stock's enable pulse (high 2 ms, low 50 ms, high): verify on the panel that it lights, or add the pulse; and the level at each setting of the stock menu"
+state = "todo"
+phase = "bring-up"
+needs = ["kernel.xz-dts"]
+estimate = 1
+
+
+[[task]]
+id = "kernel.key-led-levels"
+title = "Levels for the twelve key LEDs: stock drives them on or off only and a key that is off still glows faintly; the program wants off, dim and full, each key on its own, as a brightness range on each LED class device"
+state = "todo"
+phase = "bring-up"
+needs = ["kernel.xz-dts"]
+estimate = 2
+
+
+[[task]]
+id = "kernel.stock-loader-fragment"
+title = "CONFIG_ATAGS, ARM_APPENDED_DTB, ARM_ATAG_DTB_COMPAT and its CMDLINE_EXTEND leave xz-common.config for an xz-stock-loader.config fragment, applied only to the variants stock loader A boots: loader B passes the tree in r2 with no ATAGs, and a kernel that extends its command line from ATAGs it never gets carries words no tree states"
+state = "done"
+phase = "bring-up"
+needs = ["kernel.config-n-check"]
+estimate = 1
+
+[[task]]
+id = "kernel.config-n-check"
+title = "build_arm.sh checks that requested =n options stayed off, as it checks =y ones survived: a disabled compatibility option that Kconfig selects back on would otherwise pass unnoticed"
+state = "done"
+phase = "bring-up"
+estimate = 1
+
+[[task]]
+id = "kernel.fit-variants"
+title = "FIT variants, one configuration conf-xz per package and separate hardware and emulator FITs: recovery-fit (loader B; PANIC_TIMEOUT about 10, panic_on_oops, PSTORE_RAM with console and one ramoops reserved-memory region the same in every recovery tree, SERIAL_EARLYCON), recovery-stock (loader A: today's legacy recovery, frozen as the fallback), utility (B only: it is already larger than A's 7 MiB read), release (stock-loader compatible until B and a kernel-slot installer are production)"
+state = "done"
+phase = "bring-up"
+needs = ["kernel.stock-loader-fragment", "kernel.tree-cmdline", "kernel.recovery-returns"]
+estimate = 3
+
+[[task]]
+id = "kernel.tree-cmdline"
+title = "Each tree owns its whole command line in /chosen/bootargs and relies on no word a loader adds but xzii.source; stdout-path, /memory and fec's fixed-link stay; no reset-gpios on GPIO4_IO31 (the LAN hub's reset) unless Linux also makes the hub's two Ext0 MDIO writes, which loader B does after a reset"
+state = "done"
+phase = "bring-up"
+needs = ["kernel.stock-loader-fragment"]
+estimate = 1
+
+[[task]]
+id = "kernel.recovery-returns"
+title = "A recovery boot that hangs returns to stock loader A: the running recovery has PANIC_TIMEOUT=0 and loader B starts no watchdog, so a panic or an early hang waits for a power cycle; PANIC_TIMEOUT=10 and panic_on_oops reboot it. A hang before init is covered only if the watchdog already runs when Linux starts: imx2_wdt arms nothing at probe and keeps a running one alive (WATCHDOG_HANDLE_BOOT_ENABLED) only until init opens it, which the supervisor does right after its mounts, so loader B starts it (asked of the uboot position) and WATCHDOG_OPEN_TIMEOUT is 30 s, room for a loaded emulated boot with a hung boot still back at loader A in under a minute; the hardware period stays the driver's 60 s"
+state = "done"
+phase = "bring-up"
+estimate = 1

@@ -1,0 +1,12 @@
+# mculink
+
+The links to the deck's five microcontrollers: a kernel driver that gives the program one device
+node per microcontroller (`/dev/mcu-<label>`) and moves its frames over SPI, paced by its ready or
+request line. Zig for the logic, C for the kernel calls. The node's record format is the
+interface the deck's program reads (its project, xzii, links here).
+
+| | |
+|---|---|
+| Code | `xz/mculink/` (a module until it is built in) |
+| Spec | [spec/README.md](spec/README.md) |
+| Tasks and state | [status.toml](status.toml) |

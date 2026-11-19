@@ -1,0 +1,98 @@
+# mculink: tasks and their state. docs/status/ is generated from this file by
+# tools/docs/build.py; the fields are described in docs/README.md, Status.
+owner = "xzii - Firmware/Emulator"
+summary = "The links to the deck's five microcontrollers: one device node each."
+
+[[task]]
+id = "mculink.driver"
+title = "One device node per microcontroller: frames with their arrival time, paced by each line, no polling"
+state = "done"
+phase = "before-unit"
+needs = ["kernel.xz-dts"]
+estimate = 5
+
+[[task]]
+id = "mculink.zig-in-kernel"
+title = "The driver's logic as a Zig object in the module, host-tested; no Rust and no kernel patch"
+state = "done"
+phase = "before-unit"
+needs = ["mculink.driver"]
+estimate = 2
+
+[[task]]
+id = "mculink.on-unit"
+title = "The driver on the unit's ECSPI buses: all five links answer stock's frames through spidev (mculink spec, On the unit); the module loaded and read there remains"
+state = "active"
+session = "xzii - Firmware/Emulator"
+phase = "bring-up"
+estimate = 3
+
+
+[[task]]
+id = "mculink.frame-layouts"
+title = "Frame layouts adopted from the panel reference with replay fixtures (lengths and check known; per-control fields as bench.control-map finds them)"
+state = "blocked"
+phase = "bring-up"
+needs = ["bench.bus-captures"]
+blocked_by = "bus captures from the unit"
+estimate = 5
+
+[[task]]
+id = "mculink.output"
+session = "xzii - Firmware/Emulator"
+title = "Output frames: the program writes stock's idle frame (deck/input/outframe.zig, from the transmit fixtures) to the panel, the mixer and both jogs at every open, never to the power controller; shown on the emulator. What each field lights or shows waits for the output map"
+state = "active"
+phase = "instrument"
+needs = ["mculink.frame-layouts"]
+estimate = 4
+
+[[task]]
+id = "mculink.power-controller"
+title = "What the power microcontroller expects of the SoC: nothing while the switch is on; with it off, a last frame before it removes the supply (board hardware.md)"
+state = "done"
+phase = "first-contact"
+needs = ["bench.erp-capture"]
+estimate = 3
+
+
+
+[[task]]
+id = "mculink.kinds-table"
+title = "One table per kind of microcontroller, from the unit's captures: read and write length, polled or ready-gated, period; the last written frame on every transfer; the check verified in the driver; polled replies delivered on a change (shown on the emulator)"
+state = "done"
+phase = "before-unit"
+needs = ["mculink.zig-in-kernel"]
+estimate = 1
+
+
+[[task]]
+id = "mculink.device-state"
+title = "Whether a microcontroller answers, as a state record in the node's own read stream (kind 1: state, reason; first on every open, in order among frames); a check case for the add and remove uevents of the nodes"
+state = "done"
+phase = "before-unit"
+needs = ["mculink.zig-in-kernel"]
+estimate = 2
+
+[[task]]
+id = "mculink.rt-path"
+title = "The transfer path on a real-time thread of its own, sharing no lock with readers"
+state = "todo"
+phase = "before-unit"
+needs = ["mculink.kinds-table"]
+estimate = 3
+
+[[task]]
+id = "mculink.counters"
+title = "Counters readable on the release kernel: transfers, errors, drops, the longest transfer"
+state = "todo"
+phase = "before-unit"
+needs = ["mculink.kinds-table"]
+estimate = 1
+
+[[task]]
+id = "mculink.tx-pacing"
+title = "A writer paced by the bus: a write is taken only while no written frame waits (EPOLLOUT then, EAGAIN or a wait otherwise), each frame out exactly once and in order, a frame written during a transfer or whose transfer failed kept for the next; one reader a node. Shown on the emulator (link_sequence: 310 frames, alone and with a reader thread); on the unit with a real artwork send is mculink.on-unit"
+state = "done"
+phase = "before-unit"
+needs = ["mculink.kinds-table"]
+estimate = 2
