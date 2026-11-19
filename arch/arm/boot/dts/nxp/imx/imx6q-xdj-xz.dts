@@ -1,0 +1,1171 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Pioneer DJ XDJ-XZ: an i.MX6 Quad on Pioneer DJ's own main board (DWX4287).
+ *
+ * The stock kernel (3.0.101) has no device tree. This one is transcribed from the XZ branch
+ * (IMX_BOARD_REV_8, the "4CH" names) of arch/arm/mach-mx6/board-mx6q_sabresd.c and its pad
+ * table mx6q_xdj_pads_rev8 in the GPL package, version 1.23. The pin groups are generated
+ * from that table by kernel/dts/pads.py and checked against it with `pads.py --check`. Every
+ * pad's electrical setting is stated: where the stock table gives none (NO_PAD_CTRL, which
+ * keeps what the boot loader set), the value is the running unit's register, so the tree
+ * does not depend on which boot loader ran:
+ * docs/components/kernel/notes/board-values.md#pads-and-gpio.
+ *
+ * Marks used below:
+ *   stock:    read from the board file or a stock driver
+ *   manual:   read from the service manual (RRV4699)
+ *   ASSUMED:  not in either source; a choice made here, to be settled on a unit
+ *
+ * NAND: the partitions are the stock table, writable as on the stock kernel; what writes them is
+ * the program's choice (the deck writes only the settings volume). No flash bad-block table is
+ * requested.
+ *
+ * U-Boot 2009.08 passes tags, not a tree: build with CONFIG_ARM_APPENDED_DTB and
+ * CONFIG_ARM_ATAG_DTB_COMPAT and append this to the zImage. The stock command line carries
+ * mtdparts=, which replaces the partitions below if
+ * CONFIG_MTD_CMDLINE_PARTS is on; leave that option off.
+ */
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/sound/fsl-imx-audmux.h>
+#include "imx6q.dtsi"
+
+/ {
+	model = "Pioneer DJ XDJ-XZ";
+	/* the supervisor picks its plan from the first string (supervisor/src/plan.rs) */
+	compatible = "pioneerdj,xdj-xz", "fsl,imx6q";
+
+	chosen {
+		stdout-path = &uart1;	/* stock: console=ttymxc0,115200 */
+		/* the whole command line: loader B adds only xzii.source=; stock loader A's words
+		 * follow these (docs/components/kernel/spec/README.md#the-command-line) */
+#ifdef XZ_UTILITY
+		/* the utility image: the supervisor's development plan, with SSH
+		 * (docs/components/supervisor/spec/README.md#arguments) */
+		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev rdinit=/init";
+#else
+		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 rdinit=/init";
+#endif
+	};
+
+	/* manual: two K4B4G1646E, 1 GB; U-Boot: "XDJ-XZ: 1GB = 4Gb x2" */
+	memory@10000000 {
+		device_type = "memory";
+		reg = <0x10000000 0x40000000>;
+	};
+
+	/*
+	 * stock: PWM1, 50 kHz, levels 0 to 248, default 159, enable on gpio5_19. The stock
+	 * code pulses the enable line (high 2 ms, low 50 ms, high) "for IS31BL3555-ZLS4
+	 * errata"; pwm-backlight only raises it. ASSUMED good enough; watch the first power-up.
+	 */
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_backlight>;
+		pwms = <&pwm1 0 20000 0>;
+		brightness-levels = <0 248>;
+		num-interpolated-steps = <248>;
+		default-brightness-level = <159>;
+		enable-gpios = <&gpio5 19 GPIO_ACTIVE_HIGH>;
+	};
+
+	/*
+	 * manual: the LCDB board's BU90R104 LVDS receiver drives a parallel-RGB 800x480 TFT
+	 * (DWX4375). stock: mode "LDB-WVGA", RGB666, LDB_SEP0 on IPU0. The stock ldb.c has two
+	 * timing sets under that name, 30 and 33 MHz. unit (stock 1.25, fbset): pixel clock
+	 * 33333 ps, margins 40/40/29/13, sync 48/3: 30 MHz over 928 x 525, 61.58 frames a
+	 * second, a frame every 16.24 ms. The glass size is ASSUMED (7 inch at 15:9).
+	 */
+	panel {
+		compatible = "panel-lvds";
+		backlight = <&backlight>;
+		width-mm = <152>;
+		height-mm = <91>;
+		data-mapping = "jeida-18";
+
+		panel-timing {
+			clock-frequency = <30000000>;
+			hactive = <800>;
+			vactive = <480>;
+			hback-porch = <40>;
+			hfront-porch = <40>;
+			hsync-len = <48>;
+			vback-porch = <29>;
+			vfront-porch = <13>;
+			vsync-len = <3>;
+		};
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&lvds0_out>;
+			};
+		};
+	};
+
+	/* stock: all twelve key LEDs are driven high at boot ("Turn on all LEDs") */
+	leds {
+		compatible = "gpio-leds";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_leds>;
+
+		led-0 {
+			label = "xz:quantize";
+			gpios = <&gpio5 30 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-1 {
+			label = "xz:usb2";
+			gpios = <&gpio5 31 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-2 {
+			label = "xz:usb1";
+			gpios = <&gpio6 0 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-3 {
+			label = "xz:midi";
+			gpios = <&gpio6 1 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-4 {
+			label = "xz:rekordbox";
+			gpios = <&gpio6 2 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-5 {
+			label = "xz:browse";
+			gpios = <&gpio6 3 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-6 {
+			label = "xz:taglist";
+			gpios = <&gpio6 4 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-7 {
+			label = "xz:info";
+			gpios = <&gpio6 5 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-8 {
+			label = "xz:menu";
+			gpios = <&gpio4 16 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-9 {
+			label = "xz:enc-illumi";
+			gpios = <&gpio4 18 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-10 {
+			label = "xz:load1";
+			gpios = <&gpio4 19 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-11 {
+			label = "xz:load2";
+			gpios = <&gpio4 20 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-12 {
+			label = "xz:debug-green";
+			gpios = <&gpio4 28 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-13 {
+			label = "xz:debug-red";
+			gpios = <&gpio4 29 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+	};
+
+	/*
+	 * The D810 mixer DSP as seen from the SoC: one stereo deck out on each SSI. stock
+	 * (imx-ssi-d810.c, card "d810-audio-rev8"): I2S, the DSP drives bit and frame clock on
+	 * both links, 44.1 kHz, S24 in two 32-bit slots.
+	 *
+	 * The DSP has no register path from the SoC (its host is the mixer microcontroller),
+	 * so there is nothing for a codec driver to do: each link's far end is mainline's
+	 * register-less "linux,spdif-dit", which only says "a playback stream ends here". The
+	 * clock roles are the link's bitclock-master and frame-master; the rate is the
+	 * program's to ask for (44100 Hz only).
+	 *
+	 * The slot shape is not stated here. fsl_ssi's I2S mode is two words a frame already,
+	 * its word length comes from the stream's format (24 bits), and as clock slave it
+	 * takes each word at the DSP's frame edge whatever the bit clocks between. Its
+	 * set_tdm_slot reads a slot width as the word length and refuses more than 24, so
+	 * dai-tdm-slot-width = <32> (stock's set_tdm_slot(.., 2, 32), whose width the stock
+	 * driver ignored) fails the card's probe ("invalid slot width: 32" in the unit's log, 2026-11-15).
+	 *
+	 * Not described: the stock card's capture side. Link 0's input is a dummy (manual:
+	 * AUD3's receive pad goes to a test point), link 1's is the DSP's record output. A
+	 * simple-audio-card link takes one codec, and a transmitter has no capture stream.
+	 */
+	dsp_deck1: codec-dsp-deck1 {
+		compatible = "linux,spdif-dit";
+		#sound-dai-cells = <0>;
+	};
+
+	dsp_deck2: codec-dsp-deck2 {
+		compatible = "linux,spdif-dit";
+		#sound-dai-cells = <0>;
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		/* the card id the program looks for is this name without the comma */
+		simple-audio-card,name = "ALPHATHETA,D810";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		simple-audio-card,dai-link@0 {	/* stock: "Deck1Out & DummyInput" */
+			reg = <0>;
+			format = "i2s";
+			bitclock-master = <&deck1_codec>;
+			frame-master = <&deck1_codec>;
+
+			cpu {
+				sound-dai = <&ssi1>;
+			};
+
+			deck1_codec: codec {
+				sound-dai = <&dsp_deck1>;
+			};
+		};
+
+		simple-audio-card,dai-link@1 {	/* stock: "Deck2Out & RecInput" */
+			reg = <1>;
+			format = "i2s";
+			bitclock-master = <&deck2_codec>;
+			frame-master = <&deck2_codec>;
+
+			cpu {
+				sound-dai = <&ssi2>;
+			};
+
+			deck2_codec: codec {
+				sound-dai = <&dsp_deck2>;
+			};
+		};
+	};
+};
+
+/*
+ * stock: SSI1 is slave to AUD3 (deck 1, manual sheet 7/15), SSI2 slave to AUD5 (deck 2 and
+ * the record input, sheet 6/15): the external port supplies frame sync and bit clock.
+ * Ports are numbered from 0 here, so SSI1 is 0, SSI2 is 1, AUD3 is 2, AUD5 is 4.
+ */
+&audmux {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_audmux>;
+	status = "okay";
+
+	mux-ssi1 {
+		fsl,audmux-port = <0>;
+		fsl,port-config = <
+			(IMX_AUDMUX_V2_PTCR_SYN |
+			 IMX_AUDMUX_V2_PTCR_TFSDIR | IMX_AUDMUX_V2_PTCR_TFSEL(2) |
+			 IMX_AUDMUX_V2_PTCR_TCLKDIR | IMX_AUDMUX_V2_PTCR_TCSEL(2))
+			IMX_AUDMUX_V2_PDCR_RXDSEL(2)
+		>;
+	};
+
+	mux-aud3 {
+		fsl,audmux-port = <2>;
+		fsl,port-config = <
+			IMX_AUDMUX_V2_PTCR_SYN
+			IMX_AUDMUX_V2_PDCR_RXDSEL(0)
+		>;
+	};
+
+	mux-ssi2 {
+		fsl,audmux-port = <1>;
+		fsl,port-config = <
+			(IMX_AUDMUX_V2_PTCR_SYN |
+			 IMX_AUDMUX_V2_PTCR_TFSDIR | IMX_AUDMUX_V2_PTCR_TFSEL(4) |
+			 IMX_AUDMUX_V2_PTCR_TCLKDIR | IMX_AUDMUX_V2_PTCR_TCSEL(4))
+			IMX_AUDMUX_V2_PDCR_RXDSEL(4)
+		>;
+	};
+
+	mux-aud5 {
+		fsl,audmux-port = <4>;
+		fsl,port-config = <
+			IMX_AUDMUX_V2_PTCR_SYN
+			IMX_AUDMUX_V2_PDCR_RXDSEL(1)
+		>;
+	};
+};
+
+/*
+ * The SSIs' DMA. The i.MX6Q ROM scripts carry both directions of an SSI on the shared
+ * bus, and nothing else on the deck uses SDMA, so no RAM script is named and no firmware
+ * file is loaded (kernel/patches/0002).
+ */
+&sdma {
+	/delete-property/ fsl,sdma-ram-script-name;
+};
+
+&ssi1 {
+	status = "okay";
+};
+
+&ssi2 {
+	status = "okay";
+};
+
+/*
+ * The five microcontrollers, one node each, bound by drivers/mculink. The compatible says
+ * what kind of device it is (and with it the frame length and whether its line gates
+ * transfers or asks for them); `label` is its name: /dev/mcu-<label>.
+ *
+ * stock: the SoC is master on every bus, mode 1 (set by the stock drivers; the board file
+ * says 0). ECSPI2, 3 and 5 have no chip select: the stock pad table muxes only clock and
+ * data, and the microcontroller's ready line (active low, stock get_rdy: !gpio_get_value)
+ * gates each transfer instead.
+ *
+ * No bus takes an SDMA channel: each runs by interrupt. On this SoC the driver's transmit
+ * script for an ECSPI is a RAM script, the deck loads no SDMA firmware, and a frame is
+ * 20 to 148 bytes every few milliseconds, which DMA does not help (kernel/patches/0003
+ * keeps the SPI driver from asking for a channel it is not given).
+ */
+/* manual (JLCD 1/2): RSPI1 in slave mode, its select tied low; ready from PF4, no pull drawn */
+&ecspi2 {	/* stock: bus 1, "JOG LCD 2 (R)", an SH7269 on the JLCD2 board */
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_ecspi2>;
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	status = "okay";
+
+	mcu@0 {
+		compatible = "pioneerdj,xdj-xz-jog-mcu";
+		reg = <0>;
+		label = "jog-r";
+		spi-max-frequency = <2500000>;
+		spi-cpha;
+		ready-gpios = <&gpio3 24 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&ecspi3 {	/* stock: bus 2, "JOG LCD 1 (L)", an SH7269 on the JLCD1 board */
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_ecspi3>;
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	status = "okay";
+
+	mcu@0 {
+		compatible = "pioneerdj,xdj-xz-jog-mcu";
+		reg = <0>;
+		label = "jog-l";
+		spi-max-frequency = <2500000>;
+		spi-cpha;
+		ready-gpios = <&gpio4 24 GPIO_ACTIVE_LOW>;
+	};
+};
+
+/*
+ * stock: bus 3, the two M16C microcontrollers on the UCOM board. manual (UCOM 1/3, 2/3;
+ * MAIN 7/15, 8/15): the two "chip selects" enable the halves of a 74LCX244 (IC4501) that
+ * passes this bus's clock and data to the ERP or the PNL microcontroller's clock-synchronous
+ * UART0, and its MISO back; with neither low, MISO floats.
+ *
+ * The other lines, with direction as the schematic draws it:
+ *   ERP_REQ  gpio1_16  from the ERP microcontroller (P6_0); 4.7k pull-down at the SoC, so
+ *                      it idles low: taken as active high
+ *   PNL_REQ  gpio5_16  from the PNL microcontroller (P6_0); no pull drawn; polarity ASSUMED
+ *                      the same
+ *   ERP_CONT gpio1_18, PNL_CONT gpio5_15   to each microcontroller (P5_6); no pull fitted;
+ *                      purpose unknown. The stock kernel muxes them and never drives them,
+ *                      and neither does this tree.
+ *   ERP_WRITE gpio3_30 from the ERP microcontroller (P6_4) to the SoC, the mixer
+ *                      microcontroller and both jog display microcontrollers at once; 4.7k
+ *                      pull-down at the SoC. An input here. Meaning unknown.
+ * The stock driver (subucom_spi.c) polls on a timer and uses none of them; ours transfers
+ * when a request line is asserted.
+ */
+&ecspi4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_ecspi4>;
+	cs-gpios = <&gpio3 20 GPIO_ACTIVE_LOW>, <&gpio5 21 GPIO_ACTIVE_LOW>;
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	status = "okay";
+
+	mcu@0 {
+		compatible = "pioneerdj,xdj-xz-power-mcu";
+		reg = <0>;
+		label = "power";
+		spi-max-frequency = <1500000>;
+		spi-cpha;
+		request-gpios = <&gpio1 16 GPIO_ACTIVE_HIGH>;
+	};
+
+	mcu@1 {
+		compatible = "pioneerdj,xdj-xz-panel-mcu";
+		reg = <1>;
+		label = "panel";
+		spi-max-frequency = <1500000>;
+		spi-cpha;
+		request-gpios = <&gpio5 16 GPIO_ACTIVE_HIGH>;	/* polarity ASSUMED */
+	};
+};
+
+/*
+ * stock: bus 4, "MIXER uCOM", an SH7269 on the main board; also the DSP's host. manual
+ * (MAIN 7/15, 13/15): the clock reaches the microcontroller inverted (IC1301, TC7SH04) and
+ * the bus lands on its SCIF channel 3 (SCK3, RxD3, TxD3), a clock-synchronous UART, not on
+ * an RSPI port. The SoC side stays mode 1 as the stock driver sets it. A SCIF shifts the
+ * least significant bit first unless told otherwise: whether this bus's bytes arrive
+ * bit-reversed is to be seen in a capture. MIXER_xRDY has a 4.7k pull-up: idle high.
+ */
+&ecspi5 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_ecspi5>;
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	status = "okay";
+
+	mcu@0 {
+		compatible = "pioneerdj,xdj-xz-mixer-mcu";
+		reg = <0>;
+		label = "mixer";
+		spi-max-frequency = <2500000>;
+		spi-cpha;
+		ready-gpios = <&gpio1 12 GPIO_ACTIVE_LOW>;
+	};
+};
+
+/*
+ * stock: RMII to a Realtek RTL8309M switch (manual: IC2151), the 50 MHz reference clock
+ * out of the SoC on GPIO_16 (GPR1 bit 21, which mainline sets when the "ptp" clock is the
+ * internal one, as in imx6qdl.dtsi). The switch has no mainline driver, so the link is
+ * fixed. Stock U-Boot and the stock kernel both write two switch registers over MDIO to
+ * bring the SoC's port up (phy 3 reg 16 page 17 = 0x000b, phy 8 reg 16 page 0 = 0x000f);
+ * if U-Boot was not the one to start us, user space has to. INT is gpio2_13, RST gpio4_31:
+ * the stock kernel never touches RST, so it is not driven here either.
+ */
+&fec {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_enet>;
+	phy-mode = "rmii";
+	assigned-clocks = <&clks IMX6QDL_CLK_ENET_REF>;
+	assigned-clock-rates = <50000000>;
+	status = "okay";
+
+	fixed-link {
+		speed = <100>;
+		full-duplex;
+	};
+
+	mdio {
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+};
+
+/*
+ * manual: Macronix MX30LF2G18AC, 2 Gbit SLC, 256 MiB. The table is the default U-Boot
+ * environment's (docs/boards/xdj-xz/boot-and-storage.md); a deck's stored environment may differ.
+ * No nand-on-flash-bbt: with it the kernel may write a table.
+ */
+&gpmi {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_gpmi_nand>;
+	status = "okay";
+
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x00000000 0x00300000>;
+			};
+
+			partition@300000 {
+				label = "bb1";
+				reg = <0x00300000 0x00100000>;
+			};
+
+			partition@400000 {
+				label = "env";
+				reg = <0x00400000 0x00100000>;
+			};
+
+			partition@500000 {
+				label = "kernel_a";
+				reg = <0x00500000 0x00a00000>;
+			};
+
+			partition@f00000 {
+				label = "kernel_b";
+				reg = <0x00f00000 0x00a00000>;
+			};
+
+			partition@1900000 {
+				label = "rootfs";
+				reg = <0x01900000 0x01e00000>;
+			};
+
+			partition@3700000 {
+				label = "settings";
+				reg = <0x03700000 0x00a00000>;
+			};
+
+			partition@4100000 {
+				label = "pdj";
+				reg = <0x04100000 0x00800000>;
+			};
+
+			partition@4900000 {
+				label = "bb2";
+				reg = <0x04900000 0x00500000>;
+			};
+
+			partition@4e00000 {
+				label = "core";
+				reg = <0x04e00000 0x01e00000>;
+			};
+
+			partition@6c00000 {
+				label = "gui";
+				reg = <0x06c00000 0x02800000>;
+			};
+
+			partition@9400000 {
+				label = "quickboot";
+				reg = <0x09400000 0x06600000>;
+			};
+
+			partition@fa00000 {
+				label = "bb2";
+				reg = <0x0fa00000 0x00500000>;
+			};
+
+			partition@ff00000 {
+				label = "bbt";
+				reg = <0x0ff00000 0x00100000>;
+			};
+	};
+};
+
+/*
+ * stock: "I2C1 (USB-A HUB)"; no device registered on it: a start-up script writes the hub.
+ * unit (2026-11-16): the USB-A hub answers at 0x44 and stays off its upstream port until
+ * register 0xf8 is written 1 (kernel/patches/0005; docs/components/kernel/spec/README.md).
+ */
+&i2c1 {
+	clock-frequency = <100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_i2c1>;
+	status = "okay";
+
+	usb_a_hub: usb-hub@44 {
+		compatible = "ti,tusb4020b";
+		reg = <0x44>;
+	};
+};
+
+/*
+ * stock: "I2C2 (PMIC, AUTH)". The PMIC setup is the SABRE SD's (the stock kernel runs the
+ * same mx6q_sabresd_init_pfuze100 for this board), so the node is mainline's
+ * imx6qdl-sabresd one, with every rail forced always-on: which rails this board uses is
+ * ASSUMED unknown, and Linux switches off a regulator nobody claims. manual: MMPF0100F0AEP
+ * (IC502); the authentication IC (H337S3959) is on this bus too, address not read, reset
+ * on gpio1_2, left alone.
+ */
+&i2c2 {
+	clock-frequency = <100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_i2c2>;
+	status = "okay";
+
+	pmic: pmic@8 {
+		compatible = "fsl,pfuze100";
+		reg = <0x08>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_pmic>;
+		interrupt-parent = <&gpio7>;
+		interrupts = <13 IRQ_TYPE_LEVEL_LOW>;
+
+		regulators {
+			sw1a_reg: sw1ab {
+				regulator-min-microvolt = <300000>;
+				regulator-max-microvolt = <1875000>;
+				regulator-boot-on;
+				regulator-always-on;
+				regulator-ramp-delay = <6250>;
+			};
+
+			sw1c_reg: sw1c {
+				regulator-min-microvolt = <300000>;
+				regulator-max-microvolt = <1875000>;
+				regulator-boot-on;
+				regulator-always-on;
+				regulator-ramp-delay = <6250>;
+			};
+
+			sw2_reg: sw2 {
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-boot-on;
+				regulator-always-on;
+				regulator-ramp-delay = <6250>;
+			};
+
+			sw3a_reg: sw3a {
+				regulator-min-microvolt = <400000>;
+				regulator-max-microvolt = <1975000>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			sw3b_reg: sw3b {
+				regulator-min-microvolt = <400000>;
+				regulator-max-microvolt = <1975000>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			sw4_reg: sw4 {
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+			};
+
+			swbst_reg: swbst {
+				regulator-min-microvolt = <5000000>;
+				regulator-max-microvolt = <5150000>;
+				regulator-always-on;
+			};
+
+			snvs_reg: vsnvs {
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <3000000>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			vref_reg: vrefddr {
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			vgen1_reg: vgen1 {
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <1550000>;
+				regulator-always-on;
+			};
+
+			vgen2_reg: vgen2 {
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <1550000>;
+				regulator-always-on;
+			};
+
+			vgen3_reg: vgen3 {
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+			};
+
+			vgen4_reg: vgen4 {
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+			};
+
+			vgen5_reg: vgen5 {
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+			};
+
+			vgen6_reg: vgen6 {
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+			};
+		};
+	};
+};
+
+/*
+ * stock: touch controller at 0x48, interrupt gpio4_14, 360 kHz bus. The unit runs a TI
+ * TSC2007 (stock kernel: "tsc2007 2-0048" bound, ti_tsc=1), not the AKM AK4187 the
+ * manual's LCDB board shows. Plate resistance, largest accepted touch resistance and
+ * sampling period are the stock driver's:
+ * docs/boards/xdj-xz/stock-software.md#the-stock-touch-driver.
+ */
+&i2c3 {
+	clock-frequency = <360000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_i2c3>;
+	status = "okay";
+
+	touchscreen@48 {
+		compatible = "ti,tsc2007";
+		reg = <0x48>;
+		interrupt-parent = <&gpio4>;
+		interrupts = <14 IRQ_TYPE_EDGE_FALLING>;
+		gpios = <&gpio4 14 GPIO_ACTIVE_LOW>;
+		ti,x-plate-ohms = <4005>;
+		ti,max-rt = <3300>;
+		ti,poll-period = <3>;
+	};
+};
+
+/*
+ * The LVDS clock's selector. stock: the video PLL (CS2CDR bits 11 to 9 are 0), which runs at
+ * 840 MHz post-divided by 4: 210 MHz, a seventh of which is the panel's 30 MHz. unit (our
+ * kernel, no assignment here): the selector kept its reset value, mmdc_ch1_axi at 528 MHz.
+ * The kernel registers this selector read-only and moves it only while it sets the clocks
+ * up, from this assignment, so it cannot be chosen later; the LVDS driver's rate request
+ * then passes up to the PLL. No mode has been set on a deck with this yet:
+ * docs/components/kernel/notes/board-values.md (clk.ldb_di0_parent). A further clock
+ * assignment extends these two lists: a second &clks block would replace them.
+ */
+&clks {
+	assigned-clocks = <&clks IMX6QDL_CLK_LDB_DI0_SEL>;
+	assigned-clock-parents = <&clks IMX6QDL_CLK_PLL5_VIDEO_DIV>;
+};
+
+&ldb {
+	status = "okay";
+
+	lvds-channel@0 {
+		fsl,data-mapping = "spwg";
+		fsl,data-width = <18>;
+		status = "okay";
+
+		port@4 {
+			reg = <4>;
+
+			lvds0_out: endpoint {
+				remote-endpoint = <&panel_in>;
+			};
+		};
+	};
+};
+
+&pwm1 {
+	status = "okay";
+};
+
+/* manual (MAIN 7/15): CN1302, a 4-pin "For Debug" header, not fitted: 1 3.3 V, 2 TXD, 3 RXD, 4 GND */
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_uart1>;
+	status = "okay";
+};
+
+/*
+ * manual (MAIN 10/15): host 1 feeds a TUSB4020B two-port hub (IC1805) whose ports are the
+ * two USB-A jacks, each through a redriver. The stock kernel raises the hub's reset line
+ * (gpio3_31) and pulses the first redriver's (gpio3_27: low 50 us, then high); the second
+ * redriver's line is commented out there and marked NC. Here both are simply held high:
+ * unit (2026-11-16), the hub and a stick come up with them so. The hub itself is released
+ * over I2C1 (&i2c1, above).
+ */
+&usbh1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_usbh1>;
+	disable-over-current;
+	status = "okay";
+};
+
+&gpio3 {
+	usb-a-hub-reset-hog {
+		gpio-hog;
+		gpios = <31 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "usb-a-hub-rst";
+	};
+
+	usb-a-redriver1-reset-hog {
+		gpio-hog;
+		gpios = <27 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "usb-a-redriver1-rst";
+	};
+};
+
+/*
+ * manual (MAIN 11/15): the OTG port is one downstream port of the TUSB4041 four-port hub
+ * behind the USB-B jack (the mixer microcontroller's USB port and a USB Ethernet adapter
+ * are two of the others), so the SoC is always the device.
+ */
+&usbotg {
+	dr_mode = "peripheral";
+	disable-over-current;
+	status = "okay";
+};
+
+/*
+ * stock: USDHC3, 4 bits, card detect gpio6_15, write protect gpio2_11. manual: no card
+ * connector in the parts list and the SD3 nets stay on the main board. Disabled.
+ */
+&usdhc3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_usdhc3>;
+	bus-width = <4>;
+	cd-gpios = <&gpio6 15 GPIO_ACTIVE_LOW>;
+	wp-gpios = <&gpio2 11 GPIO_ACTIVE_HIGH>;
+	status = "disabled";
+};
+
+&iomuxc {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_hog>;
+
+	xdj-xz {
+		/* stock: pads the board file parks as GPIO: not connected, test points, spares */
+		pinctrl_hog: hoggrp {
+			fsl,pins = <
+				/* ECSPI1 (NC) */
+				MX6QDL_PAD_EIM_D16__GPIO3_IO16          0x1b0b0	/* NC */
+				MX6QDL_PAD_EIM_D17__GPIO3_IO17          0x1b0b0	/* NC */
+				MX6QDL_PAD_EIM_D18__GPIO3_IO18          0x1b0b0	/* NC */
+				MX6QDL_PAD_EIM_D19__GPIO3_IO19          0x1b0b0	/* NC */
+				/* Test pin */
+				MX6QDL_PAD_SD1_DAT1__GPIO1_IO17         0x10	/* TP1301 */
+				MX6QDL_PAD_SD1_DAT2__GPIO1_IO19         0x1b0b0	/* TP1304 */
+				MX6QDL_PAD_SD1_DAT3__GPIO1_IO21         0x1b0b0	/* TP1302 */
+				MX6QDL_PAD_EIM_D29__GPIO3_IO29          0x1b0b0	/* TP1501 */
+				/* Spare pin */
+				MX6QDL_PAD_SD2_CLK__GPIO1_IO10          0x1b0b0	/* SP01 */
+				MX6QDL_PAD_SD4_DAT6__GPIO2_IO14         0x1b0b0	/* SP02 */
+				MX6QDL_PAD_EIM_D23__GPIO3_IO23          0x1b0b0	/* SP10 */
+				MX6QDL_PAD_DISP0_DAT4__GPIO4_IO25       0x1b0b0	/* SP04 */
+				MX6QDL_PAD_DISP0_DAT12__GPIO5_IO06      0x1b0b0	/* SP05 */
+				MX6QDL_PAD_DISP0_DAT13__GPIO5_IO07      0x1b0b0	/* SP06 */
+				MX6QDL_PAD_DISP0_DAT14__GPIO5_IO08      0x30	/* SP07 */
+				MX6QDL_PAD_DISP0_DAT15__GPIO5_IO09      0x30	/* SP08 */
+				MX6QDL_PAD_DISP0_DAT23__GPIO5_IO17      0x1b0b0	/* SP09 */
+				MX6QDL_PAD_CSI0_DATA_EN__GPIO5_IO20     0x1b0b0	/* SP03 */
+				/* GPIO1 */
+				MX6QDL_PAD_GPIO_0__GPIO1_IO00           0x130b0	/* NC */
+				MX6QDL_PAD_GPIO_1__GPIO1_IO01           0x1b0b0	/* NC */
+				MX6QDL_PAD_GPIO_4__GPIO1_IO04           0x1b0b0	/* NC */
+				MX6QDL_PAD_GPIO_5__GPIO1_IO05           0x1b0b0	/* NC */
+				MX6QDL_PAD_GPIO_7__GPIO1_IO07           0x1b0b0	/* NC */
+				MX6QDL_PAD_GPIO_8__GPIO1_IO08           0x1b0b0	/* NC */
+				MX6QDL_PAD_SD2_DAT2__GPIO1_IO13         0x1b0b0	/* NC */
+				MX6QDL_PAD_SD2_DAT1__GPIO1_IO14         0x1b0b0	/* NC */
+				MX6QDL_PAD_ENET_REF_CLK__GPIO1_IO23     0x1b0b0	/* NC */
+				/* GPIO2 */
+				MX6QDL_PAD_SD4_DAT0__GPIO2_IO08         0x100b1	/* NC */
+				MX6QDL_PAD_SD4_DAT1__GPIO2_IO09         0x1b0b0	/* NC */
+				MX6QDL_PAD_SD4_DAT2__GPIO2_IO10         0x1b0b0	/* NC */
+				MX6QDL_PAD_SD4_DAT4__GPIO2_IO12         0x1b0b0	/* NC */
+				MX6QDL_PAD_SD4_DAT7__GPIO2_IO15         0x1b0b0	/* NC */
+				MX6QDL_PAD_EIM_A22__GPIO2_IO16          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_A21__GPIO2_IO17          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_A20__GPIO2_IO18          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_A19__GPIO2_IO19          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_A18__GPIO2_IO20          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_A17__GPIO2_IO21          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_A16__GPIO2_IO22          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_RW__GPIO2_IO26           0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_LBA__GPIO2_IO27          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_EB0__GPIO2_IO28          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_EB1__GPIO2_IO29          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_EB2__GPIO2_IO30          0x1b0b0	/* PD */
+				MX6QDL_PAD_EIM_EB3__GPIO2_IO31          0x1b0b0	/* PD */
+				/* GPIO3 */
+				MX6QDL_PAD_EIM_DA0__GPIO3_IO00          0xb0b1	/* PU */
+				MX6QDL_PAD_EIM_DA1__GPIO3_IO01          0xb0b1	/* PU */
+				MX6QDL_PAD_EIM_DA2__GPIO3_IO02          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_DA3__GPIO3_IO03          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_DA4__GPIO3_IO04          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_DA5__GPIO3_IO05          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_DA6__GPIO3_IO06          0xb0b1	/* PU */
+				MX6QDL_PAD_EIM_DA7__GPIO3_IO07          0xb0b1	/* PU */
+				MX6QDL_PAD_EIM_DA8__GPIO3_IO08          0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_DA9__GPIO3_IO09          0xb0b1	/* PU */
+				MX6QDL_PAD_EIM_DA10__GPIO3_IO10         0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_DA11__GPIO3_IO11         0xb0b1	/* PU */
+				MX6QDL_PAD_EIM_DA12__GPIO3_IO12         0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_DA13__GPIO3_IO13         0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_DA14__GPIO3_IO14         0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_DA15__GPIO3_IO15         0xb0b1	/* PD */
+				MX6QDL_PAD_EIM_D25__GPIO3_IO25          0x1b0b0	/* NC */
+				MX6QDL_PAD_EIM_D26__GPIO3_IO26          0x1b0b0	/* NC */
+				/* GPIO4 */
+				MX6QDL_PAD_GPIO_19__GPIO4_IO05          0x1b0b0	/* NC */
+				MX6QDL_PAD_KEY_COL2__GPIO4_IO10         0x1b0b0	/* NC */
+				MX6QDL_PAD_KEY_ROW2__GPIO4_IO11         0x1b0b0	/* NC */
+				MX6QDL_PAD_KEY_ROW4__GPIO4_IO15         0x130b0	/* NC */
+				MX6QDL_PAD_DISP0_DAT5__GPIO4_IO26       0x1b0b0	/* NC */
+				MX6QDL_PAD_DISP0_DAT6__GPIO4_IO27       0x1b0b0	/* NC */
+				/* GPIO5 */
+				MX6QDL_PAD_EIM_WAIT__GPIO5_IO00         0x10	/* PD */
+				MX6QDL_PAD_EIM_A25__GPIO5_IO02          0xb0b1	/* NC */
+				MX6QDL_PAD_EIM_A24__GPIO5_IO04          0xb0b1	/* PD */
+				MX6QDL_PAD_DISP0_DAT11__GPIO5_IO05      0x1b0b0	/* NC */
+				MX6QDL_PAD_DISP0_DAT16__GPIO5_IO10      0x30	/* NC */
+				MX6QDL_PAD_DISP0_DAT17__GPIO5_IO11      0x30	/* NC */
+				MX6QDL_PAD_DISP0_DAT18__GPIO5_IO12      0x1b0b0	/* NC */
+				MX6QDL_PAD_DISP0_DAT19__GPIO5_IO13      0x1b0b0	/* NC */
+				MX6QDL_PAD_DISP0_DAT20__GPIO5_IO14      0x1b0b0	/* NC */
+				MX6QDL_PAD_CSI0_PIXCLK__GPIO5_IO18      0x1b0b0	/* NC */
+				/* GPIO6 */
+				MX6QDL_PAD_EIM_A23__GPIO6_IO06          0xb0b1	/* PD */
+				MX6QDL_PAD_NANDF_CS1__GPIO6_IO14        0x17059	/* NC */
+				MX6QDL_PAD_NANDF_CS3__GPIO6_IO16        0x1b0b0	/* NC */
+				MX6QDL_PAD_SD3_DAT7__GPIO6_IO17         0x1b0b0	/* NC */
+				MX6QDL_PAD_SD3_DAT6__GPIO6_IO18         0x1b0b0	/* NC */
+				MX6QDL_PAD_RGMII_TXC__GPIO6_IO19        0x13030	/* NC */
+				MX6QDL_PAD_RGMII_TD0__GPIO6_IO20        0x1b030	/* NC */
+				MX6QDL_PAD_RGMII_TD1__GPIO6_IO21        0x1b030	/* NC */
+				MX6QDL_PAD_RGMII_TD2__GPIO6_IO22        0x1b030	/* NC */
+				MX6QDL_PAD_RGMII_TD3__GPIO6_IO23        0x1b030	/* NC */
+				MX6QDL_PAD_RGMII_RX_CTL__GPIO6_IO24     0x13030	/* NC */
+				MX6QDL_PAD_RGMII_RD0__GPIO6_IO25        0x1b030	/* NC */
+				MX6QDL_PAD_RGMII_TX_CTL__GPIO6_IO26     0x13030	/* NC */
+				MX6QDL_PAD_RGMII_RD1__GPIO6_IO27        0x1b030	/* NC */
+				MX6QDL_PAD_RGMII_RD2__GPIO6_IO28        0x1b030	/* NC */
+				MX6QDL_PAD_RGMII_RD3__GPIO6_IO29        0x1b030	/* NC */
+				MX6QDL_PAD_RGMII_RXC__GPIO6_IO30        0x13030	/* NC */
+				MX6QDL_PAD_EIM_BCLK__GPIO6_IO31         0xb0b1	/* NC */
+				/* GPIO7 */
+				MX6QDL_PAD_SD3_DAT5__GPIO7_IO00         0x1b0b0	/* NC */
+				MX6QDL_PAD_SD3_DAT4__GPIO7_IO01         0x1b0b0	/* NC */
+				MX6QDL_PAD_SD3_RST__GPIO7_IO08          0x1b0b0	/* NC */
+			>;
+		};
+
+		pinctrl_audmux: audmuxgrp {
+			fsl,pins = <
+				/* AUD3 */
+				MX6QDL_PAD_CSI0_DAT4__AUD3_TXC          0x1b0b0
+				MX6QDL_PAD_CSI0_DAT5__AUD3_TXD          0x1b0b0
+				MX6QDL_PAD_CSI0_DAT6__AUD3_TXFS         0x1b0b0
+				MX6QDL_PAD_CSI0_DAT7__AUD3_RXD          0x1b0b0
+				/* AUD5 */
+				MX6QDL_PAD_KEY_COL0__AUD5_TXC           0x1b0b0
+				MX6QDL_PAD_KEY_COL1__AUD5_TXFS          0x1b0b0
+				MX6QDL_PAD_KEY_ROW0__AUD5_TXD           0x1b0b0
+				MX6QDL_PAD_KEY_ROW1__AUD5_RXD           0x1b0b0
+			>;
+		};
+
+		pinctrl_backlight: backlightgrp {
+			fsl,pins = <
+				/* LCD Back Light PWM */
+				MX6QDL_PAD_GPIO_9__PWM1_OUT             0x1b0b0
+				/* LCD Back Light Enable */
+				MX6QDL_PAD_CSI0_MCLK__GPIO5_IO19        0x1b0b0
+			>;
+		};
+
+		pinctrl_ecspi2: ecspi2grp {
+			fsl,pins = <
+				/* ECSPI2 (JOG-LCD 2 R uCOMs) */
+				MX6QDL_PAD_EIM_CS0__ECSPI2_SCLK         0x130b1
+				MX6QDL_PAD_EIM_CS1__ECSPI2_MOSI         0x100b1
+				MX6QDL_PAD_EIM_OE__ECSPI2_MISO          0x100b1
+				/* JOG-LCD 2 R uCOM RDY */
+				MX6QDL_PAD_EIM_D24__GPIO3_IO24          0x100b1
+			>;
+		};
+
+		pinctrl_ecspi3: ecspi3grp {
+			fsl,pins = <
+				/* ECSPI3 (JOG-LCD 1 L uCOMs) */
+				MX6QDL_PAD_DISP0_DAT0__ECSPI3_SCLK      0x130b1
+				MX6QDL_PAD_DISP0_DAT1__ECSPI3_MOSI      0x100b1
+				MX6QDL_PAD_DISP0_DAT2__ECSPI3_MISO      0x100b1
+				/* JOG-LCD 1 L uCOM RDY */
+				MX6QDL_PAD_DISP0_DAT3__GPIO4_IO24       0x100b1
+			>;
+		};
+
+		pinctrl_ecspi4: ecspi4grp {
+			fsl,pins = <
+				/* ECSPI4 (ERP / PNL uCOMs) */
+				MX6QDL_PAD_EIM_D21__ECSPI4_SCLK         0x100b1
+				MX6QDL_PAD_EIM_D28__ECSPI4_MOSI         0x100b1
+				MX6QDL_PAD_EIM_D22__ECSPI4_MISO         0x100b1
+				/* ERP uCOM CS */
+				MX6QDL_PAD_EIM_D20__GPIO3_IO20          0x1b0b0
+				/* ERP uCOM REQ */
+				MX6QDL_PAD_SD1_DAT0__GPIO1_IO16         0x1b0b0
+				/* ERP uCOM CONT */
+				MX6QDL_PAD_SD1_CMD__GPIO1_IO18          0x1b0b0
+				/* ERP uCOM WRITE */
+				MX6QDL_PAD_EIM_D30__GPIO3_IO30          0x1b0b0
+				/* PNL uCOM CS */
+				MX6QDL_PAD_CSI0_VSYNC__GPIO5_IO21       0x1b0b0
+				/* PNL uCOM REQ */
+				MX6QDL_PAD_DISP0_DAT22__GPIO5_IO16      0x1b0b0
+				/* PNL uCOM CONT */
+				MX6QDL_PAD_DISP0_DAT21__GPIO5_IO15      0x1b0b0
+			>;
+		};
+
+		pinctrl_ecspi5: ecspi5grp {
+			fsl,pins = <
+				/* ECSPI5 (MIXER uCOMs) */
+				MX6QDL_PAD_SD1_CLK__ECSPI5_SCLK         0x130b1
+				MX6QDL_PAD_SD2_CMD__ECSPI5_MOSI         0x100b1
+				MX6QDL_PAD_SD2_DAT0__ECSPI5_MISO        0x100b1
+				/* MIXER uCOM RDY */
+				MX6QDL_PAD_SD2_DAT3__GPIO1_IO12         0x100b1
+			>;
+		};
+
+		pinctrl_enet: enetgrp {
+			fsl,pins = <
+				/* ENET (LAN-HUB) RMII */
+				MX6QDL_PAD_GPIO_16__ENET_REF_CLK        0x4001b098
+				MX6QDL_PAD_ENET_MDC__ENET_MDC           0x1b0b0
+				MX6QDL_PAD_ENET_MDIO__ENET_MDIO         0x1b0b0
+				MX6QDL_PAD_ENET_TXD0__ENET_TX_DATA0     0x1b0b0
+				MX6QDL_PAD_ENET_TXD1__ENET_TX_DATA1     0x1b0b0
+				MX6QDL_PAD_ENET_TX_EN__ENET_TX_EN       0x1b0b0
+				MX6QDL_PAD_ENET_RXD0__ENET_RX_DATA0     0x1b0b0
+				MX6QDL_PAD_ENET_RXD1__ENET_RX_DATA1     0x1b0b0
+				MX6QDL_PAD_ENET_CRS_DV__ENET_RX_EN      0x1b0b0
+				MX6QDL_PAD_ENET_RX_ER__ENET_RX_ER       0x1b0b0
+				/* ENET (LAN-HUB) INT */
+				MX6QDL_PAD_SD4_DAT5__GPIO2_IO13         0x1b0b0
+				/* ENET (LAN-HUB) RST */
+				MX6QDL_PAD_DISP0_DAT10__GPIO4_IO31      0x88
+			>;
+		};
+
+		pinctrl_gpmi_nand: gpmi_nandgrp {
+			fsl,pins = <
+				MX6QDL_PAD_NANDF_CLE__NAND_CLE          0xb0b1
+				MX6QDL_PAD_NANDF_ALE__NAND_ALE          0xb0b1
+				MX6QDL_PAD_NANDF_CS0__NAND_CE0_B        0xb0b1
+				MX6QDL_PAD_NANDF_RB0__NAND_READY_B      0xb000
+				MX6QDL_PAD_NANDF_WP_B__NAND_WP_B        0xb0b1
+				MX6QDL_PAD_NANDF_D0__NAND_DATA00        0xb0b1
+				MX6QDL_PAD_NANDF_D1__NAND_DATA01        0xb0b1
+				MX6QDL_PAD_NANDF_D2__NAND_DATA02        0xb0b1
+				MX6QDL_PAD_NANDF_D3__NAND_DATA03        0xb0b1
+				MX6QDL_PAD_NANDF_D4__NAND_DATA04        0xb0b1
+				MX6QDL_PAD_NANDF_D5__NAND_DATA05        0xb0b1
+				MX6QDL_PAD_NANDF_D6__NAND_DATA06        0xb0b1
+				MX6QDL_PAD_NANDF_D7__NAND_DATA07        0xb0b1
+				MX6QDL_PAD_SD4_CMD__NAND_RE_B           0xb0b1
+				MX6QDL_PAD_SD4_CLK__NAND_WE_B           0xb0b1
+			>;
+		};
+
+		pinctrl_i2c1: i2c1grp {
+			fsl,pins = <
+				MX6QDL_PAD_CSI0_DAT8__I2C1_SDA          0x4001b8b1
+				MX6QDL_PAD_CSI0_DAT9__I2C1_SCL          0x4001b8b1
+			>;
+		};
+
+		pinctrl_i2c2: i2c2grp {
+			fsl,pins = <
+				/* I2C2 (PMIC, AUTH) */
+				MX6QDL_PAD_KEY_COL3__I2C2_SCL           0x4001b8b1
+				MX6QDL_PAD_KEY_ROW3__I2C2_SDA           0x4001b8b1
+				/* AUTH RST */
+				MX6QDL_PAD_GPIO_2__GPIO1_IO02           0x1b0b0
+			>;
+		};
+
+		pinctrl_i2c3: i2c3grp {
+			fsl,pins = <
+				/* I2C3 (the touch controller). Both pads as the running unit has them, 0x1f8b1:
+				 * docs/components/kernel/notes/board-values.md#pads-and-gpio. The stock table
+				 * gives SCL 0x1b8b1 and no value for SDA */
+				MX6QDL_PAD_GPIO_3__I2C3_SCL             0x4001f8b1
+				MX6QDL_PAD_GPIO_6__I2C3_SDA             0x4001f8b1
+				/* AK4187VN INT */
+				MX6QDL_PAD_KEY_COL4__GPIO4_IO14         0x1b0b0
+			>;
+		};
+
+		pinctrl_leds: ledsgrp {
+			fsl,pins = <
+				/* LED (debug) */
+				MX6QDL_PAD_DISP0_DAT7__GPIO4_IO28       0x1b0b0	/* GREEN */
+				MX6QDL_PAD_DISP0_DAT8__GPIO4_IO29       0x1b0b0	/* RED */
+				/* LED */
+				MX6QDL_PAD_CSI0_DAT12__GPIO5_IO30       0x1b0b0	/* LED_L1 QUANTIZE */
+				MX6QDL_PAD_CSI0_DAT13__GPIO5_IO31       0x1b0b0	/* LED_L2 USB2 */
+				MX6QDL_PAD_CSI0_DAT14__GPIO6_IO00       0x1b0b0	/* LED_L3 USB1 */
+				MX6QDL_PAD_CSI0_DAT15__GPIO6_IO01       0x1b0b0	/* LED_L4 MIDI */
+				MX6QDL_PAD_CSI0_DAT16__GPIO6_IO02       0x1b0b0	/* LED_L5 REKORDBOX */
+				MX6QDL_PAD_CSI0_DAT17__GPIO6_IO03       0x1b0b0	/* LED_L6 BROWSE */
+				MX6QDL_PAD_CSI0_DAT18__GPIO6_IO04       0x1b0b0	/* LED_L7 TAGLIST */
+				MX6QDL_PAD_CSI0_DAT19__GPIO6_IO05       0x1b0b0	/* LED_L8 INFO */
+				MX6QDL_PAD_DI0_DISP_CLK__GPIO4_IO16     0x1b0b0	/* LED_L9 MENU */
+				MX6QDL_PAD_DI0_PIN2__GPIO4_IO18         0x1b0b0	/* LED_L10 ENC ILLUMI */
+				MX6QDL_PAD_DI0_PIN3__GPIO4_IO19         0x1b0b0	/* LED_L11 LOAD1 */
+				MX6QDL_PAD_DI0_PIN4__GPIO4_IO20         0x1b0b0	/* LED_L12 LOAD2 */
+			>;
+		};
+
+		pinctrl_pmic: pmicgrp {
+			fsl,pins = <
+				MX6QDL_PAD_GPIO_18__GPIO7_IO13          0x1b0b0
+			>;
+		};
+
+		pinctrl_uart1: uart1grp {
+			fsl,pins = <
+				MX6QDL_PAD_CSI0_DAT10__UART1_TX_DATA    0x1b0b1
+				MX6QDL_PAD_CSI0_DAT11__UART1_RX_DATA    0x1b0b1
+			>;
+		};
+
+		pinctrl_usbh1: usbh1grp {
+			fsl,pins = <
+				/* USB-A HUB RST */
+				MX6QDL_PAD_EIM_D31__GPIO3_IO31          0x130b0
+				/* USB-A 1 OCS */
+				MX6QDL_PAD_GPIO_17__GPIO7_IO12          0x1b0b0
+				/* USB-A 2 OCS */
+				MX6QDL_PAD_DISP0_DAT9__GPIO4_IO30       0x1b0b0
+				/* USB-A 1 REDRIVER RST */
+				MX6QDL_PAD_EIM_D27__GPIO3_IO27          0x1b0b0
+				/* USB-A 2 REDRIVER RST */
+				MX6QDL_PAD_DI0_PIN15__GPIO4_IO17        0x1b0b0	/* NC */
+			>;
+		};
+
+		pinctrl_usdhc3: usdhc3grp {
+			fsl,pins = <
+				/* USDHC3 (4bit) */
+				MX6QDL_PAD_SD3_CLK__SD3_CLK             0x17059
+				MX6QDL_PAD_SD3_CMD__SD3_CMD             0x40017059
+				MX6QDL_PAD_SD3_DAT0__SD3_DATA0          0x17059
+				MX6QDL_PAD_SD3_DAT1__SD3_DATA1          0x17059
+				MX6QDL_PAD_SD3_DAT2__SD3_DATA2          0x17059
+				MX6QDL_PAD_SD3_DAT3__SD3_DATA3          0x17059
+				/* SD3 CD */
+				MX6QDL_PAD_NANDF_CS2__GPIO6_IO15        0x1b0b0
+				/* SD3 WP */
+				MX6QDL_PAD_SD4_DAT3__GPIO2_IO11         0x1b0b0
+			>;
+		};
+	};
+};

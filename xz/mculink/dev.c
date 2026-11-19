@@ -1,0 +1,691 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * mculink: the links to the deck's microcontrollers, one device per microcontroller.
+ *
+ * The XDJ-XZ's SoC is SPI master to five microcontrollers (docs/boards/xdj-xz/hardware.md).
+ * Each has a node in the device tree whose compatible says what kind it is; for each one
+ * that binds, this module makes /dev/mcu-<label> and moves that microcontroller's frames.
+ * The interface is docs/components/mculink/spec/README.md.
+ *
+ * Two halves. link.zig decides: when a device transfers, what a read returns, what is
+ * sent, when a device is not answering. This file makes every kernel call: the SPI driver, the line's
+ * interrupt, the timer, the device node, the power switch's input device, the power-off
+ * handler, the locks, debugfs. It holds no policy and one table: what each kind of
+ * microcontroller is.
+ *
+ * Locking: each device has a mutex, held around every call into link.zig, so that half is
+ * single-threaded per device. It is not held across the SPI transfer: a reader or writer
+ * never waits for the bus. A device's transfers come only from its work item, which never
+ * runs twice at once.
+ */
+#include <linux/module.h>
+#include <linux/atomic.h>
+#include <linux/debugfs.h>
+#include <linux/fs.h>
+#include <linux/gpio/consumer.h>
+#include <linux/delay.h>
+#include <linux/hrtimer.h>
+#include <linux/input.h>
+#include <linux/interrupt.h>
+#include <linux/kernel.h>
+#include <linux/ktime.h>
+#include <linux/miscdevice.h>
+#include <linux/mutex.h>
+#include <linux/of.h>
+#include <linux/poll.h>
+#include <linux/reboot.h>
+#include <linux/seq_file.h>
+#include <linux/slab.h>
+#include <linux/spi/spi.h>
+#include <linux/string.h>
+#include <linux/types.h>
+#include <linux/uaccess.h>
+#include <linux/wait.h>
+#include <linux/workqueue.h>
+
+#define MCULINK_MAX		8	/* devices; the XZ has five. link.zig's max_links */
+#define MCULINK_MAX_FRAME	256	/* link.zig's max_frame */
+#define MCULINK_HEADER		16
+#define MCULINK_LABEL		16
+
+/*
+ * What a kind of microcontroller is, by its compatible: link.zig's Kind, field for field.
+ * The numbers are stock's on the unit (docs/components/mculink/spec/README.md, the table of
+ * kinds): this table is the one place they are written.
+ */
+struct mculink_kind {
+	u32 read_len;	/* the reply: what a frame record carries */
+	u32 write_len;	/* a frame the program writes */
+	u32 check_len;	/* bytes of the reply its check covers */
+	u32 period_ns;	/* polled every so often; 0: gated by its ready line */
+	u32 gap_ns;	/* a gated device's least time between two transfers */
+	bool power;	/* the power controller: the power switch, the last frame */
+};
+
+static const struct mculink_kind kind_power = {
+	.read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * NSEC_PER_MSEC, .power = true,
+};
+static const struct mculink_kind kind_panel = {
+	.read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * NSEC_PER_MSEC,
+};
+static const struct mculink_kind kind_mixer = {
+	.read_len = 56, .write_len = 96, .check_len = 52, .gap_ns = NSEC_PER_MSEC,
+};
+static const struct mculink_kind kind_jog = {
+	.read_len = 24, .write_len = 148, .check_len = 20, .gap_ns = NSEC_PER_MSEC,
+};
+
+/* How long the power-off waits for the power controller to remove the supply. */
+#define MCULINK_POWER_OFF_WAIT_MS	3000
+
+/* link.zig */
+int mculink_link_add(u32 index, const struct mculink_kind *kind, u64 now);
+void mculink_link_opened(u32 index);
+void mculink_link_remove(u32 index);
+int mculink_link_step(u32 index, u64 now, bool line, u8 *tx_out, s64 *wake_ns);
+int mculink_link_done(u32 index, bool ok, const u8 *rx, u64 start, u64 edge, u64 after);
+int mculink_link_switch(u32 index);
+bool mculink_link_power_off(u32 index);
+int mculink_link_write(u32 index, const u8 *frame, u32 len, u64 now);
+bool mculink_link_writable(u32 index);
+int mculink_link_read(u32 index, u8 *out, u32 cap);
+bool mculink_link_readable(u32 index);
+void mculink_link_counters(u32 index, u64 out[4]);
+
+struct mculink_dev {
+	struct spi_device *spi;		/* NULL: the slot is free */
+	struct gpio_desc *line;		/* the ready line; NULL on a polled device */
+	int irq;
+	struct input_dev *key;		/* the power switch; NULL but on the power controller */
+	u32 index;
+	bool live;			/* bound; false from the start of remove */
+	u32 generation;			/* grows each time the slot is bound */
+	bool reader;			/* a file of this binding is open for reading; under lock */
+	char label[MCULINK_LABEL];
+	char name[4 + MCULINK_LABEL];	/* "mcu-<label>" */
+	struct miscdevice misc;
+	struct dentry *counters;
+	struct mutex lock;		/* around every call into link.zig */
+	wait_queue_head_t readers;
+	atomic64_t edge_ns;		/* when the line was asserted, until a transfer takes it */
+	struct work_struct work;
+	struct hrtimer timer;
+	u8 *tx;				/* MCULINK_MAX_FRAME each, DMA-safe */
+	u8 *rx;
+};
+
+static struct mculink_dev devs[MCULINK_MAX];
+static DEFINE_MUTEX(devs_lock);		/* probe and remove pick and release slots */
+static struct workqueue_struct *mculink_wq;
+static struct dentry *mculink_debugfs;
+
+/*
+ * The compiler's memory helpers for link.o. On 32-bit ARM, code not built by the kernel's
+ * own compiler flags calls these EABI names for a copy or a fill; the kernel has memcpy and
+ * memset but not these, so they are supplied here. Note the EABI's argument order for a
+ * fill: (dest, n, value).
+ */
+void __aeabi_memcpy(void *dest, const void *src, size_t n);
+void __aeabi_memcpy4(void *dest, const void *src, size_t n);
+void __aeabi_memcpy8(void *dest, const void *src, size_t n);
+void __aeabi_memmove(void *dest, const void *src, size_t n);
+void __aeabi_memmove4(void *dest, const void *src, size_t n);
+void __aeabi_memmove8(void *dest, const void *src, size_t n);
+void __aeabi_memset(void *dest, size_t n, int c);
+void __aeabi_memset4(void *dest, size_t n, int c);
+void __aeabi_memset8(void *dest, size_t n, int c);
+void __aeabi_memclr(void *dest, size_t n);
+void __aeabi_memclr4(void *dest, size_t n);
+void __aeabi_memclr8(void *dest, size_t n);
+
+void __aeabi_memcpy(void *dest, const void *src, size_t n) { memcpy(dest, src, n); }
+void __aeabi_memcpy4(void *dest, const void *src, size_t n) { memcpy(dest, src, n); }
+void __aeabi_memcpy8(void *dest, const void *src, size_t n) { memcpy(dest, src, n); }
+void __aeabi_memmove(void *dest, const void *src, size_t n) { memmove(dest, src, n); }
+void __aeabi_memmove4(void *dest, const void *src, size_t n) { memmove(dest, src, n); }
+void __aeabi_memmove8(void *dest, const void *src, size_t n) { memmove(dest, src, n); }
+void __aeabi_memset(void *dest, size_t n, int c) { memset(dest, c, n); }
+void __aeabi_memset4(void *dest, size_t n, int c) { memset(dest, c, n); }
+void __aeabi_memset8(void *dest, size_t n, int c) { memset(dest, c, n); }
+void __aeabi_memclr(void *dest, size_t n) { memset(dest, 0, n); }
+void __aeabi_memclr4(void *dest, size_t n) { memset(dest, 0, n); }
+void __aeabi_memclr8(void *dest, size_t n) { memset(dest, 0, n); }
+
+/* ---- the bus: interrupt, timer, work ----------------------------------------------------- */
+
+static bool mculink_line(struct mculink_dev *d)
+{
+	return d->line && gpiod_get_value_cansleep(d->line) > 0;
+}
+
+/*
+ * The power switch moved, or was read for the first time. Switched off is a press of
+ * KEY_POWER: a key, because nothing may hold it down, and whoever reads the device
+ * late still finds the level in the node's "switch" attribute.
+ */
+static void mculink_switch_changed(struct mculink_dev *d, int on)
+{
+	dev_info(&d->spi->dev, "the power switch is %s\n", on ? "on" : "off");
+	if (on || !d->key)
+		return;
+	input_report_key(d->key, KEY_POWER, 1);
+	input_sync(d->key);
+	input_report_key(d->key, KEY_POWER, 0);
+	input_sync(d->key);
+}
+
+static irqreturn_t mculink_line_irq(int irq, void *data)
+{
+	struct mculink_dev *d = data;
+
+	/*
+	 * The time a frame is stamped with is when the line was asserted: the first such edge
+	 * since the last transfer. The line's release is an event too, but not that one.
+	 */
+	if ((gpiod_cansleep(d->line) ? gpiod_get_value_cansleep(d->line) : gpiod_get_value(d->line)) > 0)
+		atomic64_cmpxchg(&d->edge_ns, 0, ktime_get_ns());
+	queue_work(mculink_wq, &d->work);
+	return IRQ_HANDLED;
+}
+
+static enum hrtimer_restart mculink_timer(struct hrtimer *timer)
+{
+	struct mculink_dev *d = container_of(timer, struct mculink_dev, timer);
+
+	queue_work(mculink_wq, &d->work);
+	return HRTIMER_NORESTART;
+}
+
+/*
+ * Run on an edge of the device's line, when a frame is written, and when the time link.zig
+ * asked for is up (a polled device: its period). Transfers for as long as link.zig says so,
+ * then arms the timer if it wants to be run again without an event.
+ */
+static void mculink_work(struct work_struct *work)
+{
+	struct mculink_dev *d = container_of(work, struct mculink_dev, work);
+	s64 wake = -1;
+
+	while (d->live) {
+		struct spi_transfer t = { };
+		u64 start, edge, after;
+		int len, ret, queued, moved, on;
+		bool waiting;
+
+		mutex_lock(&d->lock);
+		start = ktime_get_ns();
+		/* a written frame that goes out with this transfer frees the slot for a writer */
+		waiting = !mculink_link_writable(d->index);
+		len = mculink_link_step(d->index, start, mculink_line(d), d->tx, &wake);
+		/* no transfer, but the device's state may have changed: that is a record too */
+		queued = !len && mculink_link_readable(d->index);
+		mutex_unlock(&d->lock);
+		if (!len) {
+			if (queued)
+				wake_up_interruptible(&d->readers);
+			break;
+		}
+
+		/* one full-duplex transfer, 8-bit words: wire order both ways */
+		t.tx_buf = d->tx;
+		t.rx_buf = d->rx;
+		t.len = len;
+		ret = spi_sync_transfer(d->spi, &t, 1);
+		edge = atomic64_xchg(&d->edge_ns, 0);
+		after = ktime_get_ns();
+
+		mutex_lock(&d->lock);
+		moved = mculink_link_done(d->index, ret == 0, d->rx, start, edge, after);
+		on = mculink_link_switch(d->index);
+		/* a frame, or a failure that changed the device's state */
+		queued = mculink_link_readable(d->index);
+		mutex_unlock(&d->lock);
+		if (moved)
+			mculink_switch_changed(d, on);
+		/* readers and writers wait on one queue: a record to read, or the slot free */
+		if (queued || waiting)
+			wake_up_interruptible(&d->readers);
+	}
+	if (wake >= 0 && d->live)
+		hrtimer_start(&d->timer, ns_to_ktime(wake), HRTIMER_MODE_REL);
+}
+
+/* ---- the device node --------------------------------------------------------------------- */
+
+/* An open file: the device, and which binding of it. A slot can be bound again after an
+ * unbind; a file opened before that belongs to the device that went. */
+struct mculink_file {
+	struct mculink_dev *dev;
+	u32 generation;
+};
+
+static bool mculink_file_live(struct mculink_file *f)
+{
+	return f->dev->live && f->dev->generation == f->generation;
+}
+
+static int mculink_open(struct inode *inode, struct file *file)
+{
+	/* the misc core leaves the miscdevice in private_data */
+	struct mculink_dev *d = container_of(file->private_data, struct mculink_dev, misc);
+	struct mculink_file *f = kmalloc(sizeof(*f), GFP_KERNEL);
+
+	if (!f)
+		return -ENOMEM;
+	f->dev = d;
+	f->generation = d->generation;
+	/* one reader a node: records leave one queue, and an open resets what its reader has
+	 * been told. Writers are not counted */
+	if (file->f_mode & FMODE_READ) {
+		mutex_lock(&d->lock);
+		if (d->reader) {
+			mutex_unlock(&d->lock);
+			kfree(f);
+			return -EBUSY;
+		}
+		d->reader = true;
+		/* the reader of a node just opened is told the device's state first */
+		mculink_link_opened(d->index);
+		mutex_unlock(&d->lock);
+	}
+	file->private_data = f;
+	return nonseekable_open(inode, file);
+}
+
+static int mculink_release(struct inode *inode, struct file *file)
+{
+	struct mculink_file *f = file->private_data;
+	struct mculink_dev *d = f->dev;
+
+	/* a file of an earlier binding frees nothing of this one */
+	if (file->f_mode & FMODE_READ) {
+		mutex_lock(&d->lock);
+		if (f->generation == d->generation)
+			d->reader = false;
+		mutex_unlock(&d->lock);
+	}
+	kfree(f);
+	return 0;
+}
+
+static ssize_t mculink_read(struct file *file, char __user *ubuf, size_t len, loff_t *pos)
+{
+	struct mculink_file *f = file->private_data;
+	struct mculink_dev *d = f->dev;
+	u8 record[MCULINK_HEADER + MCULINK_MAX_FRAME];
+	int n;
+
+	for (;;) {
+		if (!mculink_file_live(f))
+			return -ENODEV;
+		mutex_lock(&d->lock);
+		n = mculink_link_read(d->index, record, min_t(size_t, len, sizeof(record)));
+		mutex_unlock(&d->lock);
+		if (n != -EAGAIN)
+			break;
+		if (file->f_flags & O_NONBLOCK)
+			return -EAGAIN;
+		if (wait_event_interruptible(d->readers, mculink_link_readable(d->index) ||
+					     !mculink_file_live(f)))
+			return -ERESTARTSYS;
+	}
+	if (n < 0)
+		return n;
+	if (copy_to_user(ubuf, record, n))
+		return -EFAULT;
+	return n;
+}
+
+static ssize_t mculink_write(struct file *file, const char __user *ubuf, size_t len, loff_t *pos)
+{
+	struct mculink_file *f = file->private_data;
+	struct mculink_dev *d = f->dev;
+	u8 frame[MCULINK_MAX_FRAME];
+	int ret;
+
+	if (!mculink_file_live(f))
+		return -ENODEV;
+	if (len == 0 || len > sizeof(frame))
+		return -EINVAL;
+	if (copy_from_user(frame, ubuf, len))
+		return -EFAULT;
+	/* taken only while no frame written before it waits to go out: each frame goes out
+	 * once, in order, and a writer is paced by the bus */
+	for (;;) {
+		mutex_lock(&d->lock);
+		ret = mculink_link_write(d->index, frame, len, ktime_get_ns());
+		mutex_unlock(&d->lock);
+		if (ret != -EAGAIN)
+			break;
+		if (file->f_flags & O_NONBLOCK)
+			return -EAGAIN;
+		if (wait_event_interruptible(d->readers, mculink_link_writable(d->index) ||
+					     !mculink_file_live(f)))
+			return -ERESTARTSYS;
+		if (!mculink_file_live(f))
+			return -ENODEV;
+	}
+	if (ret)
+		return ret;
+	queue_work(mculink_wq, &d->work);
+	return len;
+}
+
+static __poll_t mculink_poll(struct file *file, poll_table *wait)
+{
+	struct mculink_file *f = file->private_data;
+	struct mculink_dev *d = f->dev;
+
+	poll_wait(file, &d->readers, wait);
+	if (!mculink_file_live(f))
+		return EPOLLIN | EPOLLRDNORM | EPOLLHUP;
+	return (mculink_link_writable(d->index) ? EPOLLOUT | EPOLLWRNORM : 0) |
+	       (mculink_link_readable(d->index) ? EPOLLIN | EPOLLRDNORM : 0);
+}
+
+static const struct file_operations mculink_fops = {
+	.owner = THIS_MODULE,
+	.open = mculink_open,
+	.release = mculink_release,
+	.read = mculink_read,
+	.write = mculink_write,
+	.poll = mculink_poll,
+};
+
+static int mculink_counters_show(struct seq_file *m, void *v)
+{
+	struct mculink_dev *d = m->private;
+	u64 c[4];
+
+	mutex_lock(&d->lock);
+	mculink_link_counters(d->index, c);
+	mutex_unlock(&d->lock);
+	seq_printf(m, "transfers %llu errors %llu dropped %llu bad-check %llu\n", c[0], c[1], c[2], c[3]);
+	return 0;
+}
+DEFINE_SHOW_ATTRIBUTE(mculink_counters);
+
+/* ---- the power controller: the switch's level, and the power-off -------------------------- */
+
+static ssize_t switch_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	/* the attribute is the node's (/sys/class/misc/mcu-power/switch): the misc core
+	 * leaves the miscdevice as the device's data */
+	struct mculink_dev *d = container_of(dev_get_drvdata(dev), struct mculink_dev, misc);
+	int on;
+
+	mutex_lock(&d->lock);
+	on = mculink_link_switch(d->index);
+	mutex_unlock(&d->lock);
+	return sysfs_emit(buf, "%s\n", on < 0 ? "unknown" : on ? "on" : "off");
+}
+static DEVICE_ATTR_RO(switch);
+
+static struct attribute *mculink_power_attrs[] = {
+	&dev_attr_switch.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(mculink_power);
+
+/*
+ * The kernel is powering off: from here the power controller is sent the frame after which
+ * it removes the supply, on every transfer, and this waits for the supply to go. The work
+ * item and its timer carry the transfers as before. If the supply is still there after the
+ * wait the power-off goes on to whatever the machine does next.
+ */
+static int mculink_power_off_prepare(struct sys_off_data *data)
+{
+	struct mculink_dev *d = data->cb_data;
+
+	mutex_lock(&d->lock);
+	mculink_link_power_off(d->index);
+	mutex_unlock(&d->lock);
+	dev_info(&d->spi->dev, "power-off: the last frame is going to the power controller\n");
+	queue_work(mculink_wq, &d->work);
+	msleep(MCULINK_POWER_OFF_WAIT_MS);
+	dev_err(&d->spi->dev, "power-off: the supply is still on after %d ms\n", MCULINK_POWER_OFF_WAIT_MS);
+	return NOTIFY_DONE;
+}
+
+/* With a power-off handler registered the kernel powers off and does not merely halt; the
+ * work is done in the prepare step above, which may sleep. */
+static int mculink_power_off(struct sys_off_data *data)
+{
+	return NOTIFY_DONE;
+}
+
+/* ---- binding ----------------------------------------------------------------------------- */
+
+static int mculink_probe(struct spi_device *spi)
+{
+	struct device *dev = &spi->dev;
+	const struct mculink_kind *kind = of_device_get_match_data(dev);
+	struct mculink_dev *d = NULL;
+	const char *label;
+	int i, ret;
+
+	if (!kind)
+		return -ENODEV;
+	if (of_property_read_string(dev->of_node, "label", &label))
+		return dev_err_probe(dev, -EINVAL, "no label\n");
+	if (strlen(label) >= MCULINK_LABEL)
+		return dev_err_probe(dev, -EINVAL, "label \"%s\" is too long\n", label);
+
+	mutex_lock(&devs_lock);
+	for (i = 0; i < MCULINK_MAX; i++) {
+		if (devs[i].spi && !strcmp(devs[i].label, label)) {
+			mutex_unlock(&devs_lock);
+			return dev_err_probe(dev, -EBUSY, "label \"%s\" is taken\n", label);
+		}
+		if (!devs[i].spi && !d)
+			d = &devs[i];
+	}
+	if (!d) {
+		mutex_unlock(&devs_lock);
+		return dev_err_probe(dev, -ENOSPC, "more than %d devices\n", MCULINK_MAX);
+	}
+	d->index = d - devs;
+	d->spi = spi;
+	d->generation++;
+	d->reader = false;
+	strscpy(d->label, label, sizeof(d->label));
+	snprintf(d->name, sizeof(d->name), "mcu-%s", label);
+	mutex_unlock(&devs_lock);
+
+	d->line = NULL;
+	d->irq = 0;
+	d->key = NULL;
+	if (!kind->period_ns) {
+		d->line = devm_gpiod_get(dev, "ready", GPIOD_IN);
+		if (IS_ERR(d->line)) {
+			ret = dev_err_probe(dev, PTR_ERR(d->line), "ready line\n");
+			goto release;
+		}
+		d->irq = gpiod_to_irq(d->line);
+		if (d->irq < 0) {
+			ret = dev_err_probe(dev, d->irq, "the line has no interrupt\n");
+			goto release;
+		}
+	}
+	if (kind->power) {
+		d->key = devm_input_allocate_device(dev);
+		if (!d->key) {
+			ret = -ENOMEM;
+			goto release;
+		}
+		d->key->name = "xdj-xz power switch";
+		d->key->phys = "mculink/power";
+		d->key->id.bustype = BUS_SPI;
+		input_set_capability(d->key, EV_KEY, KEY_POWER);
+		ret = input_register_device(d->key);
+		if (ret) {
+			dev_err_probe(dev, ret, "input device\n");
+			goto release;
+		}
+	}
+	spi->bits_per_word = 8;
+	ret = spi_setup(spi);
+	if (ret) {
+		dev_err_probe(dev, ret, "spi_setup\n");
+		goto release;
+	}
+	d->tx = devm_kzalloc(dev, MCULINK_MAX_FRAME, GFP_KERNEL);
+	d->rx = devm_kzalloc(dev, MCULINK_MAX_FRAME, GFP_KERNEL);
+	if (!d->tx || !d->rx) {
+		ret = -ENOMEM;
+		goto release;
+	}
+	atomic64_set(&d->edge_ns, 0);
+	INIT_WORK(&d->work, mculink_work);
+	hrtimer_setup(&d->timer, mculink_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+
+	ret = mculink_link_add(d->index, kind, ktime_get_ns());
+	if (ret)
+		goto release;
+	d->live = true;
+
+	/* the device node before the interrupt: a frame may arrive at once */
+	d->misc.minor = MISC_DYNAMIC_MINOR;
+	d->misc.name = d->name;
+	d->misc.fops = &mculink_fops;
+	d->misc.mode = 0600;
+	d->misc.groups = kind->power ? mculink_power_groups : NULL;
+	ret = misc_register(&d->misc);
+	if (ret) {
+		dev_err_probe(dev, ret, "device node\n");
+		goto unlink;
+	}
+	d->counters = debugfs_create_file(d->label, 0444, mculink_debugfs, d, &mculink_counters_fops);
+	spi_set_drvdata(spi, d);
+	if (d->line) {
+		ret = request_any_context_irq(d->irq, mculink_line_irq,
+					      IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
+					      dev_name(dev), d);
+		if (ret < 0) {
+			dev_err_probe(dev, ret, "interrupt\n");
+			goto unnode;
+		}
+	}
+	if (kind->power) {
+		ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF_PREPARE,
+							    SYS_OFF_PRIO_DEFAULT,
+							    mculink_power_off_prepare, d);
+		if (!ret)
+			ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF,
+							    SYS_OFF_PRIO_DEFAULT, mculink_power_off, d);
+		if (ret) {
+			dev_err_probe(dev, ret, "the power-off handler\n");
+			if (d->line)
+				free_irq(d->irq, d);
+			goto unnode;
+		}
+	}
+	if (kind->period_ns)
+		dev_info(dev, "/dev/%s: %u bytes read, %u written, every %u us, %u Hz, mode %u\n", d->name,
+			 kind->read_len, kind->write_len, kind->period_ns / 1000, spi->max_speed_hz,
+			 (unsigned int)(spi->mode & SPI_MODE_X_MASK));
+	else
+		dev_info(dev, "/dev/%s: %u bytes read, %u written, ready line, %u Hz, mode %u\n", d->name,
+			 kind->read_len, kind->write_len, spi->max_speed_hz,
+			 (unsigned int)(spi->mode & SPI_MODE_X_MASK));
+	/* a polled device starts now; a gated one's line may already be asserted */
+	queue_work(mculink_wq, &d->work);
+	return 0;
+
+unnode:
+	debugfs_remove(d->counters);
+	misc_deregister(&d->misc);
+unlink:
+	d->live = false;
+	mutex_lock(&d->lock);
+	mculink_link_remove(d->index);
+	mutex_unlock(&d->lock);
+release:
+	mutex_lock(&devs_lock);
+	d->spi = NULL;
+	mutex_unlock(&devs_lock);
+	return ret;
+}
+
+static void mculink_remove(struct spi_device *spi)
+{
+	struct mculink_dev *d = spi_get_drvdata(spi);
+
+	d->live = false;
+	if (d->line)
+		free_irq(d->irq, d);
+	hrtimer_cancel(&d->timer);
+	cancel_work_sync(&d->work);
+	hrtimer_cancel(&d->timer);
+	debugfs_remove(d->counters);
+	misc_deregister(&d->misc);
+	/* whoever still holds the node open is told: reads and writes are ENODEV from here */
+	wake_up_interruptible(&d->readers);
+	mutex_lock(&d->lock);
+	mculink_link_remove(d->index);
+	mutex_unlock(&d->lock);
+	mutex_lock(&devs_lock);
+	d->spi = NULL;
+	mutex_unlock(&devs_lock);
+}
+
+static const struct of_device_id mculink_of_match[] = {
+	{ .compatible = "pioneerdj,xdj-xz-power-mcu", .data = &kind_power },
+	{ .compatible = "pioneerdj,xdj-xz-panel-mcu", .data = &kind_panel },
+	{ .compatible = "pioneerdj,xdj-xz-mixer-mcu", .data = &kind_mixer },
+	{ .compatible = "pioneerdj,xdj-xz-jog-mcu", .data = &kind_jog },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, mculink_of_match);
+
+static const struct spi_device_id mculink_spi_ids[] = {
+	{ "xdj-xz-power-mcu", (kernel_ulong_t)&kind_power },
+	{ "xdj-xz-panel-mcu", (kernel_ulong_t)&kind_panel },
+	{ "xdj-xz-mixer-mcu", (kernel_ulong_t)&kind_mixer },
+	{ "xdj-xz-jog-mcu", (kernel_ulong_t)&kind_jog },
+	{ }
+};
+MODULE_DEVICE_TABLE(spi, mculink_spi_ids);
+
+static struct spi_driver mculink_spi_driver = {
+	.driver = {
+		.name = "mculink",
+		.of_match_table = mculink_of_match,
+	},
+	.id_table = mculink_spi_ids,
+	.probe = mculink_probe,
+	.remove = mculink_remove,
+};
+
+static int __init mculink_init(void)
+{
+	int i, ret;
+
+	for (i = 0; i < MCULINK_MAX; i++) {
+		mutex_init(&devs[i].lock);
+		init_waitqueue_head(&devs[i].readers);
+	}
+	mculink_wq = alloc_workqueue("mculink", WQ_HIGHPRI | WQ_UNBOUND, 0);
+	if (!mculink_wq)
+		return -ENOMEM;
+	mculink_debugfs = debugfs_create_dir("mculink", NULL);
+	ret = spi_register_driver(&mculink_spi_driver);
+	if (ret) {
+		debugfs_remove(mculink_debugfs);
+		destroy_workqueue(mculink_wq);
+	}
+	return ret;
+}
+
+static void __exit mculink_exit(void)
+{
+	spi_unregister_driver(&mculink_spi_driver);
+	debugfs_remove(mculink_debugfs);
+	destroy_workqueue(mculink_wq);
+}
+
+module_init(mculink_init);
+module_exit(mculink_exit);
+
+MODULE_DESCRIPTION("Pioneer DJ XDJ-XZ: the links to the deck's microcontrollers");
+MODULE_LICENSE("GPL");

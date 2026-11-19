@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0
+#include "imx6q-xdj-xz-emu.dts"
+#include "xz-recovery.dtsi"
+/ { chosen { bootargs = "console=ttymxc0,115200 earlycon loglevel=7 recovery emu rdinit=/init"; }; };

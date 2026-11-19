@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * The XDJ-XZ tree as the emulator runs it: QEMU's `xdj-xz` machine (emulator/machine/).
+ * The deck's tree with two kinds of change, both because of what QEMU's i.MX6 model lacks:
+ *
+ *   - blocks with no model are turned off, so their drivers neither wait for hardware
+ *     that will not answer nor register half-working devices: the 3D and vector graphics
+ *     cores (the 2D core stays: the machine has a stand-in for it, and the program draws
+ *     with it), the IPU, LDB and panel, the SSIs and the sound card, the VPU;
+ *   - eight virtio-mmio transports stand in for the display, input and network.
+ *     They are not on the deck.
+ *
+ * Never put this on a deck.
+ */
+#include "imx6q-xdj-xz.dts"
+
+/ {
+	model = "Pioneer DJ XDJ-XZ (QEMU xdj-xz)";
+
+	chosen {
+		/* the deck's whole command line and the supervisor's `emu`
+		 * (docs/components/supervisor/spec/README.md#arguments); the check passes QEMU no
+		 * -append, so the machine starts on these words as the unit does */
+#ifdef XZ_UTILITY
+		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev emu rdinit=/init";
+#else
+		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 emu rdinit=/init";
+#endif
+	};
+
+	panel {
+		status = "disabled";
+	};
+
+	sound {
+		status = "disabled";
+	};
+
+	display-subsystem {
+		status = "disabled";
+	};
+};
+
+&soc {
+	/* must match XZ_VIRTIO_BASE, XZ_VIRTIO_STEP and xz_virtio_irqs in emulator/machine/board.c */
+	virtio@2300000 {
+		compatible = "virtio,mmio";
+		reg = <0x02300000 0x200>;
+		interrupt-parent = <&intc>;
+		interrupts = <GIC_SPI 100 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	virtio@2300200 {
+		compatible = "virtio,mmio";
+		reg = <0x02300200 0x200>;
+		interrupt-parent = <&intc>;
+		interrupts = <GIC_SPI 101 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	virtio@2300400 {
+		compatible = "virtio,mmio";
+		reg = <0x02300400 0x200>;
+		interrupt-parent = <&intc>;
+		interrupts = <GIC_SPI 102 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	virtio@2300600 {
+		compatible = "virtio,mmio";
+		reg = <0x02300600 0x200>;
+		interrupt-parent = <&intc>;
+		interrupts = <GIC_SPI 103 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	virtio@2300800 {
+		compatible = "virtio,mmio";
+		reg = <0x02300800 0x200>;
+		interrupt-parent = <&intc>;
+		interrupts = <GIC_SPI 110 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	virtio@2300a00 {
+		compatible = "virtio,mmio";
+		reg = <0x02300a00 0x200>;
+		interrupt-parent = <&intc>;
+		interrupts = <GIC_SPI 111 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	virtio@2300c00 {
+		compatible = "virtio,mmio";
+		reg = <0x02300c00 0x200>;
+		interrupt-parent = <&intc>;
+		interrupts = <GIC_SPI 115 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	virtio@2300e00 {
+		compatible = "virtio,mmio";
+		reg = <0x02300e00 0x200>;
+		interrupt-parent = <&intc>;
+		interrupts = <GIC_SPI 116 IRQ_TYPE_LEVEL_HIGH>;
+	};
+};
+
+/* no model of the touch controller yet (emulator.touch): the pointer is a virtio tablet */
+/* the USB-A hub: the machine has no such hub (the stick is on the root port) and nothing at
+ * its address on I2C1 */
+&usb_a_hub {
+	status = "disabled";
+};
+
+&i2c3 {
+	touchscreen@48 {
+		status = "disabled";
+	};
+};
+
+&gpu_vg {
+	status = "disabled";
+};
+
+&vpu {
+	status = "disabled";
+};
+
+&ipu1 {
+	status = "disabled";
+};
+
+&ipu2 {
+	status = "disabled";
+};
+
+&ldb {
+	status = "disabled";
+};
+
+&ssi1 {
+	status = "disabled";
+};
+
+&ssi2 {
+	status = "disabled";
+};
+

@@ -1,0 +1,3 @@
+// SPDX-License-Identifier: GPL-2.0
+#include "imx6q-xdj-xz.dts"
+#include "xz-recovery.dtsi"
