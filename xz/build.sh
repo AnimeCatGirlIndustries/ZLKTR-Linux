@@ -6,9 +6,10 @@
 #     -e VARIANTS="utility release recovery recovery-stock" -e OUT=/out -e KOBJ=/kobj \
 #     <image> sh /src/xz/build.sh
 #
-# The source is read-only: objects go to $KOBJ/arm-<variant> and $KOBJ/mod-<variant>. Each
+# The source is read-only: objects go to $KOBJ/arm-<variant>. Each
 # variant's outputs go to $OUT/<variant>/: zImage, config, System.map, version.txt, the unit's
-# tree imx6q-xdj-xz.dtb, the emulator's imx6q-xdj-xz-emu.dtb, modules/*.ko and drivers.json.
+# tree imx6q-xdj-xz.dtb, the emulator's imx6q-xdj-xz-emu.dtb and drivers.json. Every driver of
+# ours is built in; no variant has a module.
 # $OUT/toolchain.txt is the compiler's version line, the same in every variant's config or the
 # build fails. Nothing else is written. The variants (xz/README.md):
 #   release         xz-common, xz-stock-loader, xz        either loader
@@ -27,6 +28,8 @@ export KBUILD_BUILD_USER=xzii KBUILD_BUILD_HOST=xzii KBUILD_BUILD_VERSION=1
 export KBUILD_BUILD_TIMESTAMP='Thu Jan  1 00:00:00 UTC 1970'
 export LOCALVERSION=
 cd "$SRC"
+# the link driver's logic, tested on the host before any kernel is built
+zig test drivers/misc/mculink/link.zig --cache-dir "$KOBJ/zig-test" --global-cache-dir "$KOBJ/zig-test"
 for variant in $VARIANTS; do
   case "$variant" in
     release)        fragments="xz-common xz-stock-loader xz" ;;
@@ -58,7 +61,7 @@ for variant in $VARIANTS; do
     echo "$variant: options asked for and not so in the final configuration:$dropped" >&2
     exit 1
   fi
-  make ARCH=arm -j"$(nproc)" zImage modules scripts_dtc
+  make ARCH=arm -j"$(nproc)" zImage scripts_dtc
   cp -f "$KO/arch/arm/boot/zImage" "$V/zImage"
   cp -f "$KO/.config" "$V/config"
   # an oops in the release image prints addresses; this turns them back into names
@@ -77,17 +80,7 @@ for variant in $VARIANTS; do
     "$KO/scripts/dtc/dtc" -q -I dts -O dtb -o "$V/$dts.dtb" "$KO/$dts.pp.dts"
   done
   make -s kernelversion > "$V/version.txt"
-  # The link driver, out of tree against this build (xz/mculink), until it is built in. Its
-  # sources are copied to the object directory and built there; debug sections are stripped
-  # from what is installed.
-  M=$KOBJ/mod-$variant/mculink
-  rm -rf "$M" "$V/modules"; mkdir -p "$M" "$V/modules"
-  cp -f "$SRC/xz/mculink/Kbuild" "$SRC/xz/mculink/dev.c" "$SRC/xz/mculink/link.zig" "$M/"
-  make ARCH=arm -j"$(nproc)" M="$M" modules
-  for ko in "$M"/*.ko; do
-    "${CROSS_COMPILE}strip" --strip-debug -o "$V/modules/$(basename "$ko")" "$ko"
-  done
-  python3 "$SRC/xz/drivers.py" --json "$V/imx6q-xdj-xz.dtb" "$KO/arch/arm/boot/Image" "$V/modules" > "$V/drivers.json"
+  python3 "$SRC/xz/drivers.py" --json "$V/imx6q-xdj-xz.dtb" "$KO/arch/arm/boot/Image" > "$V/drivers.json"
 done
 # the compiler, the same in every variant built
 toolchain=""

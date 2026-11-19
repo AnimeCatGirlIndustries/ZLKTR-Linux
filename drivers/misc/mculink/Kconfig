@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0
+config XZ_MCULINK
+	bool "Pioneer DJ XDJ-XZ: the links to the deck's microcontrollers"
+	depends on SPI && GPIOLIB && INPUT && OF
+	help
+	  One device node per microcontroller of the Pioneer DJ XDJ-XZ
+	  (/dev/mcu-<label>), moving its frames over SPI, paced by its ready
+	  or request line; the power switch as an input device and the power
+	  controller's last frame at power-off. The logic is a Zig object
+	  (link.zig), built with the zig compiler, which must be on the path.

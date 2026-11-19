@@ -9,7 +9,7 @@ this directory the build and the tools around it.
 |---|---|
 | `build.sh` | builds the variants into `$OUT`, in `kbuild.Dockerfile`'s container (its header says how) |
 | `kbuild.Dockerfile` | the container: Debian 13.7 from a dated snapshot, the ARM cross compiler, Zig, Python |
-| `mculink/` | the microcontroller link driver, built against each variant as a module |
+| (`drivers/misc/mculink/`) | the microcontroller link driver, built in (`CONFIG_XZ_MCULINK`); `build.sh` runs `link.zig`'s host tests first |
 | `drivers.py` | whether every device a tree enables has a driver; `drivers.json` per variant |
 | `pads.py` | the pin settings of the stock kernel's board file, as a tree's |
 
