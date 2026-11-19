@@ -332,6 +332,15 @@ config BRCM_USB_PINMAP
 	  signals, which are typically on dedicated pins on the chip,
 	  to any gpio.
 
+config USB_HUB_TUSB4020_SMBUS
+	tristate "TI TUSB4020B hub SMBus configuration release"
+	depends on I2C && OF
+	help
+	  A TUSB4020B strapped for configuration over SMBus stays off its
+	  upstream port until the host declares the configuration finished.
+	  This driver does that, keeping the hub's reset defaults, when it
+	  probes and when the system resumes.
+
 config USB_ONBOARD_DEV
 	tristate "Onboard USB device support"
 	depends on OF
