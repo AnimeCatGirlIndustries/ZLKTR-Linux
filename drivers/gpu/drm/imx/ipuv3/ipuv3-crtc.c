@@ -241,7 +241,20 @@ static int ipu_crtc_atomic_check(struct drm_crtc *crtc,
 static void ipu_crtc_atomic_begin(struct drm_crtc *crtc,
 				  struct drm_atomic_commit *state)
 {
-	drm_crtc_vblank_on(crtc);
+	struct drm_crtc_state *crtc_state = drm_atomic_get_new_crtc_state(state,
+									  crtc);
+
+	/*
+	 * Vblanks are off after atomic_disable or a reset and must be on again
+	 * before atomic_flush takes a vblank reference for the commit's
+	 * event, which happens before atomic_enable in this driver's commit
+	 * tail. Do that for the commit that enables the CRTC only: every
+	 * drm_crtc_vblank_on() resets the vblank timestamp and bumps the
+	 * vblank count, so calling it for each page flip made the count
+	 * advance by two per frame.
+	 */
+	if (drm_atomic_crtc_needs_modeset(crtc_state))
+		drm_crtc_vblank_on(crtc);
 }
 
 static void ipu_crtc_atomic_flush(struct drm_crtc *crtc,
