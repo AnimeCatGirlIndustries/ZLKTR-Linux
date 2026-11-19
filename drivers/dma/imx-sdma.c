@@ -2376,14 +2376,13 @@ static int sdma_probe(struct platform_device *pdev)
 	}
 
 	/*
-	 * Because that device tree does not encode ROM script address,
-	 * the RAM script in firmware is mandatory for device tree
-	 * probe, otherwise it fails.
+	 * A tree that names no RAM script asks for the ROM scripts alone:
+	 * the driver data's table is already registered.
 	 */
 	ret = of_property_read_string(np, "fsl,sdma-ram-script-name",
 				      &fw_name);
 	if (ret) {
-		dev_warn(&pdev->dev, "failed to get firmware name\n");
+		dev_info(&pdev->dev, "no RAM script named, ROM scripts only\n");
 	} else {
 		ret = sdma_get_firmware(sdma, fw_name);
 		if (ret)
