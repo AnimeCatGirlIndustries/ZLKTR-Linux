@@ -122,6 +122,8 @@ def test_a_change_to_xzk_alone_keeps_the_key(source, capsys):
     repo, calls = source
     cli.main(['key'])
     before = capsys.readouterr().out.strip()
+    cli.main(['build'])                                  # built at the first commit
+    capsys.readouterr()
     (repo / 'xz' / 'src').mkdir(parents=True)
     (repo / 'xz' / 'src' / 'tool.py').write_text('a change to the tool')
     (repo / 'xz' / 'README.md').write_text('a change to its documentation')
@@ -129,6 +131,9 @@ def test_a_change_to_xzk_alone_keeps_the_key(source, capsys):
     subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'tooling'], check=True)
     cli.main(['key'])
     assert capsys.readouterr().out.strip() == before
+    assert cli.main(['build']) == 0 and 'already in the store' in capsys.readouterr().out and len(calls) == 1
+    commit = subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    assert (store.STORE / 'by-commit' / commit).resolve() == (store.STORE / before).resolve()
     (repo / 'Makefile').write_text('VERSION = 8\n')
     subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'kernel'], check=True)
     cli.main(['key'])

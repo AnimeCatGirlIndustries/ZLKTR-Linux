@@ -103,13 +103,18 @@ def publish(directory, record, store=None):
         shutil.rmtree(directory)
     else:
         os.rename(directory, target)
-    links = store / 'by-commit'
-    links.mkdir(exist_ok=True)
-    temporary = links / f'.{record["source"]["commit"]}.{os.getpid()}'
-    temporary.unlink(missing_ok=True)
-    temporary.symlink_to(Path('..') / record['key'])
-    os.replace(temporary, links / record['source']['commit'])
+    link(record['source']['commit'], record['key'], store)
     return target
+
+
+def link(commit, build_key, store=None):
+    """by-commit/<commit> -> <key>: a commit whose inputs have a build names that build."""
+    links = Path(store or STORE) / 'by-commit'
+    links.mkdir(exist_ok=True)
+    temporary = links / f'.{commit}.{os.getpid()}'
+    temporary.unlink(missing_ok=True)
+    temporary.symlink_to(Path('..') / build_key)
+    os.replace(temporary, links / commit)
 
 
 def resolve(name, store=None):
