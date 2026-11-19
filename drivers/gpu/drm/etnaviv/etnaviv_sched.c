@@ -47,6 +47,16 @@ static enum drm_gpu_sched_stat etnaviv_sched_timedout_job(struct drm_sched_job
 		return DRM_GPU_SCHED_STAT_NO_HANG;
 
 	/*
+	 * If the hardware finished this job, the timeout is spurious too: the
+	 * scheduler's worker has not yet signalled the job's fence. Bail out
+	 * before reading registers, since the job's completion interrupt has
+	 * dropped its runtime PM reference and the GPU may already be off.
+	 */
+	if (sched_job->s_fence->parent &&
+	    dma_fence_is_signaled(sched_job->s_fence->parent))
+		return DRM_GPU_SCHED_STAT_NO_HANG;
+
+	/*
 	 * If the GPU is still making forward progress on the front-end (which
 	 * should never loop) we shift out the timeout to give it a chance to
 	 * finish the job.
