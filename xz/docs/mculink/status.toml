@@ -95,3 +95,18 @@ state = "done"
 phase = "before-unit"
 needs = ["mculink.kinds-table"]
 estimate = 2
+
+[[task]]
+id = "mculink.tx-fields"
+title = "The counter and the check of written frames are the driver's: stamped on every transfer that carries content while a producer holds the node, standing still once it has gone (notes/write-ring.md); with xzii's program giving both up in the same change"
+state = "todo"
+phase = "bring-up"
+estimate = 2
+
+[[task]]
+id = "mculink.tx-ring"
+title = "A mapped ring of frames for the written side of a node, so a real-time thread queues a frame with no system call and never waits; the link's counts in its header page, on every variant (notes/write-ring.md)"
+state = "todo"
+phase = "bring-up"
+needs = ["mculink.tx-fields"]
+estimate = 5

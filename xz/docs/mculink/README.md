@@ -9,4 +9,5 @@ interface the deck's program reads (its project, xzii, links here).
 |---|---|
 | Code | `drivers/misc/mculink/` (built in: `CONFIG_XZ_MCULINK`) |
 | Spec | [spec/README.md](spec/README.md) |
+| Notes | [notes/](notes/) |
 | Tasks and state | [status.toml](status.toml) |
