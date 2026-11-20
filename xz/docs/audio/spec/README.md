@@ -193,13 +193,40 @@ block column is the program's mean time from its device having room to its write
 | Two periods a buffer held with one lane and with four lanes a deck playing, on both settings, 100 s each | a buffer of two periods is within reach for a load that fits the core |
 | A deck's block is about 140 us a lane: 186 us for one, about 610 for four, about 1,100 for eight. Eight lanes on one deck cost the same with the other deck idle, and the same from a 60 s file that is wholly resident with the disk thread quiet (1,091 to 1,133 us, `disk.pages` standing still) | it is neither the two decks waiting for each other nor the stick being read. It is the deck's tempo: the 440 Hz file, played by the program on deck 1 and read back from the DSP's record output, is 440.435 Hz (1.00099 of the file's; the clocks' own difference is 0.000008), so every lane reads between two frames of its track for each output frame, which xzii measured for its engine alone at about 130 us a lane against 76 at a tempo of exactly 1. The tempo comes from the deck's slider, which does not rest at the program's centre value |
 | Both deck threads share core 3 at one priority, so a deck woken while the other renders waits for it: the idle deck beside eight lanes waits 386 us at the median | two decks of eight lanes are 2.2 ms of work in a 2.9 ms period on one core; four and four (1.2 ms) held |
-| An instance playing eight lanes on each deck ended by itself in all three of its traced runs, 50 to 75 s after its start: on the shared core at four periods, and with a core a deck at four periods and at two, with no underrun counted and no frame late on the display when last read. Run by hand with its output kept, the same program ends 48 s after its start with a segmentation fault and exit status 134, at about the moment its 511 MiB arena is first full of the sixteen lanes' pages; its unstripped build faults at the same point and names the place: the disk thread, in the arena's first eviction (`arena.zig`, `evict` from `take`) | it is a fault in the deck program (xzii's), not the core the decks share and not the kernel. Eight lanes a deck is not measured until the program lasts |
+| An instance playing eight lanes on each deck ended by itself in all three of its traced runs, 50 to 75 s after its start: on the shared core at four periods, and with a core a deck at four periods and at two, with no underrun counted and no frame late on the display when last read. Run by hand with its output kept, the same program ends 48 s after its start with a segmentation fault and exit status 134, at about the moment its 511 MiB arena is first full of the sixteen lanes' pages; its unstripped build faults at the same point and names the place: the disk thread, in the arena's first eviction (`arena.zig`, `evict` from `take`) | it was a fault in the deck program (the disk thread's stack overrun by a copy of the arena's page table; fixed by xzii and shown fixed on the unit: an instance 150 s old and eight traced ones past the fill), not the core the decks share and not the kernel |
 | Moving the interrupt and its thread's priority while decks play costs a late period: the program's longest wait reads 4 to 5 ms afterwards, and at two periods with four lanes it was two underruns | the supervisor makes the setting at start, before anything plays |
 
 After the eight-and-eight instance ended, every start of the program refused its loads
 (`disk.loads` 0) until the stick was unmounted by hand with the program held: an instance that
 ends without unmounting leaves a mount the next does not take up (xzii's, being fixed there).
 Runs of that sitting made before this was seen had idle decks and are not in the table.
+
+Eight lanes a deck with the program's fault fixed (xzii's `c0bb9b04`), on both layouts: the
+decks sharing core 3, and xzii's trial with deck 2's thread on core 2. A block is about 1,160 to
+1,210 us on each deck (1,769 us worst outside the moments the interrupt was moved); every
+instance played all sixteen lanes for its whole run, past its arena's fill, and none ended by
+itself. The display's late count stayed 0 in all eight.
+
+| Layout | Buffer | The interrupt and its thread | Median | 99th percentile | Worst | Underruns in the run |
+|---|---|---|---|---|---|---|
+| Shared core | 4 periods | Core 0, `SCHED_FIFO` 50: as shipped | 60 / 218 | 161 / 335 | 460 / 622 | 0 |
+| Shared core | 4 periods | Core 3, `SCHED_FIFO` 85 | 57 / 304 | 83 / 409 | 651 / 1,020 | 0 |
+| Shared core | 2 periods | Core 0, `SCHED_FIFO` 50: as shipped | 59 / 58 | 160 / 153 | 608 / 390 | 0 |
+| Shared core | 2 periods | Core 3, `SCHED_FIFO` 85 | 101 / 57 | 212 / 84 | 523 / 319 | 2 (and 7 at the moment the interrupt was moved) |
+| A core a deck | 4 periods | Core 0, `SCHED_FIFO` 50: as shipped | 59 / 61 | 157 / 169 | 641 / 433 | 0 |
+| A core a deck | 4 periods | Core 3, `SCHED_FIFO` 85 | 56 / 62 | 76 / 105 | 127 / 150 | 0 |
+| A core a deck | 2 periods | Core 0, `SCHED_FIFO` 50: as shipped | 59 / 62 | 152 / 172 | 484 / 687 | 0 |
+| A core a deck | 2 periods | Core 3, `SCHED_FIFO` 85 | 58 / 57 | 139 / 88 | 207 / 154 | 0 (4 at the moment the interrupt was moved) |
+
+With a core a deck, deck 2's figures are over the last 22,297 periods of each run: the trace
+buffer for its core was left small and lost the first 12,159.
+
+| Reading | |
+|---|---|
+| On the shared core the deck that is woken second waits for the first to finish its 1,160 us: the times above are to the thread first running, and in the four-period runs deck 2's median is 218 to 304 us for that reason | which deck waits depends on how the two links' periods fall against each other in that start |
+| The shared core carried eight and eight (2.3 ms of work a 2.9 ms period) at four periods with no underrun, and at two periods as shipped with none; at two periods with the interrupt on that same core above the decks it took two | at the heaviest load the interrupt's thread on the decks' one core is one thing too many at two periods |
+| A core a deck with the interrupt on core 3 above the decks is the best of the eight: no underrun in the run at either buffer, the worst wake 127 to 207 us | the layout for eight lanes a deck, and for two periods |
+
 
 | Reading | |
 |---|---|
@@ -209,9 +236,8 @@ Runs of that sitting made before this was seen had idle decks and are not in the
 | On core 3 below the deck threads' priority, every period costs two more switches: the woken deck thread pre-empts the interrupt's thread, waits for the stream's lock that thread still holds, and runs again when it lets go. The median is 40 us worse, the tail better than core 0's | the interrupt on the audio core is only worth having with its thread above the deck threads |
 | On core 3 above the deck threads the median is core 0's and the worst is half of it, at both periods; with a stick read beside it the worst is a third of core 0's and the 99.9th percentile 165 us against about 500 | the best of the four, and by more under load |
 
-Not measured: eight lanes a deck for a whole run on any layout; either setting of the interrupt
-with a core a deck; two periods with the stick's device read beside playing decks; more than
-100 s a run.
+Not measured: runs of minutes; two periods with the stick's device read beside playing decks;
+a lane's cost at a tempo of exactly 1 (xzii is to hold a centred slider there).
 That is the measurement the buffer's size waits for
 (`audio.wake-path`). The interrupt's core and its thread's priority are set at run time
 (`/proc/irq/<n>/smp_affinity_list`, the scheduler's call) and are the supervisor's policy
@@ -253,7 +279,7 @@ That is the measurement the buffer's size waits for
 
 | Nothing is heard at the analogue outputs under our program. It is not the links: each deck's tone comes back from the DSP's record output, so the DSP mixes what the SoC plays. What mutes the analogue outputs (the mixer's frames, the power controller's mute line) is xzii's to read | `kernel.first-sound` |
 | Each link run as stock runs it, both directions together and never stopped, is untried | `audio.run-as-stock` |
-| The wake from the device is measured with idle decks and with one and four lanes a deck playing, at four periods a buffer and at two ([The wake from the device](#the-wake-from-the-device)). Eight lanes a deck did not last a run on the one core the decks share; a core a deck, and runs of minutes, are to measure. No affinity or priority is stated for the SDMA interrupt in what ships today, and a stick being read then triples the worst wake; the supervisor is to set both (`supervisor.rt-policy`) | `audio.wake-path`; `supervisor.rt-policy` |
+| The wake from the device is measured with idle decks and with one, four and eight lanes a deck playing, at four periods a buffer and at two, on a shared core and with a core a deck ([The wake from the device](#the-wake-from-the-device)), 100 s a run: runs of minutes are to measure. No affinity or priority is stated for the SDMA interrupt in what ships today, and a stick being read then triples the worst wake; the supervisor is to set both (`supervisor.rt-policy`) | `audio.wake-path`; `supervisor.rt-policy` |
 | A link whose clock stops is not told to the program: it infers it from eight periods without room. Wanted: the waiter woken, a state and error distinct from an underrun, and recovery when the clock returns | `audio.clock-stopped` |
 | The emulator has no model of the SSI, the audio mux or SDMA, so the real card and driver run only on the unit | `audio.ssi-model` |
 | The service manual's audio sheets (MAIN 6/15, 15/15) are not read | `kernel.schematic-sheets` |
