@@ -62,12 +62,19 @@ pub const last_frame_one_at = 109;
 pub const last_frame_mark_at = 111;
 pub const last_frame_mark: u8 = 0x53;
 
-/// The frame the power controller is sent from binding, until something is written to it:
+/// The frame the power controller is sent once `power_running_after_ns` have passed since
+/// binding, until something is written to it; before that, zeros as for every kind:
 /// the frame stock's program sends it once settled, byte for byte (its first 112 bytes; the
 /// check and two zeros follow). The power controller holds the machine's analogue mute and
 /// releases it only once the SoC sends it a frame it takes: clocked zeros, every analogue
 /// output stays silent. Which of these bytes it looks at is not known; byte 109 is the one
 /// this frame shares with the last frame. It is not the last frame: byte 111 is 0 here.
+///
+/// Why it waits: sent from binding, about 0.7 s into the kernel's start, the release of the
+/// mute was a loud click at the outputs (heard on the unit); written minutes into a running
+/// system it was clean, and stock, whose program first sends it about ten seconds after its
+/// kernel starts, does not click. What has to have settled by then is not known.
+pub const power_running_after_ns: u64 = 10_000_000_000;
 pub const power_running = [_]u8{
     0x0a, 0x0f, 0x10, 0x00, 0x05, 0x03, 0x00, 0x01, 0x00, 0x00, 0x12, 0x01, 0x06, 0x00, 0x00, 0x01,
     0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01,
@@ -251,6 +258,8 @@ pub const Link = struct {
     /// reply), and whether the kernel is powering off (the last frame is what is sent).
     switch_on: ?bool = null,
     powering_off: bool = false,
+    /// When the device was bound: the power controller's running frame waits from here.
+    bound_ns: u64 = 0,
     /// Why the device is not answering; it is answering when there is no reason.
     reason: ?Reason = null,
     /// When the state last changed, and how many frames had been queued by then: the state
@@ -276,6 +285,7 @@ pub const Link = struct {
             .pace = .{ .period_ns = kind.period_ns, .gap_ns = kind.gap_ns },
             .queue = .{ .record_len = header_len + kind.read_len },
             .state_since_ns = now,
+            .bound_ns = now,
             .deliver_next = true,
         };
     }
@@ -317,8 +327,9 @@ pub const Link = struct {
     /// What the device does now. `line` is whether its ready line is asserted (a polled
     /// device has none: false). For a transfer, what to send is put in `tx_out`: the power
     /// controller's last frame when the kernel is powering off; else the frame last written;
-    /// before the first write the power controller's running frame, and zeros for every
-    /// other kind; clocked for the longer of the two lengths.
+    /// before the first write zeros, and for the power controller its running frame once
+    /// `power_running_after_ns` have passed since binding; clocked for the longer of the two
+    /// lengths.
     pub fn step(l: *Link, now: u64, line: bool, tx_out: []u8) Step {
         l.pace.line_asserted = line;
         switch (l.pace.decide(now)) {
@@ -340,7 +351,9 @@ pub const Link = struct {
                 @memset(tx_out[0..n], 0);
                 if (l.written) {
                     @memcpy(tx_out[0..l.write_len], l.tx[0..l.write_len]);
-                } else if (l.power and l.write_len == power_running.len + 4) {
+                } else if (l.power and l.write_len == power_running.len + 4 and
+                    now -% l.bound_ns >= power_running_after_ns)
+                {
                     @memcpy(tx_out[0..power_running.len], &power_running);
                     const c = crc16(&power_running);
                     tx_out[power_running.len] = @truncate(c >> 8);
@@ -672,32 +685,40 @@ test "a full queue drops the oldest and the gap shows in the sequence" {
     try testing.expectEqual(@as(usize, queue_frames), n);
 }
 
-test "the power controller is sent stock's running frame from binding, and what is written to it after that" {
+test "the power controller is sent zeros, then stock's running frame once the wait from binding is over, and what is written to it after that" {
+    const after = power_running_after_ns;
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(power, 5 * ms);
     var tx: [max_frame]u8 = @splat(0xff);
-    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(0, false, &tx));
-    // the frame as stock sent it on the unit, check included (0x8824), then two zeros
+    // zeros from binding until the wait is over
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(5 * ms, false, &tx));
+    try testing.expectEqualSlices(u8, &@as([116]u8, @splat(0)), tx[0..116]);
+    _ = l.done(true, &replyOf(power, 1), 5 * ms, 0, 5 * ms);
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(5 * ms + after - 2 * ms, false, &tx));
+    try testing.expectEqualSlices(u8, &@as([116]u8, @splat(0)), tx[0..116]);
+    _ = l.done(true, &replyOf(power, 1), 5 * ms + after - 2 * ms, 0, 5 * ms + after - 2 * ms);
+    // then the frame as stock sent it on the unit, check included (0x8824), then two zeros
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(5 * ms + after, false, &tx));
     try testing.expectEqualSlices(u8, &power_running, tx[0..112]);
     try testing.expectEqualSlices(u8, &[_]u8{ 0x88, 0x24, 0x00, 0x00 }, tx[112..116]);
     try testing.expect(checkPasses(tx[0..116], 112));
     // not the frame that takes the supply away
     try testing.expectEqual(@as(u8, 1), tx[last_frame_one_at]);
     try testing.expectEqual(@as(u8, 0), tx[last_frame_mark_at]);
-    _ = l.done(true, &replyOf(power, 1), 0, 0, 1);
+    _ = l.done(true, &replyOf(power, 1), 5 * ms + after, 0, 5 * ms + after);
     // every transfer until something is written
-    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(10 * ms, false, &tx));
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(after + 20 * ms, false, &tx));
     try testing.expectEqualSlices(u8, &power_running, tx[0..112]);
-    _ = l.done(true, &replyOf(power, 1), 10 * ms, 0, 10 * ms);
+    _ = l.done(true, &replyOf(power, 1), after + 20 * ms, 0, after + 20 * ms);
     // then the written frame, as for every kind
     var frame: [116]u8 = @splat(0x33);
-    try testing.expectEqual(Link.Write.taken, l.write(&frame, 11 * ms));
-    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(20 * ms, false, &tx));
+    try testing.expectEqual(Link.Write.taken, l.write(&frame, after + 21 * ms));
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(after + 30 * ms, false, &tx));
     try testing.expectEqualSlices(u8, &frame, tx[0..116]);
     // and the last frame still wins at power-off
-    _ = l.done(true, &replyOf(power, 1), 20 * ms, 0, 20 * ms);
+    _ = l.done(true, &replyOf(power, 1), after + 30 * ms, 0, after + 30 * ms);
     l.powering_off = true;
-    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(30 * ms, false, &tx));
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(after + 40 * ms, false, &tx));
     try testing.expectEqual(last_frame_mark, tx[last_frame_mark_at]);
 }
 
