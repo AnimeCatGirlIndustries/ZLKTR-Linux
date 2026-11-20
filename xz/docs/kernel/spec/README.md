@@ -64,7 +64,7 @@ What the release fragment holds, by purpose:
 | The SoC | `ARCH_MXC`, `SOC_IMX6Q`, `SMP` with 4 CPUs, `VFP`, `NEON`, `HIGHMEM` (1 GB), the L2 cache and the Cortex-A9 errata, the GPT and TWD timers, CPU frequency (performance governor), thermal, OCOTP, power domains, pin control, GPIO, the UART console, I2C, the PF0100 and the SoC's own regulators, the watchdog, SDMA and the APBH DMA, PWM, the panel's LEDs on GPIO |
 | What user space runs on | `ARM_THUMB` (user programs are Thumb-2), `COMPAT_32BIT_TIME` (Zig's standard library and older musl binaries make the 32-bit time calls), `FUTEX`, `EPOLL`, `SIGNALFD`, `TIMERFD`, `EVENTFD`, `SHMEM`, `INOTIFY_USER`, `IO_URING` (the program's ring), ELF and script loaders, an initramfs (gzip), devtmpfs, tmpfs, proc, sysfs |
 | Real time and isolation | `PREEMPT_RT` (fully pre-emptible), `HZ_1000`, `HIGH_RES_TIMERS`, `NO_HZ_FULL`, `RCU_NOCB_CPU`, `CPU_ISOLATION`, cgroups: memory, cpusets, CPU, I/O, pids, freezer. `RT_GROUP_SCHED` stays off, and CPU hotplug is off in the release variant: the program's real-time thread and its pinned cores rely on that ([supervisor](../../../../../xzii/docs/components/supervisor/spec/README.md)). The utility variant carries hotplug as kexec's dependency (above); nothing takes a core offline, and a run with a core offline is not a valid check |
-| Modules | `MODULES`, `MODULE_UNLOAD` and `ARM_MODULE_PLTS` are still on in every variant, and nothing uses them: every driver, the link driver included, is built in, no build output is a module and no root carries one (`kernel.modules-off`) |
+| Modules | none: `MODULES` is off in every variant (`xz-common.config`), and the build checks it stayed off. Every driver, the link driver included, is built in |
 | Display | `DRM`, `DRM_IMX` with the IPUv3 core, `DRM_IMX_LDB`, `DRM_PANEL_LVDS`, the PWM backlight, built-in `DRM_ETNAVIV` (Vivante, including the GC2000 3D core), 64 MB of CMA. The hardware tree exposes all three cores; the emulator tree disables 3D and vector graphics because those models are absent. No HDMI, TV encoder, parallel display, DSI, frame-buffer emulation or media subsystem |
 | Touch | `INPUT_EVDEV`, `TOUCHSCREEN_TSC2007` |
 | Sound | `SND_SOC_FSL_SSI`, `SND_SOC_IMX_AUDMUX`, `SND_SIMPLE_CARD`, `SND_SOC_D810` (the sound card: [audio](../../audio/spec/README.md)); `SND_USB_AUDIO` |
@@ -115,9 +115,10 @@ For each variant in `VARIANTS`:
 | `allnoconfig` with the variant's fragments as its answers, then the value check: every `CONFIG_X=value` asked for is so in the final configuration, and a `=n` was not selected back on | the build stops on a miss. It has caught `HOTPLUG_CPU` returning through kexec, `PSTORE` needing `MISC_FILESYSTEMS`, and `SERIAL_EARLYCON` reachable only through `SERIAL_IMX_EARLYCON` |
 | `zImage` built | `zImage`, `config`, `System.map`, `version.txt` |
 | The unit's and the emulator's trees compiled with the kernel's headers and its `dtc`; the utility variant's with `XZ_UTILITY` defined, both recovery variants' from the recovery sources under the same output names | `imx6q-xdj-xz.dtb`, `imx6q-xdj-xz-emu.dtb` |
+| The utility variant's three further trees | `imx6q-xdj-xz-diagnostic.dtb`, `imx6q-xdj-xz-emu-diagnostic.dtb`, `imx6q-xdj-xz-emu-display.dtb` |
 | `xz/drivers.py` on the unit's tree and the uncompressed image | `drivers.json` |
 
-`$OUT/toolchain.txt` is the compiler's version line. No variant has a module.
+`$OUT/toolchain.txt` is the compiler's version line. No kernel has module support.
 
 ### Device trees
 
@@ -127,6 +128,8 @@ In `arch/arm/boot/dts/nxp/imx/`. The recovery trees are these two with `xz-recov
 | File | Root `compatible` | Is |
 |---|---|---|
 | `imx6q-xdj-xz.dts` | `pioneerdj,xdj-xz`, `fsl,imx6q` | the XZ, on `imx6q.dtsi` |
+| `imx6q-xdj-xz-diagnostic.dts`, `imx6q-xdj-xz-emu-diagnostic.dts` | the same | the two trees with a command line that starts a shell (`rdinit=/bin/sh`) instead of the supervisor, the rest as the utility variant's: for packages that test the boot chain's faults. Utility variant only |
+| `imx6q-xdj-xz-emu-display.dts` | the same | the emulator's tree with the deck's display path left on (IPU1, the LDB, the panel, the display subsystem), for the check of [the display from loader B](#the-display-from-loader-b) on the machine. Not the tree of xzii's check: with it a second card has the panel. Utility variant only |
 | `imx6q-xdj-xz-emu.dts` | the same | the XZ tree as the emulator's machine runs it (see [emulator](../../../../../xz-emu/docs/spec/README.md)). Never for a deck |
 
 What the XZ tree describes, and the binding each part uses:
@@ -298,8 +301,9 @@ simpledrm on B's framebuffer at 0.63 s, the IPU kept at 0.64 s, imx-drm bound an
 card gone at 2.08 s, the takeover at the program's mode set at 5.4 s (the model's reset took
 46.6 ms), the clocks from the video PLL to `ipu1_di0` enabled, frames counted at the mode's
 rate afterwards. With that tree the program then stops and restarts for want of its sound
-card's clock, which the machine has no model of. It is not yet a standing case
-(`kernel.display-handoff`).
+card's clock, which the machine has no model of. It becomes a standing case in xz-uboot's suites, started through B with
+`imx6q-xdj-xz-emu-display.dtb` and no virtio display, so that the program's own first mode set
+is the takeover (`kernel.display-handoff`).
 
 On the unit (2026-11-20, B's hand-over build, the utility variant of key `dca9316cdad0`, read by
 xz-uboot and xzii's Display/GPU from the running kernel; whether the eye sees the picture hold
@@ -382,9 +386,9 @@ the emulator's whole check; it is not in either variant.
 |---|---|---|
 | Image stock loader A loads from a NAND slot | 7 MiB read of a 10 MiB slot | the stock environment's `nand read` length ([boot and storage](../../../../../xzii/docs/boards/xdj-xz/boot-and-storage.md)) |
 | Release slot image | the release kernel, its tree and the release root image together within the 7 MiB the stock environment reads of a bank | the factory boot path reads that much ([boot and storage](../../../../../xzii/docs/boards/xdj-xz/boot-and-storage.md)) |
-| Release kernel | 2,736,080 bytes (`zImage`, xz); 6.5 MB unpacked | the store, key `79bf0f7aa133` |
-| Utility kernel | 3,953,424 bytes; 10.2 MB unpacked (the probing) | the same build |
-| Recovery kernels | 1,903,040 bytes (`recovery`), 1,893,592 (`recovery-stock`) | the same build |
+| Release kernel | 2,465,528 bytes (`zImage`, xz) without module support (2,743,768 with it, on key `7c90ab82b7b8`) | a build of this branch, not yet a key |
+| Utility kernel | 3,750,056 bytes (the probing) | the same build |
+| Recovery kernel | 1,649,696 bytes (`recovery`) | the same build |
 | Release slot image size | about 3.9 MB of the 7 MiB: no padding needed | xzii-services' legacy package of the release variant |
 | Full build, release and utility | about 5 minutes on 8 cores with a warm compiler cache | observed |
 

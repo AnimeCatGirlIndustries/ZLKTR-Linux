@@ -235,14 +235,14 @@ estimate = 1
 [[task]]
 id = "kernel.modules-off"
 title = "MODULES, MODULE_UNLOAD and ARM_MODULE_PLTS off in every variant: every driver is built in and nothing loads a module"
-state = "todo"
+state = "done"
 phase = "bring-up"
 estimate = 1
 
 [[task]]
 id = "kernel.diagnostic-trees"
 title = "Two more trees from the utility variant, imx6q-xdj-xz-diagnostic.dtb and imx6q-xdj-xz-emu-diagnostic.dtb, whose command line starts a shell (rdinit=/bin/sh): xz-uboot's hang-fault package, now that a package takes its command line from the tree alone"
-state = "todo"
+state = "done"
 phase = "bring-up"
 estimate = 1
 
