@@ -45,11 +45,10 @@ estimate = 3
 
 [[task]]
 id = "audio.clock-stopped"
-title = "A link whose clock has stopped is told to the program: the waiter woken, a state and error distinct from an underrun, recovery when the clock returns. Proposed to xzii's Audio/Deck (notes/clock-stopped.md): a watch on a running stream's pointer in the codec driver, the stream SUSPENDED and ESTRPIPE after eight periods without a period interrupt, PREPARE to come back. Not agreed and not built"
-state = "active"
-session = "linux-audio"
+title = "A link whose clock has stopped is told to the program (notes/clock-stopped.md, agreed with xzii's Audio/Deck): a watch on a running stream's pointer in the codec driver, the stream SUSPENDED and ESTRPIPE after eight periods without a period interrupt, PREPARE to come back; the program's own inference deleted in the same change. Built when the emulator's SSI model can produce it"
+state = "todo"
 phase = "instrument"
-needs = ["audio.wake-path"]
+needs = ["audio.ssi-model"]
 estimate = 3
 
 [[task]]
