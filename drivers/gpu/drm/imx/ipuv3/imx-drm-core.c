@@ -5,6 +5,7 @@
  * Copyright (C) 2011 Sascha Hauer, Pengutronix
  */
 
+#include <linux/aperture.h>
 #include <linux/component.h>
 #include <linux/device.h>
 #include <linux/dma-buf.h>
@@ -238,6 +239,14 @@ static int imx_drm_bind(struct device *dev)
 		goto err_kms;
 
 	dev_set_drvdata(dev, drm);
+
+	/*
+	 * The firmware framebuffer's driver, if one shows the boot loader's picture, goes
+	 * now: this driver owns the display from here.
+	 */
+	ret = aperture_remove_all_conflicting_devices(imx_drm_driver.name);
+	if (ret)
+		goto err_kms;
 
 	/* Now try and bind all our sub-components */
 	ret = component_bind_all(dev, drm);
