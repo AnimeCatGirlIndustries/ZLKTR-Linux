@@ -116,6 +116,7 @@ For each variant in `VARIANTS`:
 | `zImage` built | `zImage`, `config`, `System.map`, `version.txt` |
 | The unit's and the emulator's trees compiled with the kernel's headers and its `dtc`; the utility variant's with `XZ_UTILITY` defined, both recovery variants' from the recovery sources under the same output names | `imx6q-xdj-xz.dtb`, `imx6q-xdj-xz-emu.dtb` |
 | The utility variant's three further trees | `imx6q-xdj-xz-diagnostic.dtb`, `imx6q-xdj-xz-emu-diagnostic.dtb`, `imx6q-xdj-xz-emu-display.dtb` |
+| The recovery variant's two further trees | `imx6q-xdj-xz-recovery-diagnostic.dtb`, `imx6q-xdj-xz-emu-recovery-diagnostic.dtb` |
 | `xz/drivers.py` on the unit's tree and the uncompressed image | `drivers.json` |
 
 `$OUT/toolchain.txt` is the compiler's version line. No kernel has module support.
@@ -129,6 +130,7 @@ In `arch/arm/boot/dts/nxp/imx/`. The recovery trees are these two with `xz-recov
 |---|---|---|
 | `imx6q-xdj-xz.dts` | `pioneerdj,xdj-xz`, `fsl,imx6q` | the XZ, on `imx6q.dtsi` |
 | `imx6q-xdj-xz-diagnostic.dts`, `imx6q-xdj-xz-emu-diagnostic.dts` | the same | the two trees with a command line that starts a shell (`rdinit=/bin/sh`) instead of the supervisor, the rest as the utility variant's: for packages that test the boot chain's faults. Utility variant only |
+| `imx6q-xdj-xz-recovery-diagnostic.dts`, `imx6q-xdj-xz-emu-recovery-diagnostic.dts` | the same | the two recovery trees with the shell's command line (`dev`, no `recovery`, `rdinit=/bin/sh`): for xz-uboot's case of a Linux that starts and then does nothing, and for a shell on the recovery console. Recovery variant only |
 | `imx6q-xdj-xz-emu-display.dts` | the same | the emulator's tree with the deck's display path left on (IPU1, the LDB, the panel, the display subsystem), for the check of [the display from loader B](#the-display-from-loader-b) on the machine. Not the tree of xzii's check: with it a second card has the panel. Utility variant only |
 | `imx6q-xdj-xz-emu.dts` | the same | the XZ tree as the emulator's machine runs it (see [emulator](../../../../../xz-emu/docs/spec/README.md)). Never for a deck |
 
@@ -220,7 +222,10 @@ Each tree's `/chosen/bootargs` is the whole command line, and the one place it i
 of their own until its change lands). The packager passes the tree's words through unchanged
 and adds `xzii.image=`; loader B adds only `xzii.source=`. Both words are the supervisor's.
 The words `dev`, `emu` and `recovery` are the supervisor's plan words and `rdinit=/init` names
-xzii's init: a change to them is made here and in xzii together. A variant stock loader A
+xzii's init: a change to them is made here and in xzii together. Every bare word stands before
+`rdinit=`: the kernel hands a word with no `=` that it does not know to init as an argument, and
+`rdinit=` discards those collected before it, so a bare word after it changes what init is run
+with (a shell given `dev` runs the directory `/dev` as a script and exits). A variant stock loader A
 starts is built with `ARM_ATAG_DTB_COMPAT_CMDLINE_EXTEND`: its command line is the tree's
 words, then the line loader A passes.
 
