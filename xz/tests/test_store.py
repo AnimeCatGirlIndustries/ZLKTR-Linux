@@ -138,3 +138,14 @@ def test_a_change_to_xzk_alone_keeps_the_key(source, capsys):
     subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'kernel'], check=True)
     cli.main(['key'])
     assert capsys.readouterr().out.strip() != before
+
+
+def test_a_worktree_finds_xs_beside_the_main_checkout(source, monkeypatch):
+    repo, _ = source
+    monkeypatch.delenv('XZII_SERVICES', raising=False)
+    worktree = repo / '.claude' / 'worktrees' / 'audio'
+    subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-q', '-b', 'audio', str(worktree)], check=True)
+    monkeypatch.setattr(cli, 'SOURCE', worktree)
+    assert cli.xs() == repo.parent / 'xzii-services' / '.venv' / 'bin' / 'xs'
+    monkeypatch.setenv('XZII_SERVICES', '/elsewhere')
+    assert cli.xs() == Path('/elsewhere/.venv/bin/xs')

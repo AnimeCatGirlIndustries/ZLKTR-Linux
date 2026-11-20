@@ -20,12 +20,20 @@ from pathlib import Path
 from xzk import store
 
 SOURCE = Path(os.environ.get("XZK_SOURCE", Path(__file__).resolve().parents[3]))
-XS = Path(os.environ.get('XZII_SERVICES', SOURCE.parent / 'xzii-services')) / '.venv' / 'bin' / 'xs'
 IMAGE_TAG = 'xz-kbuild'
 
 
 def git(*args):
     return subprocess.run(['git', '-C', str(SOURCE), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def xs():
+    """xzii-services' xs, for the kernel-build lease: $XZII_SERVICES, or the checkout beside this repository's main
+    checkout (found through git's common directory, so a worktree under .claude/worktrees/ finds it too)."""
+    if os.environ.get('XZII_SERVICES'):
+        return Path(os.environ['XZII_SERVICES']) / '.venv' / 'bin' / 'xs'
+    common = Path(git('rev-parse', '--path-format=absolute', '--git-common-dir'))
+    return common.parent.parent / 'xzii-services' / '.venv' / 'bin' / 'xs'
 
 
 def image():
@@ -41,7 +49,7 @@ def run_build(out, variants, build_key, digest):
     """xz/build.sh in the build image, writing into `out`, under the kernel-build lease."""
     objects = SOURCE / 'build' / 'kobj'
     objects.mkdir(parents=True, exist_ok=True)
-    line = [str(XS), 'lease', 'run', 'kernel-build', '--for', f'xzk build {build_key[:12]}', '--',
+    line = [str(xs()), 'lease', 'run', 'kernel-build', '--for', f'xzk build {build_key[:12]}', '--',
             'docker', 'run', '--rm', '-v', f'{SOURCE}:/src:ro', '-v', f'{out}:/out', '-v', f'{objects}:/kobj',
             '-e', f'VARIANTS={" ".join(variants)}', '-e', 'OUT=/out', '-e', 'KOBJ=/kobj', digest, 'sh', '/src/xz/build.sh']
     done = subprocess.run(line)
