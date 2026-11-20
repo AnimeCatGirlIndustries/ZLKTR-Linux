@@ -46,7 +46,7 @@ estimate = 1
 
 [[task]]
 id = "audio.wake-path"
-title = "The period interrupt to a deck thread running. First measured (audio spec, The wake from the device): at the test build's 1,024-frame period, 60 s a run, the worst is 239 us as shipped and 104 us with the interrupt on core 3 and its thread above the deck threads. Left: the release build's 128 frames, four periods a buffer and two, minutes, with the display drawing and the disk thread reading. Decides the buffer the program asks for and the interrupt's core and priority"
+title = "The period interrupt to a deck thread running. Measured (audio spec, The wake from the device) at the test build's period and at the release build's 128 frames with one lane a deck: the worst is 262 us as shipped and 131 us with the interrupt on core 3 and its thread above the deck threads. Left: two periods a buffer, eight lanes a deck, a stick, minutes. Decides the buffer the program asks for and the interrupt's core and priority"
 state = "active"
 session = "linux-audio"
 phase = "bring-up"
