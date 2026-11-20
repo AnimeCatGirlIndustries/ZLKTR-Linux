@@ -252,7 +252,7 @@ only what a tree cannot know:
 | WDOG1 running, 60 s, started about 15 ms before entry (after the FIT is verified and the display is off) and not serviced by B again | `WATCHDOG_HANDLE_BOOT_ENABLED` keeps it alive until init opens it, for at most 30 s (`WATCHDOG_OPEN_TIMEOUT`); a boot that hangs before the supervisor's open is reset and comes back to loader A | xz-uboot `f16f9081` |
 | The ramoops region, 0x4d000000, 1 MiB, reserved (`no-map`) in B's control tree; B's check fails if its stack comes within 1 MiB of the region's end | the same range in `xz-recovery.dtsi`; `PSTORE_RAM` in the `recovery` variant. Both move together | xz-uboot `f16f9081` |
 | The LAN switch released from reset and its SoC port forced up over MDIO | none: the link is `fixed-link`, and the kernel does not talk to the switch | a kernel started by stock loader A or by kexec relies on whichever loader ran first |
-| The panel lit with B's picture, and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | written on both sides; not yet shown on the unit (`kernel.display-handoff`). B as committed in xz-uboot still blanks the panel and stops the IPU before the jump, and then the kernel finds nothing running and starts the display as before |
+| The panel lit with B's picture, and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | shown on the unit with B's hand-over build (below). B as committed in xz-uboot (`f16f9081`) still blanks the panel and stops the IPU before the jump, and then the kernel finds nothing running and starts the display as before |
 | `/chosen/u-boot,bootconf` | none; user space reads it | |
 | `/bootstage`: B's boot-stage records, below | none: no driver binds it, and it stays readable under `/proc/device-tree`. The kernel must not reset the SNVS low-power counter the records are joined to: `RTC_CLASS` is off, so no driver touches it | a clock driver (`kernel.cmdline`'s gap) has to keep the counter running |
 | `SRC_GPR10` bit 30 cleared early in B | the recovery trees' `reboot-mode` sets it for a named `secondary` restart | |
@@ -292,6 +292,25 @@ The emulator has no model of the IPU, the LDB or the panel, and its trees disabl
 the clock-init step can run there, under loader B, which sets the clocks in every case: xz-uboot's
 suite booted this kernel through B and the PLL was kept (`ccm: an LDB clock runs from the video
 PLL as assigned: kept running`). The rest is shown on the unit.
+
+On the unit (2026-11-20, B's hand-over build, the utility variant of key `dca9316cdad0`, read by
+xz-uboot and xzii's Display/GPU from the running kernel; whether the eye sees the picture hold
+is not yet recorded):
+
+| Kernel time | What |
+|---|---|
+| 0.000 s | the framebuffer's memory reserved at 0x4f800000; the video PLL kept at clock init |
+| 0.292 s | simpledrm bound to the framebuffer (`r5g6b5`, `reg` 0x4f800000 0xbb800) |
+| 0.294 s | the IPU: a display is scanning out, kept |
+| 0.966 s | imx-drm bound; simpledrm's card gone |
+| 1.003 s | unused clocks gated. After it the video PLL (840 MHz), `ldb_di0_sel` (210 MHz), `ldb_di0` and `ipu1_di0` (30 MHz) each have one enable: the interface's hold |
+| 4.950 s | the takeover, at the program's mode set; the mode set returned at 4.981 s and the program's first frame was shown at 5.014 s |
+
+So the picture is without its source for about 64 ms, backlight on: the reset (not timed on its
+own; two register waits), the mode set (31 ms, most of it the commit waiting for its first
+refreshes), and two refreshes until the program's first flip. A mode set whose framebuffer
+already holds the first frame would leave about the first of these. The kernel's own clock
+starts 2.5 s after B's jump: the `zImage` unpacking itself and the earliest boot.
 
 ### What stock loader A still costs
 
