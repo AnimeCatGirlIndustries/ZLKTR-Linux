@@ -218,15 +218,16 @@
 	};
 
 	/*
-	 * The D810 mixer DSP as seen from the SoC: one stereo deck out on each SSI. stock
-	 * (imx-ssi-d810.c, card "d810-audio-rev8"): I2S, the DSP drives bit and frame clock on
-	 * both links, 44.1 kHz, S24 in two 32-bit slots.
+	 * The D810 mixer DSP as seen from the SoC: one stereo deck out on each SSI, and the
+	 * DSP's stereo record output back on the second. stock (imx-ssi-d810.c, card
+	 * "d810-audio-rev8"): I2S, the DSP drives bit and frame clock on both links, 44.1 kHz,
+	 * S24 in two 32-bit slots.
 	 *
-	 * The DSP has no register path from the SoC (its host is the mixer microcontroller),
-	 * so there is nothing for a codec driver to do: each link's far end is mainline's
-	 * register-less "linux,spdif-dit", which only says "a playback stream ends here". The
-	 * clock roles are the link's bitclock-master and frame-master; the rate is the
-	 * program's to ask for (44100 Hz only).
+	 * The DSP has no register path from the SoC (its host is the mixer microcontroller).
+	 * Its codec driver (sound/soc/codecs/d810.c) states what each link carries: 44,100 Hz,
+	 * S24_LE, two channels, the DSP giving both clocks, and anything else is refused. A
+	 * sound-dai's cell is the link: 0 is deck 1 (playback), 1 is deck 2 (playback, and the
+	 * record output as capture).
 	 *
 	 * The slot shape is not stated here. fsl_ssi's I2S mode is two words a frame already,
 	 * its word length comes from the stream's format (24 bits), and as clock slave it
@@ -235,18 +236,12 @@
 	 * dai-tdm-slot-width = <32> (stock's set_tdm_slot(.., 2, 32), whose width the stock
 	 * driver ignored) fails the card's probe ("invalid slot width: 32" in the unit's log, 2026-11-15).
 	 *
-	 * Not described: the stock card's capture side. Link 0's input is a dummy (manual:
-	 * AUD3's receive pad goes to a test point), link 1's is the DSP's record output. A
-	 * simple-audio-card link takes one codec, and a transmitter has no capture stream.
+	 * Not described: the stock card's capture on link 0, which is a dummy (manual: AUD3's
+	 * receive pad goes to a test point).
 	 */
-	dsp_deck1: codec-dsp-deck1 {
-		compatible = "linux,spdif-dit";
-		#sound-dai-cells = <0>;
-	};
-
-	dsp_deck2: codec-dsp-deck2 {
-		compatible = "linux,spdif-dit";
-		#sound-dai-cells = <0>;
+	dsp: audio-codec {
+		compatible = "pioneerdj,d810";
+		#sound-dai-cells = <1>;
 	};
 
 	sound {
@@ -267,7 +262,7 @@
 			};
 
 			deck1_codec: codec {
-				sound-dai = <&dsp_deck1>;
+				sound-dai = <&dsp 0>;
 			};
 		};
 
@@ -282,7 +277,7 @@
 			};
 
 			deck2_codec: codec {
-				sound-dai = <&dsp_deck2>;
+				sound-dai = <&dsp 1>;
 			};
 		};
 	};

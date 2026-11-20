@@ -109,6 +109,7 @@ config SND_SOC_ALL_CODECS
 	imply SND_SOC_CS530X_SPI
 	imply SND_SOC_CX20442
 	imply SND_SOC_CX2072X
+	imply SND_SOC_D810
 	imply SND_SOC_DA7210
 	imply SND_SOC_DA7213
 	imply SND_SOC_DA7218
@@ -1231,6 +1232,14 @@ config SND_SOC_JZ4770_CODEC
 
 	  This driver can also be built as a module. If so, the module
 	  will be called snd-soc-jz4770-codec.
+
+config SND_SOC_D810
+	tristate "Pioneer DJ D810 mixer DSP audio links"
+	help
+	  The D810 mixer DSP of the Pioneer DJ XDJ-XZ as a sound card's codec:
+	  two stereo playback links and the DSP's stereo record output, fixed
+	  at 44,100 Hz and 24 bits, clocked by the DSP. The DSP has no control
+	  path from the SoC, so the driver only states what the links carry.
 
 config SND_SOC_DA7210
 	tristate
