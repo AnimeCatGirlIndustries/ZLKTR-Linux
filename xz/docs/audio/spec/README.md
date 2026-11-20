@@ -109,12 +109,47 @@ Nobody has shown that any of these differences matters to the DSP. The first is 
 difference from stock found in the kernel's part of first sound, and is tried by itself
 (`audio.run-as-stock`).
 
+### The wake from the device
+
+From the SDMA period interrupt to the deck thread running. Under the fully pre-emptible kernel
+the interrupt's handler is a thread (`irq/<n>-20ec000.dma-controller`, `SCHED_FIFO` 50 by
+default); it calls the PCM's period handler under the stream's lock and wakes the deck thread,
+which waits for room in its ring on core 3 at `SCHED_FIFO` 80. With `irqaffinity=0-1` the
+interrupt and its thread are on core 0.
+
+Measured on the unit (2026-11-20, key `a897c633fe69`, the utility image's program as it runs
+by itself: the test build, 1,024-frame periods, four a buffer, both decks' devices running):
+the kernel's `irq_handler_entry`, `sched_waking` and `sched_switch` events, filtered to the
+interrupt, its thread and the two deck threads, 60 s a run, about 2,584 periods a deck, no
+event lost. Microseconds from the interrupt to the deck thread running with the stream's lock
+behind it, deck 1 / deck 2:
+
+| The interrupt and its thread | Median | 99th percentile | Worst | Runs |
+|---|---|---|---|---|
+| Core 0, `SCHED_FIFO` 50: as the tree and the command line leave it | 63 / 55 | 149 to 152 / 146 to 154 | 181 to 239 / 190 to 216 | 3 |
+| Core 3, `SCHED_FIFO` 50 | 101 to 102 / 94 | 123 to 129 / 109 to 112 | 143 to 188 / 122 to 133 | 3 |
+| Core 3, `SCHED_FIFO` 85 | 63 / 56 | 85 / 71 | 104 / 80 | 1 |
+| Core 0, `SCHED_FIFO` 85 | 62 / 54 | 110 / 101 | 147 / 146 | 1 |
+
+| Reading | |
+|---|---|
+| As it is, the worst wake in three minutes was 239 us: a twelfth of a 128-frame period (2,902 us) | the wake path, at this load, is not what keeps the buffer at four periods |
+| On core 0 the tail is the interrupt's thread waiting its turn. From the interrupt to its thread running: 18 us median either way; at priority 50, 102 to 104 us at the 99th percentile and 136 to 197 us worst; at 85, 46 us and 79 us. Other interrupt threads share the core and the default priority | a priority above them shortens it |
+| On core 3 below the deck threads' priority, every period costs two more switches: the woken deck thread pre-empts the interrupt's thread, waits for the stream's lock that thread still holds, and runs again when it lets go. The median is 40 us worse, the tail better than core 0's | the interrupt on the audio core is only worth having with its thread above the deck threads |
+| On core 3 above the deck threads the median is core 0's and the worst is under half of it | the best of the four |
+
+Not measured: the release build's 128-frame period (eight times the interrupts), two periods
+a buffer, minutes of run, with the display busy and the disk thread reading; that is the
+measurement the buffer's size waits for (`audio.wake-path`). The interrupt's core and its
+thread's priority are set at run time (`/proc/irq/<n>/smp_affinity_list`, the scheduler's
+call) and are the supervisor's policy (`supervisor.rt-policy`); nothing in the tree states them.
+
 ## Limits and budgets
 
 | Quantity | Value | Source |
 |---|---|---|
 | Sample rate | 44,100 Hz | the DSP |
-| Smallest period | 8 frames by the driver's limits; what the wake path can keep is **to measure** | `audio.wake-path` |
+| Smallest period | 8 frames by the driver's limits. The wake from the device took at most 239 us in the first measurement; what period the program can keep under load is **to measure** | `audio.wake-path` |
 | Smallest buffer | 2 periods | the dmaengine PCM |
 | SSI FIFO | 15 words; a DMA request at 8 free (transmit) or 8 held (receive) | `fsl_ssi.c` |
 | The deck's use today | 128-frame periods, 4 a buffer: 11.6 ms | xzii's audio.md |
@@ -145,7 +180,7 @@ difference from stock found in the kernel's part of first sound, and is tried by
 
 | Nothing is heard at the analogue outputs under our program. It is not the links: each deck's tone comes back from the DSP's record output, so the DSP mixes what the SoC plays. What mutes the analogue outputs (the mixer's frames, the power controller's mute line) is xzii's to read | `kernel.first-sound` |
 | Each link run as stock runs it, both directions together and never stopped, is untried | `audio.run-as-stock` |
-| The time from the SDMA period interrupt to a deck thread running is unmeasured; the interrupt is on core 0 here and on core 3 under stock, and no affinity is stated | `audio.wake-path`; `supervisor.rt-policy` |
+| The wake from the device is measured at the test build's period and an idle program only ([The wake from the device](#the-wake-from-the-device)): the release build's 128 frames, two periods a buffer, minutes, under the display's and the disk thread's load are to measure. No affinity or priority is stated for the SDMA interrupt | `audio.wake-path`; `supervisor.rt-policy` |
 | A link whose clock stops is not told to the program: it infers it from eight periods without room. Wanted: the waiter woken, a state and error distinct from an underrun, and recovery when the clock returns | `audio.clock-stopped` |
 | The emulator has no model of the SSI, the audio mux or SDMA, so the real card and driver run only on the unit | `audio.ssi-model` |
 | The service manual's audio sheets (MAIN 6/15, 15/15) are not read | `kernel.schematic-sheets` |
