@@ -3,7 +3,8 @@
 
     $XZK_STORE/<key>/manifest.json
     $XZK_STORE/<key>/<variant>/zImage, config, System.map, version.txt,
-                               imx6q-xdj-xz.dtb, imx6q-xdj-xz-emu.dtb, drivers.json, modules/*.ko
+                               imx6q-xdj-xz.dtb, imx6q-xdj-xz-emu.dtb, drivers.json
+                               (utility also: the diagnostic, emulator diagnostic and emulator display trees)
     $XZK_STORE/by-commit/<commit> -> ../<key>
 
 The key is the SHA-256 of the build's inputs, the build image's digest and the variant list, all
@@ -24,9 +25,13 @@ from pathlib import Path
 
 STORE = Path(os.environ.get('XZK_STORE', '/Volumes/PMD/build/kernel'))
 VARIANTS = ('release', 'utility', 'recovery', 'recovery-stock')
-# Each output file of a variant and its kind; modules/*.ko may be absent (a driver built in).
+# The output files every variant has, and their kinds (the kernel has no module support: nothing else).
 KINDS = {'zImage': 'kernel', 'config': 'kernel-config', 'System.map': 'system-map', 'version.txt': 'version',
          'imx6q-xdj-xz.dtb': 'hardware-tree', 'imx6q-xdj-xz-emu.dtb': 'emulator-tree', 'drivers.json': 'drivers'}
+# The further files one variant has, required there and absent from the others.
+VARIANT_KINDS = {'utility': {'imx6q-xdj-xz-diagnostic.dtb': 'diagnostic-tree',
+                             'imx6q-xdj-xz-emu-diagnostic.dtb': 'emulator-diagnostic-tree',
+                             'imx6q-xdj-xz-emu-display.dtb': 'emulator-display-tree'}}
 KEY = re.compile(r'[0-9a-f]{64}')
 HEX = re.compile(r'[0-9a-f]{7,64}')
 # xzk's own files and the documentation: not inputs of the kernel build
@@ -65,11 +70,11 @@ def key(tree, image, variants):
 def artifacts(directory, variant):
     """[{path, kind, bytes, sha256}] of one variant's outputs; refused when a required file is missing."""
     base = Path(directory) / variant
-    missing = [name for name in KINDS if not (base / name).is_file()]
+    kinds = KINDS | VARIANT_KINDS.get(variant, {})
+    missing = [name for name in kinds if not (base / name).is_file()]
     if missing:
         raise Refused(f'{variant}: the build left no {", ".join(missing)}')
-    found = [(name, kind) for name, kind in KINDS.items()]
-    found += [(f'modules/{p.name}', 'module') for p in sorted((base / 'modules').glob('*.ko'))] if (base / 'modules').is_dir() else []
+    found = list(kinds.items())
     return [dict(path=f'{variant}/{name}', kind=kind, bytes=(base / name).stat().st_size, sha256=sha256(base / name))
             for name, kind in found]
 

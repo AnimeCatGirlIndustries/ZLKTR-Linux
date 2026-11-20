@@ -11,16 +11,14 @@ from xzk import cli, store
 COMPILER = 'arm-linux-gnueabihf-gcc (Debian 14.2.0-19) 14.2.0'
 
 
-def fake_build(out, variants, build_key, digest, modules=True):
+def fake_build(out, variants, build_key, digest):
     for variant in variants:
         base = Path(out) / variant
-        (base / 'modules').mkdir(parents=True)
-        for name in store.KINDS:
+        base.mkdir(parents=True)
+        for name in store.KINDS | store.VARIANT_KINDS.get(variant, {}):
             (base / name).write_text(f'{variant} {name}')
         (base / 'config').write_text(f'CONFIG_ARM=y\nCONFIG_CC_VERSION_TEXT="{COMPILER}"\n')
         (base / 'version.txt').write_text('7.3.4\n')
-        if modules:
-            (base / 'modules' / 'mculink.ko').write_bytes(b'module')
     (Path(out) / 'toolchain.txt').write_text(COMPILER + '\n')
 
 
@@ -100,12 +98,24 @@ def test_a_build_that_leaves_less_or_another_compiler_publishes_nothing(source, 
     assert not store.STORE.exists() or not any(store.STORE.iterdir())
 
 
-def test_a_built_in_driver_needs_no_modules(source, monkeypatch, capsys):
-    monkeypatch.setattr(cli, 'run_build', lambda out, variants, k, d: fake_build(out, variants, k, d, modules=False))
-    assert cli.main(['build', '--variants', 'release']) == 0
+def test_the_utility_variant_alone_has_its_further_trees(source, monkeypatch, capsys):
+    assert cli.main(['build', '--variants', 'utility', 'release']) == 0
     build_key = capsys.readouterr().out.strip()
-    kinds = {a['kind'] for a in json.loads((store.STORE / build_key / 'manifest.json').read_text())['variants']['release']['artifacts']}
-    assert 'module' not in kinds and 'kernel' in kinds
+    record = json.loads((store.STORE / build_key / 'manifest.json').read_text())
+    kinds = {v: {a['kind'] for a in record['variants'][v]['artifacts']} for v in ('utility', 'release')}
+    assert {'diagnostic-tree', 'emulator-diagnostic-tree', 'emulator-display-tree'} <= kinds['utility']
+    assert not {'diagnostic-tree', 'emulator-diagnostic-tree', 'emulator-display-tree'} & kinds['release']
+    assert cli.main(['require', build_key, 'utility', 'imx6q-xdj-xz-emu-display.dtb']) == 0
+    assert cli.main(['require', build_key, 'release', 'imx6q-xdj-xz-emu-display.dtb']) == 1
+    capsys.readouterr()
+
+    def without(out, variants, k, d):
+        fake_build(out, variants, k, d)
+        (Path(out) / 'utility' / 'imx6q-xdj-xz-diagnostic.dtb').unlink()
+    monkeypatch.setattr(cli, 'run_build', without)
+    (cli.SOURCE / 'Makefile').write_text('VERSION = 9\n')
+    subprocess.run(['git', '-C', str(cli.SOURCE), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'kernel'], check=True)
+    assert cli.main(['build', '--variants', 'utility']) == 1 and 'left no imx6q-xdj-xz-diagnostic.dtb' in capsys.readouterr().err
 
 
 def test_a_manifest_that_is_not_its_entrys_is_refused(source, capsys):
