@@ -268,3 +268,10 @@ state = "blocked"
 phase = "instrument"
 blocked_by = "a power-on still enters stock loader A (xzii-services' plan: loader A on the modern loader, and a kernel-slot installer)"
 estimate = 1
+
+[[task]]
+id = "kernel.log-warnings"
+title = "The kernel log on the unit has no line at warning level or above: read on the utility variant of key a897c633fe69 it has twelve (two usb_phy_generic dummy-supply lines, a bad erase block, six imx-drm lines about a pixel format with alpha and no blend mode, the L2 cache's, the Ethernet driver's invalid-address line before an address is given, and kernel memory protection not selected); each is settled as fixed in the tree or configuration, or stated as expected with its reason. busybox's dmesg has no -l: read with dmesg -r and the level prefix"
+state = "todo"
+phase = "bring-up"
+estimate = 2
