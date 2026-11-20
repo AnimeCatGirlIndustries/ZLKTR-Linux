@@ -205,7 +205,7 @@ estimate = 1
 
 [[task]]
 id = "kernel.backlight"
-title = "The backlight on the unit, with Display/GPU: loader B turns PWM1 and the backlight off and stops the IPU before it jumps, so Linux starts dark and makes a full mode set; pwm-backlight does not give stock's enable pulse (high 2 ms, low 50 ms, high): verify on the panel that it lights, or add the pulse; and the level at each setting of the stock menu"
+title = "The backlight's level changed while lit: on the unit a step from 159 to 200 left the panel dimmer than at either level, the PWM's registers as set, until the backlight was switched fully off and on (kernel spec, The display from loader B); find what the LED driver (IS31BL3555) does with a step of duty before anything changes the brightness; stock's enable pulse (high 2 ms, low 50 ms, high) matters only for a start with the backlight off, by stock loader A; and the level at each setting of the stock menu"
 state = "todo"
 phase = "bring-up"
 needs = ["kernel.xz-dts"]
