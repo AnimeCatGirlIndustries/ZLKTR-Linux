@@ -109,7 +109,7 @@ links have been driven through `spidev` only (`mculink.on-unit`).
 | What is sent | the longer of the two lengths on every transfer: zeros until the program's first write; from then the last written frame. A write is exactly the write length and need not be repeated; it is taken only while no frame written before it waits |
 | How much is clocked | the length of what is sent: the read length before the first write, the longer of the two after it. The reply is the first read-length bytes |
 | A frame record | the 16-byte header and exactly the read length, in wire order, check included |
-| The check | a reply that fails it is counted (`bad-check` in the diagnostics) and not delivered. The first exchange after binding is not counted |
+| The check | a reply that fails it is counted (`bad-check` in the diagnostics) and not delivered. A first exchange after binding that fails is dropped like any other but not added to the counter (it is lost on some links); one that passes is delivered and counted in `seq` as usual |
 | Polled kinds deliver changes only | a reply equal to the last delivered one is not queued; one is always delivered after an open. `seq` counts delivered records, so a gap still means records lost. Neither polled reply holds a counter of the microcontroller's own (the `power` reply is constant at rest) |
 | Gated kinds | every reply is delivered |
 | The power switch | byte 27 of the `power` reply (`01` on, `00` off). The driver reports it as `KEY_POWER` on an input device and as the node's `switch` attribute (`/sys/class/misc/mcu-power/switch`: `on`, `off`, or `unknown` before the first good reply), for a program that has to tell a switch-off from another stop |

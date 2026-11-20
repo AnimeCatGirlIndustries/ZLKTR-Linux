@@ -249,8 +249,8 @@ only what a tree cannot know:
 | The root image's range (`linux,initrd-start`, `-end`) | `BLK_DEV_INITRD`, `RD_GZIP` | |
 | The Ethernet address, on the node the `ethernet0` alias names (`&fec`), from the factory environment block after its checksum | the FEC driver takes the tree's address | the supervisor also reads the address from its own words; which of the two stays is open (`kernel.loader-handoff`) |
 | `/memory` | the tree's own: 1 GiB at 0x10000000 | B writes the same value, and refuses to boot unless the memory controller reports exactly 1 GiB |
-| WDOG1 running, 60 s, started about 15 ms before entry (after the FIT is verified and the display is off) and not serviced by B again | `WATCHDOG_HANDLE_BOOT_ENABLED` keeps it alive until init opens it, for at most 30 s (`WATCHDOG_OPEN_TIMEOUT`); a boot that hangs before the supervisor's open is reset and comes back to loader A | in B as installed on the unit; not yet committed in xz-uboot |
-| The ramoops region, 0x4d000000, 1 MiB, reserved (`no-map`) in B's control tree; B's check fails if its stack comes within 1 MiB of the region's end | the same range in `xz-recovery.dtsi`; `PSTORE_RAM` in the `recovery` variant. Both move together | as the row above |
+| WDOG1 running, 60 s, started about 15 ms before entry (after the FIT is verified and the display is off) and not serviced by B again | `WATCHDOG_HANDLE_BOOT_ENABLED` keeps it alive until init opens it, for at most 30 s (`WATCHDOG_OPEN_TIMEOUT`); a boot that hangs before the supervisor's open is reset and comes back to loader A | xz-uboot `f16f9081` |
+| The ramoops region, 0x4d000000, 1 MiB, reserved (`no-map`) in B's control tree; B's check fails if its stack comes within 1 MiB of the region's end | the same range in `xz-recovery.dtsi`; `PSTORE_RAM` in the `recovery` variant. Both move together | xz-uboot `f16f9081` |
 | The LAN switch released from reset and its SoC port forced up over MDIO | none: the link is `fixed-link`, and the kernel does not talk to the switch | a kernel started by stock loader A or by kexec relies on whichever loader ran first |
 | The panel lit with B's picture, and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | written on both sides; not yet shown on the unit (`kernel.display-handoff`). B as committed in xz-uboot still blanks the panel and stops the IPU before the jump, and then the kernel finds nothing running and starts the display as before |
 | `/chosen/u-boot,bootconf` | none; user space reads it | |
@@ -289,8 +289,9 @@ The tree states `vsync-active = <0>` in the panel's timing, so the mode set writ
 card is gone before the program starts.
 
 The emulator has no model of the IPU, the LDB or the panel, and its trees disable them: only
-the clock-init step can run there (under loader B, which sets the clocks in every case). The
-rest is shown on the unit.
+the clock-init step can run there, under loader B, which sets the clocks in every case: xz-uboot's
+suite booted this kernel through B and the PLL was kept (`ccm: an LDB clock runs from the video
+PLL as assigned: kept running`). The rest is shown on the unit.
 
 ### What stock loader A still costs
 
