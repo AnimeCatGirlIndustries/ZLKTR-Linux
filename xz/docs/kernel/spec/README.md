@@ -389,6 +389,7 @@ the emulator's whole check; it is not in either variant.
 | Release kernel | 2,465,528 bytes (`zImage`, xz) without module support (2,743,768 with it, on key `7c90ab82b7b8`) | a build of this branch, not yet a key |
 | Utility kernel | 3,750,056 bytes (the probing) | the same build |
 | Recovery kernel | 1,649,696 bytes (`recovery`) | the same build |
+| A NAND kernel slot | 10 MiB. The utility FIT on key `af718bc9b3ab` is 10,404,696 bytes (the kernel 3,750,056, xzii's utility root 6,606,315, the tree and the FIT's own), which leaves 81 KB: less than one 128 KiB erase block, so no room for a bad block. The recovery FIT is 6.27 MB. A utility or release image kept in NAND needs a smaller root, larger slots with a reserve, or both; a faster-unpacking kernel (LZ4, about 1.3 MB larger) makes it worse | xz-uboot's suites, 2026-11-20 |
 | Release slot image size | about 3.9 MB of the 7 MiB: no padding needed | xzii-services' legacy package of the release variant |
 | Full build, release and utility | about 5 minutes on 8 cores with a warm compiler cache | observed |
 
