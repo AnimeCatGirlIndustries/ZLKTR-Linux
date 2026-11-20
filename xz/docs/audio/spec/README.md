@@ -184,13 +184,16 @@ block column is the program's mean time from its device having room to its write
 | 2 periods | 4 | 620 us | Core 3, `SCHED_FIFO` 85 | 87 / 57 | 158 / 77 | 352 / 144 | 0 (two on deck 1, and one block of 2,697 us, at the moment the interrupt was moved, before the run) |
 | 4 periods | 8 on deck 1, deck 2 idle | 1,176 us | Core 0, `SCHED_FIFO` 50: as shipped | 57 / 386 | 149 / 492 | 459 / 824 | 0 |
 | 4 periods | 8 | about 1,100 us | Core 0, `SCHED_FIFO` 50: as shipped | 61 / 62 | 162 / 165 | 386 / 1,257 | one in its first 12 s, then both deck threads ended 30 s into the run; why is on the console, which was not read |
+| 4 periods | 8, a core a deck (xzii's trial: deck 2's thread on core 2) | 1,097 / 1,122 us | Core 0, `SCHED_FIFO` 50: as shipped | 60 / 69 | 157 / 181 | 613 / 801 | none by 14 s; the program ended 57 s into the run (19,641 periods) |
+| 2 periods | 8, a core a deck | 1,101 / 1,130 us | Core 0, `SCHED_FIFO` 50: as shipped | 62 / 65 | 167 / 172 | 648 / 1,046 | none by 14 s; the program ended 55 s into the run (18,844 periods) |
 
 | Reading | |
 |---|---|
 | With decks playing, the wake is what it is with idle decks, at four periods and at two | the wake path does not depend on what a deck renders |
 | Two periods a buffer held with one lane and with four lanes a deck playing, on both settings, 100 s each | a buffer of two periods is within reach for a load that fits the core |
 | A deck's block is about 140 us a lane: 186 us for one, about 610 for four, about 1,100 for eight. Eight lanes on one deck cost the same with the other deck idle, and the same from a 60 s file that is wholly resident with the disk thread quiet (1,091 to 1,133 us, `disk.pages` standing still) | it is neither the two decks waiting for each other nor the stick being read. It is the deck's tempo: the 440 Hz file, played by the program on deck 1 and read back from the DSP's record output, is 440.435 Hz (1.00099 of the file's; the clocks' own difference is 0.000008), so every lane reads between two frames of its track for each output frame, which xzii measured for its engine alone at about 130 us a lane against 76 at a tempo of exactly 1. The tempo comes from the deck's slider, which does not rest at the program's centre value |
-| Both deck threads share core 3 at one priority, so a deck woken while the other renders waits for it: the idle deck beside eight lanes waits 386 us at the median | two decks of eight lanes are 2.2 ms of work in a 2.9 ms period, and did not last a run; four and four (1.2 ms) did |
+| Both deck threads share core 3 at one priority, so a deck woken while the other renders waits for it: the idle deck beside eight lanes waits 386 us at the median | two decks of eight lanes are 2.2 ms of work in a 2.9 ms period on one core; four and four (1.2 ms) held |
+| An instance playing eight lanes on each deck ended by itself in all three of its runs, 50 to 75 s after its start: on the shared core at four periods, and with a core a deck at four periods and at two, where no underrun had been counted and no frame was late on the display when last read. The kernel's log says nothing (no fault, no memory shortage) | it is not the shared core alone, and it is not the kernel's to explain: the program's last line is on the console, which was not read. Eight lanes a deck is not measured until an instance lasts |
 | Moving the interrupt and its thread's priority while decks play costs a late period: the program's longest wait reads 4 to 5 ms afterwards, and at two periods with four lanes it was two underruns | the supervisor makes the setting at start, before anything plays |
 
 After the eight-and-eight instance ended, every start of the program refused its loads
@@ -206,8 +209,9 @@ Runs of that sitting made before this was seen had idle decks and are not in the
 | On core 3 below the deck threads' priority, every period costs two more switches: the woken deck thread pre-empts the interrupt's thread, waits for the stream's lock that thread still holds, and runs again when it lets go. The median is 40 us worse, the tail better than core 0's | the interrupt on the audio core is only worth having with its thread above the deck threads |
 | On core 3 above the deck threads the median is core 0's and the worst is half of it, at both periods; with a stick read beside it the worst is a third of core 0's and the 99.9th percentile 165 us against about 500 | the best of the four, and by more under load |
 
-Not measured: eight lanes a deck with a core a deck (xzii has a trial build); two periods with
-the stick's device read beside playing decks; more than 100 s a run.
+Not measured: eight lanes a deck for a whole run on any layout; either setting of the interrupt
+with a core a deck; two periods with the stick's device read beside playing decks; more than
+100 s a run.
 That is the measurement the buffer's size waits for
 (`audio.wake-path`). The interrupt's core and its thread's priority are set at run time
 (`/proc/irq/<n>/smp_affinity_list`, the scheduler's call) and are the supervisor's policy
