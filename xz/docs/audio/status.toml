@@ -1,0 +1,72 @@
+# audio: tasks and their state. The fields are xzii's (its docs/README.md, Status); a task id
+# of another component (supervisor., emulator., deck., bench.) is that project's. The three
+# kernel.* ids are kept as they were when the tasks lived in the kernel's file: xzii's
+# documents name them.
+owner = "linux-audio"
+summary = "The deck's sound card: the SSI links to the mixer DSP, its codec driver, and the card's contract with the program."
+
+[[task]]
+id = "audio.codec"
+title = "The D810 codec driver in place of the generic stubs: both links at 44,100 Hz, S24_LE, two channels and nothing else; capture of the record output on device 1. On the unit: the card binds, a wrong request is refused, and a ramp played on each deck and channel is read back from the record output (level, slot alignment, channel order)"
+state = "active"
+session = "linux-audio"
+phase = "bring-up"
+estimate = 3
+
+[[task]]
+id = "kernel.dsp-clocking"
+title = "The links as the unit runs them under this kernel: the SSI and audio mux registers while a stream plays set against stock's; the rate from the period interrupts; that both links are one clock. The master clock ratio is the converters' (512), by the manual, and does not cross to the SoC"
+state = "todo"
+phase = "bring-up"
+needs = ["bench.audio-setup"]
+estimate = 2
+
+[[task]]
+id = "kernel.first-sound"
+title = "A tone reaches the master output on the unit. It reaches the DSP: the channel's and the master's meters move, and every analogue output is silent. The mixer's frames and the power controller's mute line are read by xzii's Mixer and Audio/Deck; the kernel's part is audio.codec's read-back and audio.run-as-stock"
+state = "active"
+session = "xzii - Audio/Deck"
+phase = "bring-up"
+needs = ["kernel.dsp-clocking"]
+estimate = 3
+
+[[task]]
+id = "kernel.dsp-record-input"
+title = "The DSP's record output as a capture stream on the second link"
+state = "active"
+session = "linux-audio"
+phase = "instrument"
+needs = ["audio.codec"]
+estimate = 2
+
+[[task]]
+id = "audio.run-as-stock"
+title = "Each link run as stock runs it, playback and capture started together and left running, by itself and with the owner listening: the one difference from stock in the kernel's part of first sound"
+state = "todo"
+phase = "bring-up"
+needs = ["audio.codec"]
+estimate = 1
+
+[[task]]
+id = "audio.wake-path"
+title = "The period interrupt to a deck thread running, as a histogram over minutes with the display drawing and the disk thread reading: the interrupt on core 0 and on core 3, four periods a buffer and two. Decides the buffer the program asks for and the interrupt's core"
+state = "todo"
+phase = "bring-up"
+needs = ["audio.codec"]
+estimate = 3
+
+[[task]]
+id = "audio.clock-stopped"
+title = "A link whose clock has stopped is told to the program: the waiter woken, a state and error distinct from an underrun, recovery when the clock returns. The contract agreed with xzii's Audio/Deck before code; the detector is a watch for missed periods on the running stream, since no driver sees the DSP's clock"
+state = "todo"
+phase = "instrument"
+needs = ["audio.wake-path"]
+estimate = 3
+
+[[task]]
+id = "audio.ssi-model"
+title = "What a model of the SSI, the audio mux and SDMA's SSI channels must do for the real card to run in the emulator check, clocked from outside and able to stop its clock: the contract for the emulator project, which builds it. snd-aloop leaves the utility fragment when the check plays into the model"
+state = "todo"
+phase = "instrument"
+needs = ["audio.codec"]
+estimate = 3

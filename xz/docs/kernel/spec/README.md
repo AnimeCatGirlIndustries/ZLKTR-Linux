@@ -67,7 +67,7 @@ What the release fragment holds, by purpose:
 | Modules | `MODULES`, `MODULE_UNLOAD` and `ARM_MODULE_PLTS` are still on in every variant, and nothing uses them: every driver, the link driver included, is built in, no build output is a module and no root carries one (`kernel.modules-off`) |
 | Display | `DRM`, `DRM_IMX` with the IPUv3 core, `DRM_IMX_LDB`, `DRM_PANEL_LVDS`, the PWM backlight, built-in `DRM_ETNAVIV` (Vivante, including the GC2000 3D core), 64 MB of CMA. The hardware tree exposes all three cores; the emulator tree disables 3D and vector graphics because those models are absent. No HDMI, TV encoder, parallel display, DSI, frame-buffer emulation or media subsystem |
 | Touch | `INPUT_EVDEV`, `TOUCHSCREEN_TSC2007` |
-| Sound | `SND_SOC_FSL_SSI`, `SND_SOC_IMX_AUDMUX`, `SND_SIMPLE_CARD`, `SND_SOC_SPDIF` (the sound card, below); `SND_USB_AUDIO` |
+| Sound | `SND_SOC_FSL_SSI`, `SND_SOC_IMX_AUDMUX`, `SND_SIMPLE_CARD`, `SND_SOC_D810` (the sound card: [audio](../../audio/spec/README.md)); `SND_USB_AUDIO` |
 | Control protocols | MIDI: `SND_RAWMIDI`, on which sit the USB audio driver's MIDI part (controllers plugged into the deck) and the gadget's MIDI function (the deck as a MIDI device to a computer). Open Sound Control needs no driver: it is UDP, so `INET` with `IP_MULTICAST`, and `IPV6` |
 | The microcontroller buses | `SPI_IMX` and the link driver on it, `XZ_MCULINK` ([mculink](../../mculink/spec/README.md)), built in, in `xz-common.config`: every variant has the power controller's link |
 | Storage | raw NAND: `MTD_NAND_GPMI_NAND`, `MTD_OF_PARTS` (the tree's `fixed-partitions`; without it the chip is one unpartitioned device, as the emulator's NAND model showed), UBI with fastmap, UBIFS with zstd; `MTD_CMDLINE_PARTS` off (the stock command line's `mtdparts=` must not replace the tree's read-only partitions). USB sticks and SD: SDHCI, SCSI disk, USB storage; MS-DOS, GPT and Apple partition tables; FAT, exFAT, HFS+, FUSE |
@@ -136,7 +136,7 @@ What the XZ tree describes, and the binding each part uses:
 | Console | `&uart1`, `stdout-path` | 115200 |
 | Memory | `memory@10000000` | 1 GiB |
 | Microcontrollers | one `mcu@N` per microcontroller under `&ecspi2` to `&ecspi5` | the binding is [mculink's](../../mculink/spec/README.md): a compatible per kind, `label`, and `ready-gpios` or `request-gpios`. ECSPI4 has `cs-gpios` for its two devices; the other three buses have no chip select |
-| Sound | `sound`, two `linux,spdif-dit` nodes, `&audmux`, `&ssi1`, `&ssi2` | `simple-audio-card` named `ALPHATHETA,D810` (card id `ALPHATHETAD810`), two links: I2S, the codec end is bit-clock and frame master, no slot properties on the cpu end (`fsl_ssi` is two words a frame in I2S mode, takes its word length from the stream and refuses a slot width over 24; the DSP's 32 bit clocks a slot need no saying to a clock slave). Playback only. PCM device 0 is deck 1 (SSI1 through AUD3), device 1 is deck 2 (SSI2 through AUD5) |
+| Sound | `sound`, `audio-codec` (`pioneerdj,d810`), `&audmux`, `&ssi1`, `&ssi2` | `simple-audio-card` named `ALPHATHETA,D810` (card id `ALPHATHETAD810`), two I2S links with the DSP's end as bit-clock and frame master. PCM device 0 is deck 1 (SSI1 through AUD3), device 1 is deck 2 and the DSP's record output (SSI2 through AUD5). The card's contract, the codec driver and the links on the wire: [audio](../../audio/spec/README.md) |
 | Display | `panel` (`panel-lvds`), `&ldb`, `backlight` (`pwm-backlight` on PWM1) | 800x480, 30 MHz over 928 x 525 total: 61.58 frames a second (16.24 ms a frame), as the stock system on the unit reports it, 18-bit; brightness 0 to 248, default 159. The LVDS clock's selector is assigned to the video PLL on `&clks` ([board values](../notes/board-values.md), `clk.ldb_di0_parent`): the kernel registers that selector read-only and moves it only while it sets the clocks up, from this assignment, so the tree is the one place it can be chosen. The LVDS driver then asks the selector for seven times the pixel clock, and the request passes up to the PLL |
 | Touch | `touchscreen@48` under `&i2c3` | `ti,tsc2007`, the part the unit runs; interrupt `gpio4_14`. Disabled in the emulator's tree, which has no model of it |
 | Storage | `&gpmi` with fixed partitions | the stock table's fourteen partitions, writable as on the stock kernel; no `nand-on-flash-bbt` |
@@ -416,8 +416,7 @@ unit's row above.
 ## Decisions
 
 Those that apply across the system are in
-[decisions.md](../../../../../xzii/docs/design/decisions.md): the kernel as its own project, the appended tree, the NAND table, the PMIC on the first boot, no codec module for
-the DSP. Specific to this component:
+[decisions.md](../../../../../xzii/docs/design/decisions.md): the kernel as its own project, the appended tree, the NAND table, the PMIC on the first boot. Specific to this component:
 
 | Decision | Because |
 |---|---|
@@ -442,8 +441,7 @@ the DSP. Specific to this component:
 | The logical volume manager (device mapper) was considered and is undecided; it is not in the configuration | |
 | On the unit, by xz-uboot's record (its `docs/status.md`): the recovery FIT has started through loader B, and the recovery kernel through stock loader A as a legacy image. The `utility` and `release` variants have not started through B as a FIT | `kernel.loader-handoff` |
 | `ASSUMED` in the tree: the glass size, the backlight enable pulse (`kernel.backlight`), `PNL_REQ` polarity (it read low throughout on the unit and was never seen asserted), PMIC rail use. The touch plate's values are stock's, and the raw readings match stock's ([How it is checked](#how-it-is-checked)) | `kernel.dts-assumptions` |
-| Master clock ratio and clock roles on the DSP links: **to measure** | `kernel.dsp-clocking` |
-| The sound card binds on the unit ([How it is checked](#how-it-is-checked)) and never in the emulator, which has no SSI model. That anything written reaches the DSP's master output is **unverified** | `kernel.first-sound` |
+| The sound card's gaps (the codec driver unseen on the unit, what the DSP receives, the links' clocking, first sound, the wake from the device, a stopped clock) are in [audio](../../audio/spec/README.md#gaps) | its `status.toml` |
 | The SDMA interrupt lands on core 0 on the unit (343 of 343); stock keeps its audio SDMA interrupt on core 3, the audio core here too. No affinity is stated for it | `supervisor.rt-policy` |
 | The twelve key LEDs are on or off: the tree gives each line to `leds-gpio` (brightness 0 or 1), as stock drives them (it rewrites every line about every 20 ms with its present value; USB 1 and MIDI blink at about 247 ms). A key that is off still glows faintly. The program will want three levels a key (off, dim, full), each on its own and changed within a frame, as a brightness range on each LED class device | `kernel.key-led-levels` |
 | Enabled in the tree and never exercised on the unit: the USB device side (no gadget configured, never plugged into a computer under our kernel), the second USB-A port and both ports' over-current lines, the watchdog (present; opening it starts it) | |
@@ -451,8 +449,6 @@ the DSP. Specific to this component:
 | The PMIC's rails under stock are the settings this kernel reads, except the two core rails, which stock moves with the CPU's speed (1.25 V at one reading against 1.375 V here); whether to scale them with the frequency here is open ([hardware](../../../../../xzii/docs/boards/xdj-xz/hardware.md#power-reset-and-the-power-switch)). The authentication chip at 0x10 on the PMIC's bus is not needed and has no driver | `kernel.dts-assumptions` |
 | No clock device: `RTC_CLASS` is not configured, so the SoC's RTC node has no driver; the board keeps no time while off, so a clock would only count from each start | `kernel.cmdline` |
 | The USB-A hub: not looked at are what the six other registers stock writes at start are for (they are not needed for the hub to appear; port charging is one guess), the hub across a stick pulled and replaced, over-current on a port, and resume, which the kernel does not do yet | |
-| Both DSP links have carried silence on the unit, alone and together; neither has carried a tone, and nothing has been heard at the master output | `kernel.first-sound` |
-| No capture stream for the DSP's record output: `simple-audio-card` takes one codec per link and the generic transmitter is playback only | `kernel.dsp-record-input` |
 | The service manual's MAIN sheets for the connectors (1/15) and audio (6/15, 15/15) are not read | `kernel.schematic-sheets` |
 | Under the fully pre-emptible kernel every interrupt handler is a thread at the kernel's default real-time priority (50), on any core: none of ours has a stated priority or core yet | `supervisor.rt-policy` |
 | UBI's reserve for bad blocks is the kernel's default, 20 blocks in every 1024 of the whole chip: 40 of the 80 in the settings partition, which leaves a new volume 34 (seen on the emulator). The stock volume uses 74 | `kernel.ubi-reserve` |

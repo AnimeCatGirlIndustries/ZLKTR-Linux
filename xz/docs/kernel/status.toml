@@ -57,33 +57,6 @@ phase = "before-unit"
 needs = ["kernel.xz-dts"]
 
 [[task]]
-id = "kernel.dsp-clocking"
-title = "Clock roles and master clock ratio on both DSP links: the DSP clocks both links at 44,100 Hz, 24-bit, with the stock application absent; the master clock ratio is not measured"
-state = "todo"
-phase = "bring-up"
-needs = ["bench.audio-setup"]
-estimate = 2
-
-
-[[task]]
-id = "kernel.first-sound"
-title = "A tone reaches the DSP and the master output on the unit (both links have carried silence, alone and together; no tone yet, and nobody has listened)"
-state = "active"
-session = "xzii - Audio/Deck"
-phase = "bring-up"
-needs = ["kernel.dsp-clocking"]
-estimate = 3
-
-
-[[task]]
-id = "kernel.dsp-record-input"
-title = "The DSP's record output as a capture stream on the second link"
-state = "todo"
-phase = "instrument"
-needs = ["kernel.first-sound"]
-estimate = 2
-
-[[task]]
 id = "kernel.schematic-sheets"
 title = "Read MAIN sheets 1, 6, 9 and 15 of 15: connectors, audio links, the reset path"
 state = "todo"
