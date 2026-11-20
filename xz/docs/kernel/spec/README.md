@@ -252,7 +252,7 @@ only what a tree cannot know:
 | WDOG1 running, 60 s, started about 15 ms before entry (after the FIT is verified and the display is off) and not serviced by B again | `WATCHDOG_HANDLE_BOOT_ENABLED` keeps it alive until init opens it, for at most 30 s (`WATCHDOG_OPEN_TIMEOUT`); a boot that hangs before the supervisor's open is reset and comes back to loader A | in B as installed on the unit; not yet committed in xz-uboot |
 | The ramoops region, 0x4d000000, 1 MiB, reserved (`no-map`) in B's control tree; B's check fails if its stack comes within 1 MiB of the region's end | the same range in `xz-recovery.dtsi`; `PSTORE_RAM` in the `recovery` variant. Both move together | as the row above |
 | The LAN switch released from reset and its SoC port forced up over MDIO | none: the link is `fixed-link`, and the kernel does not talk to the switch | a kernel started by stock loader A or by kexec relies on whichever loader ran first |
-| The panel dark: PWM and backlight off and the IPU stopped before the jump | a full mode set by the display driver | a hand-over without the dark interval is not designed (`kernel.display-handoff`) |
+| The panel lit with B's picture, and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | written on both sides; not yet shown on the unit (`kernel.display-handoff`). B as committed in xz-uboot still blanks the panel and stops the IPU before the jump, and then the kernel finds nothing running and starts the display as before |
 | `/chosen/u-boot,bootconf` | none; user space reads it | |
 | `/bootstage`: B's boot-stage records, below | none: no driver binds it, and it stays readable under `/proc/device-tree`. The kernel must not reset the SNVS low-power counter the records are joined to: `RTC_CLASS` is off, so no driver touches it | a clock driver (`kernel.cmdline`'s gap) has to keep the counter running |
 | `SRC_GPR10` bit 30 cleared early in B | the recovery trees' `reboot-mode` sets it for a named `secondary` restart | |
@@ -264,7 +264,33 @@ only what a tree cannot know:
 |---|---|
 | `snvs-lpcr` | the SNVS `LPCR` register at fix-up time; bit 0 is the counter enabled |
 | `snvs-srtc-enabled-by-loader` | 1 when B started the counter because it was stopped |
-| `stage@0` to `stage@3` | in order `magenta visible`, `backlight off`, `ipu stopped`, `kernel jump`; each has `name`, `mark` (B's timer in microseconds, wrapping at 2^32) and `snvs-lp-srtc` (two cells: `LPSRTCMR & 0x7fff`, then `LPSRTCLR`, a 32,768 Hz count). A stage not reached holds zeros |
+| `stage@0` to `stage@3` | in order `magenta visible`, `handover`, `ipu running`, `kernel jump` (with the display handed over; `backlight off` and `ipu stopped` in B as committed today); each has `name`, `mark` (B's timer in microseconds, wrapping at 2^32) and `snvs-lp-srtc` (two cells: `LPSRTCMR & 0x7fff`, then `LPSRTCLR`, a 32,768 Hz count). A stage not reached holds zeros |
+
+### The display from loader B
+
+B leaves the panel showing its picture: IPU1's interface 0 scanning out through the LDB's
+channel 0, the LVDS clock from the video PLL at 210 MHz, the backlight on. The kernel keeps
+that picture until the program's first mode set. Every step below acts only on what it finds
+running, so a kernel started with the display off (stock loader A, the emulator, B as it was)
+behaves as before.
+
+| When | What | Where |
+|---|---|---|
+| In B | the tree's `/chosen/framebuffer` node (`simple-framebuffer`, disabled in the tree, with the four clocks the scanout needs: `IPU1`, `IPU1_DI0`, `LDB_DI0`, `PWM1`) is enabled and given `reg`, `width`, `height`, `stride` and `format` (`r5g6b5`, 800 x 480, stride 1600), and the framebuffer's memory at the top of RAM is reserved `no-map` | U-Boot's `fdt_simplefb_enable_and_mem_rsv`; `/chosen` has one address and one size cell so `reg` is `<base size>` |
+| Clock init | the video PLL is left enabled and the display interface's clock selector left on the LDB clock, when an LDB clock runs from the video PLL and the tree assigns it the parent it already has. Upstream stops the PLL here to switch the LDB selector without a glitch; there is nothing to switch | `clk-imx6q.c` |
+| simpledrm's probe | holds the node's clocks; a DRM card shows B's picture | `DRM_SIMPLEDRM` |
+| The IPU's probe | a display found scanning out (an interface enabled in `IPU_CONF` and a synchronous channel enabled) is kept: no reset, no memory reset, no start values in the display registers. The interface takes its own clock, which through its parents holds the LDB clock and the video PLL | `ipu-common.c`, `ipu-di.c` |
+| The LDB's probe | an enabled channel's control register (`GPR2`, 0x201 from B and from stock) is kept instead of zeroed | `imx-ldb.c` |
+| imx-drm's bind | simpledrm is removed (its clocks are dropped; the interface's hold keeps them running), and unused clocks are gated shortly after | `imx-drm-core.c` |
+| The program's first mode set | the IPU is taken over before anything is programmed: the reset, the memories' reset and the start values the probe left out, the interrupt enables put back. The picture stops here until the new mode's first frame. The interface gives up the clock it held once the mode set has its own | `ipu_handover_end()`, from the CRTC's mode set |
+
+The tree states `vsync-active = <0>` in the panel's timing, so the mode set writes the same
+`GPR2` as B and stock (0x201). The program refuses simpledrm's card by its driver name; the
+card is gone before the program starts.
+
+The emulator has no model of the IPU, the LDB or the panel, and its trees disable them: only
+the clock-init step can run there (under loader B, which sets the clocks in every case). The
+rest is shown on the unit.
 
 ### What stock loader A still costs
 

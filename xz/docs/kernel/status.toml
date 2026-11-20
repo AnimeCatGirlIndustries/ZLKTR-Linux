@@ -282,10 +282,10 @@ estimate = 2
 
 [[task]]
 id = "kernel.display-handoff"
-title = "The display from loader B to Linux without a dark interval, designed with xz-uboot and xzii's Display/GPU before any change: today B blanks the panel and stops the IPU and Linux makes a full mode set; proposed is B leaving the panel lit with a simple-framebuffer node, simpledrm built in, and imx-drm removing the aperture and setting the mode at probe"
-state = "todo"
+title = "The display from loader B to Linux without a dark interval (kernel spec, The display from loader B): written with xz-uboot and xzii's Display/GPU; to show on the unit: the picture held from B to the program's first mode set, and how long the mode set disturbs it"
+state = "active"
+session = "linux"
 phase = "bring-up"
-needs = ["kernel.backlight"]
 estimate = 3
 
 [[task]]

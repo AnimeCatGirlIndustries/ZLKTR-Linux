@@ -20,10 +20,11 @@
  * the program's choice (the deck writes only the settings volume). No flash bad-block table is
  * requested.
  *
- * U-Boot 2009.08 passes tags, not a tree: build with CONFIG_ARM_APPENDED_DTB and
- * CONFIG_ARM_ATAG_DTB_COMPAT and append this to the zImage. The stock command line carries
- * mtdparts=, which replaces the partitions below if
- * CONFIG_MTD_CMDLINE_PARTS is on; leave that option off.
+ * Two loaders start this tree. Loader B (U-Boot 2026.10) passes it in r2 and fixes up only what
+ * a tree cannot know (xz/docs/kernel/spec/README.md, What loader B hands over). Stock loader A
+ * (U-Boot 2009.08) passes tags, not a tree: the variants it starts append this to the zImage
+ * (xz-stock-loader.config). The stock command line carries mtdparts=, which would replace the
+ * partitions below if CONFIG_MTD_CMDLINE_PARTS were on; it is off.
  */
 /dts-v1/;
 
@@ -38,6 +39,10 @@
 	compatible = "pioneerdj,xdj-xz", "fsl,imx6q";
 
 	chosen {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
 		stdout-path = &uart1;	/* stock: console=ttymxc0,115200 */
 		/* the whole command line: loader B adds only xzii.source=; stock loader A's words
 		 * follow these (docs/components/kernel/spec/README.md#the-command-line) */
@@ -48,6 +53,20 @@
 #else
 		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 rdinit=/init";
 #endif
+
+		/*
+		 * The picture loader B leaves on the panel. B enables this node when its display
+		 * is running, fills in reg, width, height, stride and format, and reserves the
+		 * memory (U-Boot's fdt_simplefb_enable_and_mem_rsv). The clocks are what the
+		 * scanout needs, held by simpledrm until imx-drm binds; from there the IPU's
+		 * display interface holds its own until the first mode set.
+		 */
+		framebuffer {
+			compatible = "simple-framebuffer";
+			clocks = <&clks IMX6QDL_CLK_IPU1>, <&clks IMX6QDL_CLK_IPU1_DI0>,
+				 <&clks IMX6QDL_CLK_LDB_DI0>, <&clks IMX6QDL_CLK_PWM1>;
+			status = "disabled";
+		};
 	};
 
 	/* manual: two K4B4G1646E, 1 GB; U-Boot: "XDJ-XZ: 1GB = 4Gb x2" */
@@ -96,6 +115,8 @@
 			vback-porch = <29>;
 			vfront-porch = <13>;
 			vsync-len = <3>;
+			/* unit (stock): GPR2 0x201, vertical sync active low */
+			vsync-active = <0>;
 		};
 
 		port {
