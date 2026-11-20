@@ -115,7 +115,7 @@ For each variant in `VARIANTS`:
 | `allnoconfig` with the variant's fragments as its answers, then the value check: every `CONFIG_X=value` asked for is so in the final configuration, and a `=n` was not selected back on | the build stops on a miss. It has caught `HOTPLUG_CPU` returning through kexec, `PSTORE` needing `MISC_FILESYSTEMS`, and `SERIAL_EARLYCON` reachable only through `SERIAL_IMX_EARLYCON` |
 | `zImage` built | `zImage`, `config`, `System.map`, `version.txt` |
 | The unit's and the emulator's trees compiled with the kernel's headers and its `dtc`; the utility variant's with `XZ_UTILITY` defined, both recovery variants' from the recovery sources under the same output names | `imx6q-xdj-xz.dtb`, `imx6q-xdj-xz-emu.dtb` |
-| The utility variant's three further trees | `imx6q-xdj-xz-diagnostic.dtb`, `imx6q-xdj-xz-emu-diagnostic.dtb`, `imx6q-xdj-xz-emu-display.dtb` |
+| The utility variant's two further trees | `imx6q-xdj-xz-diagnostic.dtb`, `imx6q-xdj-xz-emu-diagnostic.dtb` |
 | The recovery variant's two further trees | `imx6q-xdj-xz-recovery-diagnostic.dtb`, `imx6q-xdj-xz-emu-recovery-diagnostic.dtb` |
 | `xz/drivers.py` on the unit's tree and the uncompressed image | `drivers.json` |
 
@@ -131,7 +131,6 @@ In `arch/arm/boot/dts/nxp/imx/`. The recovery trees are these two with `xz-recov
 | `imx6q-xdj-xz.dts` | `pioneerdj,xdj-xz`, `fsl,imx6q` | the XZ, on `imx6q.dtsi` |
 | `imx6q-xdj-xz-diagnostic.dts`, `imx6q-xdj-xz-emu-diagnostic.dts` | the same | the two trees with a command line that starts a shell (`rdinit=/bin/sh`) instead of the supervisor, the rest as the utility variant's: for packages that test the boot chain's faults. Utility variant only |
 | `imx6q-xdj-xz-recovery-diagnostic.dts`, `imx6q-xdj-xz-emu-recovery-diagnostic.dts` | the same | the two recovery trees with the shell's command line (`dev`, no `recovery`, `rdinit=/bin/sh`): for xz-uboot's case of a Linux that starts and then does nothing, and for a shell on the recovery console. Recovery variant only |
-| `imx6q-xdj-xz-emu-display.dts` | the same | the emulator's tree with the deck's display path left on (IPU1, the LDB, the panel, the display subsystem), for the check of [the display from loader B](#the-display-from-loader-b) on the machine. Not the tree of xzii's check: with it a second card has the panel. Utility variant only |
 | `imx6q-xdj-xz-emu.dts` | the same | the XZ tree as the emulator's machine runs it (see [emulator](../../../../../xz-emu/docs/spec/README.md)). Never for a deck |
 
 What the XZ tree describes, and the binding each part uses:
@@ -296,19 +295,15 @@ The tree states `vsync-active = <0>` in the panel's timing, so the mode set writ
 `GPR2` as B and stock (0x201). The program refuses simpledrm's card by its driver name; the
 card is gone before the program starts.
 
-On the emulator the trees the checks use disable the IPU, the LDB and the panel, and no loader
-runs when the kernel is placed directly, so xzii's check takes none of these steps. Through
-loader B with the deck's own tree they all run, since xz-emu's machine holds the IPU's and the
-IOMUXC's registers, answers the two resets, raises the display channel's end of frame and takes
-page flips (no picture and no PWM yet). Tried once by xz-uboot (2026-11-20, QEMU `31b39a4e`,
-the utility variant of key `a897c633fe69`, the deck's tree): the PLL kept at clock init,
-simpledrm on B's framebuffer at 0.63 s, the IPU kept at 0.64 s, imx-drm bound and simpledrm's
-card gone at 2.08 s, the takeover at the program's mode set at 5.4 s (the model's reset took
-46.6 ms), the clocks from the video PLL to `ipu1_di0` enabled, frames counted at the mode's
-rate afterwards. With that tree the program then stops and restarts for want of its sound
-card's clock, which the machine has no model of. It becomes a standing case in xz-uboot's suites, started through B with
-`imx6q-xdj-xz-emu-display.dtb` and no virtio display, so that the program's own first mode set
-is the takeover (`kernel.display-handoff`).
+On the emulator the display path is the deck's too: the emulator's tree leaves IPU1, the LDB,
+the panel and the backlight on, and xz-emu's machine holds their registers, answers the IPU's
+resets, raises the display channel's end of frame, takes page flips and shows the picture.
+Placed directly, with no loader, the kernel finds nothing running and starts the display from
+nothing: the path xzii's check takes. Started through loader B, which lights its display, the
+kernel takes the steps above: xz-uboot's standing case asserts them in order (the PLL kept,
+simpledrm on B's framebuffer, the IPU kept at probe with no reset, imx-drm bound and
+simpledrm's card gone, exactly one reset at the program's first mode set, frames counted
+after it), first passed on key `af718bc9b3ab`.
 
 On the unit (2026-11-20, B's hand-over build, the utility variant of key `dca9316cdad0`, read by
 xz-uboot and xzii's Display/GPU from the running kernel; whether the eye sees the picture hold
