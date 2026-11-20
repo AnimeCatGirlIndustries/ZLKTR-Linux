@@ -146,16 +146,37 @@ USB interrupts a run, on core 0.
 | Core 0, `SCHED_FIFO` 50: as shipped | the stick read continuously | 63 / 62 | 348 / 344 | 491 / 513 | 767 / 711 |
 | Core 3, `SCHED_FIFO` 85 | the stick read continuously | 59 / 60 | 120 / 120 | 165 / 161 | 231 / 244 |
 
+Two periods a buffer (256 frames, 5.8 ms; a build of the program with xzii's `-Dperiods=2`),
+the same file on one lane a deck, and four periods again, ten more runs of 100 s:
+
+| Buffer | The interrupt and its thread | Beside it | Median | 99th percentile | 99.9th | Worst | Runs |
+|---|---|---|---|---|---|---|---|
+| 2 periods | Core 0, `SCHED_FIFO` 50: as shipped | nothing | 53 / 54 | 147 / 142 | 191 / 180 | 385 / 240 | 1 |
+| 2 periods | Core 3, `SCHED_FIFO` 85 | nothing | 54 / 54 | 69 / 68 | 76 / 75 | 106 / 90 | 1 |
+| 2 periods | Core 0, `SCHED_FIFO` 50: as shipped | the stick read | 63 to 64 / 63 to 64 | 345 to 353 / 343 to 346 | 520 to 523 / 510 to 519 | 713 to 744 / 782 to 820 | 2 |
+| 2 periods | Core 3, `SCHED_FIFO` 85 | the stick read | 59 to 60 / 59 to 60 | 121 to 125 / 121 to 124 | 164 to 169 / 162 to 171 | 210 to 233 / 207 to 254 | 2 |
+| 4 periods | Core 0, `SCHED_FIFO` 50: as shipped | nothing | 54 / 53 | 142 / 146 | 182 / 191 | 247 / 281 | 1 |
+| 4 periods | Core 3, `SCHED_FIFO` 85 | nothing | 54 / 54 | 69 / 69 | 75 / 76 | 94 / 91 | 1 |
+| 4 periods | Core 0, `SCHED_FIFO` 50: as shipped | the stick read | 60 / 65 | 342 / 350 | 498 / 499 | 945 / 802 | 1 |
+| 4 periods | Core 3, `SCHED_FIFO` 85 | the stick read | 57 / 61 | 111 / 125 | 151 / 168 | 209 / 250 | 1 |
+
+In all sixteen release-build runs, about 34,456 periods a deck each: no underrun, no stream
+error and nothing starved by the program's counts, at two periods as at four.
+
 | Reading | |
 |---|---|
 | As it is, with nothing beside the program the worst wake is 239 to 262 us, a tenth of a 128-frame period (2,902 us). With a stick being read it is 767 us, a quarter of a period, and one period in a hundred waits 350 us: the SDMA interrupt's thread stands behind the USB controller's on core 0, at the same priority (interrupt to its thread running: 303 us at the 99th percentile, 723 us worst) | four periods hold either way (no underrun in any run); what is left of a period for rendering is what the stick takes away |
-| With the interrupt on core 3 and its thread above the deck threads, a stick being read moves the worst wake from about 120 us to about 240 us | the audio core does not share the USB controller's turn |
+| With the interrupt on core 3 and its thread above the deck threads, a stick being read moves the worst wake from about 100 us to about 250 us; as shipped it reaches 945 us, a third of a period | the audio core does not share the USB controller's turn |
+| The wake is the same at two periods a buffer as at four, and two periods held in six runs with one lane a deck, the stick read or not | with a light deck, the buffer can be two periods even as shipped. What a deck rendering eight lanes leaves is not measured |
 | On core 0 the tail is the interrupt's thread waiting its turn. From the interrupt to its thread running: 18 us median either way; at priority 50, 102 to 104 us at the 99th percentile and 136 to 197 us worst; at 85, 46 us and 79 us. Other interrupt threads share the core and the default priority | a priority above them shortens it |
 | On core 3 below the deck threads' priority, every period costs two more switches: the woken deck thread pre-empts the interrupt's thread, waits for the stream's lock that thread still holds, and runs again when it lets go. The median is 40 us worse, the tail better than core 0's | the interrupt on the audio core is only worth having with its thread above the deck threads |
 | On core 3 above the deck threads the median is core 0's and the worst is half of it, at both periods; with a stick read beside it the worst is a third of core 0's and the 99.9th percentile 165 us against about 500 | the best of the four, and by more under load |
 
-Not measured: two periods a buffer; a deck thread with all eight lanes to render (one lane is
-39 us of a block here; eight are about 600 us, and both decks share the core); more than 100 s.
+Not measured: a deck thread with all eight lanes to render. Six of the ten runs above were
+started with xzii's new `--lanes=8`, and the program's own render time stayed one lane's (39 to
+45 us a block, where eight lanes are about 600 us), so they are counted as one-lane runs; both
+decks share the core, and at two periods a late wake and a long render meet. Also not: more
+than 100 s a run.
 That is the measurement the buffer's size waits for
 (`audio.wake-path`). The interrupt's core and its thread's priority are set at run time
 (`/proc/irq/<n>/smp_affinity_list`, the scheduler's call) and are the supervisor's policy
@@ -166,7 +187,7 @@ That is the measurement the buffer's size waits for
 | Quantity | Value | Source |
 |---|---|---|
 | Sample rate | 44,100 Hz | the DSP |
-| Smallest period | 8 frames by the driver's limits. The wake from the device took at most 262 us as shipped and 767 us with a stick read beside it; what buffer the program can keep with every lane playing is **to measure** | `audio.wake-path` |
+| Smallest period | 8 frames by the driver's limits. The wake from the device took at most 385 us as shipped and 945 us with a stick read beside it; what buffer the program can keep with every lane playing is **to measure** | `audio.wake-path` |
 | Smallest buffer | 2 periods | the dmaengine PCM |
 | SSI FIFO | 15 words; a DMA request at 8 free (transmit) or 8 held (receive) | `fsl_ssi.c` |
 | The deck's use today | 128-frame periods, 4 a buffer: 11.6 ms | xzii's audio.md |
@@ -197,7 +218,7 @@ That is the measurement the buffer's size waits for
 
 | Nothing is heard at the analogue outputs under our program. It is not the links: each deck's tone comes back from the DSP's record output, so the DSP mixes what the SoC plays. What mutes the analogue outputs (the mixer's frames, the power controller's mute line) is xzii's to read | `kernel.first-sound` |
 | Each link run as stock runs it, both directions together and never stopped, is untried | `audio.run-as-stock` |
-| The wake from the device is measured with one lane a deck and four periods a buffer ([The wake from the device](#the-wake-from-the-device)): two periods, eight lanes a deck and minutes are to measure. No affinity or priority is stated for the SDMA interrupt, and as shipped a stick being read triples the worst wake | `audio.wake-path`; `supervisor.rt-policy` |
+| The wake from the device is measured with one lane a deck, at four periods a buffer and at two ([The wake from the device](#the-wake-from-the-device)): eight lanes a deck and minutes are to measure. No affinity or priority is stated for the SDMA interrupt in what ships today, and a stick being read then triples the worst wake; the supervisor is to set both (`supervisor.rt-policy`) | `audio.wake-path`; `supervisor.rt-policy` |
 | A link whose clock stops is not told to the program: it infers it from eight periods without room. Wanted: the waiter woken, a state and error distinct from an underrun, and recovery when the clock returns | `audio.clock-stopped` |
 | The emulator has no model of the SSI, the audio mux or SDMA, so the real card and driver run only on the unit | `audio.ssi-model` |
 | The service manual's audio sheets (MAIN 6/15, 15/15) are not read | `kernel.schematic-sheets` |
