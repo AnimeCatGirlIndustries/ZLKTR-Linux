@@ -31,6 +31,11 @@ holder can have"). `XS=/Volumes/PMD/Projects/xzii-services/.venv/bin/xs`, called
 Held by another: exit status 75 and the holder's name. Wait or do something else; never work
 around a refusal and never ask another session to. Release before going idle.
 
+`xs unit ssh` does not look at the lease. A script that runs on the unit checks, before every
+on-unit line, that `xs lease status unit` still names its holder, and stops if it does not: a
+lease released or lost in the middle of a script must not let its remaining lines run on
+another holder's unit.
+
 A lease is not a permission. These need Colin's word for that action: any write to the unit's
 storage or boot environment; a load or boot of something unstable that may need a reset;
 anything lasting on a router.
