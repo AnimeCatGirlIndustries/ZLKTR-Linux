@@ -281,6 +281,12 @@ static void ipu_crtc_mode_set_nofb(struct drm_crtc *crtc)
 	struct ipu_di_signal_cfg sig_cfg = {};
 	unsigned long encoder_types = 0;
 
+	/*
+	 * The first thing a mode set programs. A display the boot loader left scanning
+	 * out is taken over here, before any of it.
+	 */
+	ipu_handover_end(dev_get_drvdata(ipu_crtc->dev->parent));
+
 	dev_dbg(ipu_crtc->dev, "%s: mode->hdisplay: %d\n", __func__,
 			mode->hdisplay);
 	dev_dbg(ipu_crtc->dev, "%s: mode->vdisplay: %d\n", __func__,

@@ -169,6 +169,18 @@ void ipu_dmfc_put(struct dmfc_channel *dmfc)
 }
 EXPORT_SYMBOL_GPL(ipu_dmfc_put);
 
+/* The registers' start values: at probe, or when a display handed over running is taken over */
+void ipu_dmfc_hw_init(struct ipu_soc *ipu)
+{
+	struct ipu_dmfc_priv *priv = ipu->dmfc_priv;
+
+	writel(0x00000050, priv->base + DMFC_WR_CHAN);
+	writel(0x00005654, priv->base + DMFC_DP_CHAN);
+	writel(0x202020f6, priv->base + DMFC_WR_CHAN_DEF);
+	writel(0x2020f6f6, priv->base + DMFC_DP_CHAN_DEF);
+	writel(0x00000003, priv->base + DMFC_GENERAL1);
+}
+
 int ipu_dmfc_init(struct ipu_soc *ipu, struct device *dev, unsigned long base,
 		struct clk *ipu_clk)
 {
@@ -200,11 +212,8 @@ int ipu_dmfc_init(struct ipu_soc *ipu, struct device *dev, unsigned long base,
 			priv->channels[i].slots = 2;
 	}
 
-	writel(0x00000050, priv->base + DMFC_WR_CHAN);
-	writel(0x00005654, priv->base + DMFC_DP_CHAN);
-	writel(0x202020f6, priv->base + DMFC_WR_CHAN_DEF);
-	writel(0x2020f6f6, priv->base + DMFC_DP_CHAN_DEF);
-	writel(0x00000003, priv->base + DMFC_GENERAL1);
+	if (!ipu->handover)
+		ipu_dmfc_hw_init(ipu);
 
 	return 0;
 }

@@ -22,6 +22,7 @@ struct ipu_di {
 	struct clk *clk_ipu;	/* IPU bus clock */
 	struct clk *clk_di_pixel; /* resulting pixel clock */
 	bool inuse;
+	bool clk_handover;	/* clk_di held for a display handed over running */
 	struct ipu_soc *ipu;
 };
 
@@ -645,6 +646,11 @@ int ipu_di_enable(struct ipu_di *di)
 	WARN_ON(IS_ERR(di->clk_di_pixel));
 
 	ret = clk_prepare_enable(di->clk_di_pixel);
+	/* the mode set's own reference is taken: the one held since probe can go */
+	if (!ret && di->clk_handover) {
+		clk_disable_unprepare(di->clk_di);
+		di->clk_handover = false;
+	}
 	if (ret)
 		return ret;
 
@@ -734,14 +740,38 @@ int ipu_di_init(struct ipu_soc *ipu, struct device *dev, int id,
 	if (!di->base)
 		return -ENOMEM;
 
-	ipu_di_write(di, 0x10, DI_BS_CLKGEN0);
-
-	dev_dbg(dev, "DI%d base: 0x%08lx remapped to %p\n",
-			id, base, di->base);
 	di->inuse = false;
 	di->ipu = ipu;
 
+	dev_dbg(dev, "DI%d base: 0x%08lx remapped to %p\n",
+			id, base, di->base);
+
+	if (!ipu->handover) {
+		ipu_di_hw_init(ipu, id);
+		return 0;
+	}
+
+	/*
+	 * The boot loader left this interface scanning out. Its clock is held from here
+	 * until the first mode set has its own reference, so the picture keeps its pixel
+	 * clock when the firmware framebuffer's driver, which held it, is removed and
+	 * unused clocks are gated.
+	 */
+	if (ipu->handover_di & module) {
+		int ret = clk_prepare_enable(di->clk_di);
+
+		if (ret)
+			return ret;
+		di->clk_handover = true;
+	}
+
 	return 0;
+}
+
+/* The register's start value: at probe, or when a display handed over running is taken over */
+void ipu_di_hw_init(struct ipu_soc *ipu, int id)
+{
+	ipu_di_write(ipu->di_priv[id], 0x10, DI_BS_CLKGEN0);
 }
 
 void ipu_di_exit(struct ipu_soc *ipu, int id)

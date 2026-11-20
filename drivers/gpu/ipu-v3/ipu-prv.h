@@ -180,6 +180,9 @@ struct ipu_soc {
 
 	int			id;
 	int			usecount;
+	/* a display the boot loader left scanning out is kept until the first mode set */
+	bool			handover;
+	u32			handover_di;	/* IPU_CONF's DI enables as found */
 
 	struct clk		*clk;
 
@@ -234,6 +237,10 @@ void ipu_image_convert_exit(struct ipu_soc *ipu);
 int ipu_di_init(struct ipu_soc *ipu, struct device *dev, int id,
 		unsigned long base, u32 module, struct clk *ipu_clk);
 void ipu_di_exit(struct ipu_soc *ipu, int id);
+
+void ipu_di_hw_init(struct ipu_soc *ipu, int id);
+void ipu_dmfc_hw_init(struct ipu_soc *ipu);
+void ipu_dc_hw_init(struct ipu_soc *ipu);
 
 int ipu_dmfc_init(struct ipu_soc *ipu, struct device *dev, unsigned long base,
 		struct clk *ipu_clk);

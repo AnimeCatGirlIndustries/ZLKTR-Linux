@@ -569,6 +569,63 @@ void ipu_idmac_enable_watermark(struct ipuv3_channel *channel, bool enable)
 }
 EXPORT_SYMBOL_GPL(ipu_idmac_enable_watermark);
 
+/* the synchronous display channels: background, foreground and the DC's own */
+#define IPU_SYNC_CHANNELS	(BIT(23) | BIT(27) | BIT(28))
+
+static bool ipu_scanning_out(struct ipu_soc *ipu)
+{
+	return (ipu_cm_read(ipu, IPU_CONF) & (IPU_CONF_DI0_EN | IPU_CONF_DI1_EN)) &&
+	       (ipu_idmac_read(ipu, IDMAC_CHA_EN(0)) & IPU_SYNC_CHANNELS);
+}
+
+static void ipu_disp_gen_init(struct ipu_soc *ipu)
+{
+	/* Set MCU_T to divide MCU access window into 2 */
+	ipu_cm_write(ipu, 0x00400000L | (IPU_MCU_T_DEFAULT << 18),
+			IPU_DISP_GEN);
+}
+
+static int ipu_memory_reset(struct ipu_soc *ipu);
+
+/**
+ * ipu_handover_end - take over a display the boot loader left scanning out
+ * @ipu: the IPU
+ *
+ * Called before the first mode set programs anything. Does what the probe left
+ * undone: the reset, the memories' reset and every submodule's start values. The
+ * interrupt enables, which the reset clears and the probe's users may have set,
+ * are put back. The display interface's clock stays held until ipu_di_enable().
+ */
+void ipu_handover_end(struct ipu_soc *ipu)
+{
+	u32 int_ctrl[IPU_NUM_IRQS / 32];
+	int i, ret;
+
+	if (!ipu->handover)
+		return;
+
+	for (i = 0; i < IPU_NUM_IRQS / 32; i++)
+		int_ctrl[i] = ipu_cm_read(ipu, IPU_INT_CTRL(i));
+
+	ret = device_reset(ipu->dev);
+	if (ret)
+		dev_err(ipu->dev, "failed to reset at the takeover: %d\n", ret);
+	ipu_memory_reset(ipu);
+
+	for (i = 0; i < IPU_NUM_IRQS / 32; i++)
+		ipu_cm_write(ipu, int_ctrl[i], IPU_INT_CTRL(i));
+
+	ipu_disp_gen_init(ipu);
+	ipu_di_hw_init(ipu, 0);
+	ipu_di_hw_init(ipu, 1);
+	ipu_dc_hw_init(ipu);
+	ipu_dmfc_hw_init(ipu);
+
+	ipu->handover = false;
+	dev_info(ipu->dev, "the display handed over is taken over\n");
+}
+EXPORT_SYMBOL_GPL(ipu_handover_end);
+
 static int ipu_memory_reset(struct ipu_soc *ipu)
 {
 	unsigned long timeout;
@@ -1370,22 +1427,32 @@ static int ipu_probe(struct platform_device *pdev)
 	ipu->irq_sync = irq_sync;
 	ipu->irq_err = irq_err;
 
-	ret = device_reset(&pdev->dev);
-	if (ret) {
-		dev_err(&pdev->dev, "failed to reset: %d\n", ret);
-		goto out_failed_reset;
+	/*
+	 * A display the boot loader left scanning out is kept: no reset and no start
+	 * values until the first mode set takes it over (ipu_handover_end()).
+	 */
+	ipu->handover = ipu_scanning_out(ipu);
+	if (ipu->handover) {
+		ipu->handover_di = ipu_cm_read(ipu, IPU_CONF) &
+				   (IPU_CONF_DI0_EN | IPU_CONF_DI1_EN);
+		dev_info(&pdev->dev, "a display is scanning out: kept until the first mode set\n");
+	} else {
+		ret = device_reset(&pdev->dev);
+		if (ret) {
+			dev_err(&pdev->dev, "failed to reset: %d\n", ret);
+			goto out_failed_reset;
+		}
+		ret = ipu_memory_reset(ipu);
+		if (ret)
+			goto out_failed_reset;
 	}
-	ret = ipu_memory_reset(ipu);
-	if (ret)
-		goto out_failed_reset;
 
 	ret = ipu_irq_init(ipu);
 	if (ret)
 		goto out_failed_irq;
 
-	/* Set MCU_T to divide MCU access window into 2 */
-	ipu_cm_write(ipu, 0x00400000L | (IPU_MCU_T_DEFAULT << 18),
-			IPU_DISP_GEN);
+	if (!ipu->handover)
+		ipu_disp_gen_init(ipu);
 
 	ret = ipu_submodules_init(ipu, pdev, ipu_base, ipu->clk);
 	if (ret)
