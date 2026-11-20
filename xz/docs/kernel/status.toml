@@ -275,3 +275,10 @@ title = "The kernel log on the unit has no line at warning level or above: read 
 state = "todo"
 phase = "bring-up"
 estimate = 2
+
+[[task]]
+id = "kernel.console-lag"
+title = "A record in the kernel's log reaching the serial console late: seen once in the emulator (xzii's Runtime/Supervisor, 2026-11-20), the last of eight lines written to /dev/kmsg in 50 ms printed 90 s after the other seven, when the next console activity came, while the deck program ran its real-time threads on cores 2 and 3. Find whether the console's printing thread misses a wake or is kept off a processor, on this fully pre-emptible kernel with core 3 isolated and without a tick; a kernel warning before a reset would be lost the same way"
+state = "todo"
+phase = "bring-up"
+estimate = 2
