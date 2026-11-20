@@ -288,10 +288,18 @@ The tree states `vsync-active = <0>` in the panel's timing, so the mode set writ
 `GPR2` as B and stock (0x201). The program refuses simpledrm's card by its driver name; the
 card is gone before the program starts.
 
-The emulator has no model of the IPU, the LDB or the panel, and its trees disable them: only
-the clock-init step can run there, under loader B, which sets the clocks in every case: xz-uboot's
-suite booted this kernel through B and the PLL was kept (`ccm: an LDB clock runs from the video
-PLL as assigned: kept running`). The rest is shown on the unit.
+On the emulator the trees the checks use disable the IPU, the LDB and the panel, and no loader
+runs when the kernel is placed directly, so xzii's check takes none of these steps. Through
+loader B with the deck's own tree they all run, since xz-emu's machine holds the IPU's and the
+IOMUXC's registers, answers the two resets, raises the display channel's end of frame and takes
+page flips (no picture and no PWM yet). Tried once by xz-uboot (2026-11-20, QEMU `31b39a4e`,
+the utility variant of key `a897c633fe69`, the deck's tree): the PLL kept at clock init,
+simpledrm on B's framebuffer at 0.63 s, the IPU kept at 0.64 s, imx-drm bound and simpledrm's
+card gone at 2.08 s, the takeover at the program's mode set at 5.4 s (the model's reset took
+46.6 ms), the clocks from the video PLL to `ipu1_di0` enabled, frames counted at the mode's
+rate afterwards. With that tree the program then stops and restarts for want of its sound
+card's clock, which the machine has no model of. It is not yet a standing case
+(`kernel.display-handoff`).
 
 On the unit (2026-11-20, B's hand-over build, the utility variant of key `dca9316cdad0`, read by
 xz-uboot and xzii's Display/GPU from the running kernel; whether the eye sees the picture hold
