@@ -7,7 +7,7 @@ summary = "The deck's sound card: the SSI links to the mixer DSP, its codec driv
 
 [[task]]
 id = "audio.codec"
-title = "The D810 codec driver in place of the generic stubs: both links at 44,100 Hz, S24_LE, two channels and nothing else; capture of the record output on device 1. On the unit: the card binds, a wrong request is refused, and a ramp played on each deck and channel is read back from the record output (level, slot alignment, channel order)"
+title = "The D810 codec driver in place of the generic stubs: both links at 44,100 Hz, S24_LE, two channels and nothing else; capture of the record output on device 1. Shown on the unit (2026-11-20, key a897c633fe69): the card binds, the program plays both devices, and a tone a channel on each deck reads back from the record output in its own channel, clean. Left: a wrong request seen refused"
 state = "active"
 session = "linux-audio"
 phase = "bring-up"
@@ -15,15 +15,16 @@ estimate = 3
 
 [[task]]
 id = "kernel.dsp-clocking"
-title = "The links as the unit runs them under this kernel: the SSI and audio mux registers while a stream plays set against stock's; the rate from the period interrupts; that both links are one clock. The master clock ratio is the converters' (512), by the manual, and does not cross to the SoC"
-state = "todo"
+title = "The links as the unit runs them under this kernel. Measured (audio spec, The links on the wire): 44,100.4 Hz by the SoC's clock, both links one clock, one SDMA interrupt a period. Left: the SSI and audio mux registers while a stream plays set against stock's. The master clock ratio is the converters' (512), by the manual, and does not cross to the SoC"
+state = "active"
+session = "linux-audio"
 phase = "bring-up"
 needs = ["bench.audio-setup"]
 estimate = 2
 
 [[task]]
 id = "kernel.first-sound"
-title = "A tone reaches the master output on the unit. It reaches the DSP: the channel's and the master's meters move, and every analogue output is silent. The mixer's frames and the power controller's mute line are read by xzii's Mixer and Audio/Deck; the kernel's part is audio.codec's read-back and audio.run-as-stock"
+title = "A tone reaches the master output on the unit. It reaches the DSP and is mixed there: the meters move and each deck's tone reads back from the record output (audio spec); every analogue output is silent. The mixer's frames and the power controller's mute line are read by xzii's Mixer and Audio/Deck; the kernel's part is audio.codec's read-back and audio.run-as-stock"
 state = "active"
 session = "xzii - Audio/Deck"
 phase = "bring-up"
@@ -33,8 +34,7 @@ estimate = 3
 [[task]]
 id = "kernel.dsp-record-input"
 title = "The DSP's record output as a capture stream on the second link"
-state = "active"
-session = "linux-audio"
+state = "done"
 phase = "instrument"
 needs = ["audio.codec"]
 estimate = 2
