@@ -30,7 +30,7 @@ KINDS = {'zImage': 'kernel', 'config': 'kernel-config', 'System.map': 'system-ma
 KEY = re.compile(r'[0-9a-f]{64}')
 HEX = re.compile(r'[0-9a-f]{7,64}')
 # xzk's own files and the documentation: not inputs of the kernel build
-TOOLING = ('xz/src/', 'xz/tests/', 'xz/pyproject.toml', 'xz/uv.lock', 'xz/.gitignore', 'xz/README.md', 'xz/docs/')
+TOOLING = ('xz/src/', 'xz/tests/', 'xz/pyproject.toml', 'xz/uv.lock', 'xz/.gitignore', 'xz/README.md', 'xz/docs/', 'AGENTS.md', 'CLAUDE.md')
 
 
 def inputs(listing):
