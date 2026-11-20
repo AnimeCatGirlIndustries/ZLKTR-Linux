@@ -401,7 +401,7 @@ The fully pre-emptible kernel costs 4 KB over the pre-emptible one.
 | Check | Covers |
 |---|---|
 | The build's own report | every fragment option is in the final configuration, or the build stops; `link.zig`'s host tests pass |
-| `xz/drivers.py --check`, run by the emulator check's `bound` case (xzii) | the release kernel holds a driver for each of the 99 devices the deck's tree enables, or the device is listed with why it needs none |
+| `xz/drivers.py --check`, run by the emulator check's `bound` case (xzii) | the release kernel holds a driver for each of the 100 devices the deck's tree enables, or the device is listed with why it needs none |
 | `xz/pads.py --check` | all 182 pads of the XZ table and the 15 NAND pads are in the tree: 48 with the stock table's value, 2 with the unit's where it differs, and 147 that the stock table leaves to the boot loader stated |
 | xzii's `unit_capture/registers/compare_dts.py`, with the registers read off a unit | the built tree's mux mode, input select and pad value equal the unit's on all 189 pins of enabled devices; none is left alone |
 | xzii's `tests/e2e/emulator/check.py`, the whole check a kernel change passes before xzii's `kernel.lock` takes its key | the utility image and the emulator tree boot on the XZ machine: console, PMIC driver, ECSPI controllers, the microcontroller nodes bound to mculink, GPIO interrupts |

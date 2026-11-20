@@ -32,7 +32,7 @@ unit, with where it is recorded), **not run** (written and built, shown nowhere 
 | Channels | 2 only | the same |
 | Playback and capture on device 1 | the same rate, format and channels, whichever opens first: the SSI runs both directions from one clock (`fsl_ssi` synchronous mode: `symmetric_rate`, `_channels`, `_sample_bits`) | source |
 | Access | interleaved; `read`/`write` and mapped buffers (`MMAP`, `MMAP_VALID`, `INTERLEAVED`) | source: `soc-generic-dmaengine-pcm.c` |
-| Periods | at least 2 a buffer; a period of at least 64 bytes (8 frames) | source: the dmaengine PCM's limits from the SSI's DMA burst of 8 words |
+| Periods | at least 2 a buffer; a period of any whole number of frames from 8 (64 bytes) up. Nothing rounds a period: the one step constraint in `fsl_ssi` is for its two-FIFO mode, which the SoC include's `dmas` do not select. So a program that asks for a period as a minimum and a count of periods gets that period and that buffer | source: the dmaengine PCM's limits from the SSI's DMA burst of 8 words; `fsl_ssi_startup` |
 | The pointer | moves once a period, at the SDMA period interrupt (`BATCH`): SDMA reports its position by whole segments. A delay or position read between two interrupts is as of the last one, up to a period old | source: `imx-sdma.c` (`DMA_RESIDUE_GRANULARITY_SEGMENT`), `soc-generic-dmaengine-pcm.c` |
 | The status and control pages | mappable (ALSA core; the offsets for 64-bit time on this 32-bit target are `SNDRV_PCM_MMAP_OFFSET_STATUS_NEW` and `_CONTROL_NEW`): the pointer and the time of its last move read with no system call | source; not run on the unit |
 | The time stamp's clock | `CLOCK_MONOTONIC` when asked for by `SNDRV_PCM_IOCTL_TTSTAMP`: the clock the link driver stamps a microcontroller's frame with | source; not run on the unit |
@@ -118,7 +118,7 @@ difference from stock found in the kernel's part of first sound, and is tried by
 
 | Gap | Task |
 |---|---|
-| The codec driver has not run: the card's binding with it, the refusals, and capture on device 1 are unseen on the unit | `audio.codec` |
+| The codec driver is built (key `a897c633fe69`: in the release and utility kernels, and the driver audit finds it for the tree's node) and has not run: the card's binding with it, the refusals, and capture on device 1 are unseen on the unit. The refusals can be seen on the unit only: the emulator's check plays into `snd-aloop` | `audio.codec` |
 | What the DSP receives is verified by its meters only: level, slot alignment, channel order and deck 2 are unmeasured. The record output read back answers it | `audio.codec` |
 | Clock roles are known; the rate as the SoC's clock sees it, and that both links are one clock, are **to measure** | `kernel.dsp-clocking` |
 | The SSI and audio mux registers under this kernel while a stream plays have not been set against stock's | `kernel.dsp-clocking` |
