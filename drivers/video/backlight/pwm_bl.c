@@ -9,6 +9,7 @@
 #include <linux/gpio/consumer.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
+#include <linux/math64.h>
 #include <linux/init.h>
 #include <linux/platform_device.h>
 #include <linux/backlight.h>
@@ -508,6 +509,21 @@ static int pwm_backlight_probe(struct platform_device *pdev)
 
 	/* Sync up PWM state. */
 	pwm_init_state(pb->pwm, &state);
+
+	/*
+	 * pwm_init_state() gives a duty of zero. Applied to a PWM the boot loader left
+	 * running, that switches a lit backlight off until its level is applied at the
+	 * end of the probe. A PWM found enabled keeps its duty, as a share of its period.
+	 */
+	if (state.enabled) {
+		struct pwm_state running;
+
+		pwm_get_state(pb->pwm, &running);
+		if (running.period)
+			state.duty_cycle = mul_u64_u64_div_u64(running.duty_cycle,
+							       state.period,
+							       running.period);
+	}
 
 	/*
 	 * The DT case will set the pwm_period_ns field to 0 and store the
