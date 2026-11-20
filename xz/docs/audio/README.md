@@ -10,4 +10,5 @@ interface it compiles against.
 |---|---|
 | Code | `sound/soc/codecs/d810.c` (built in: `CONFIG_SND_SOC_D810`); the `sound`, `audio-codec`, `&audmux`, `&ssi1`, `&ssi2` and `&sdma` nodes of `arch/arm/boot/dts/nxp/imx/imx6q-xdj-xz.dts` |
 | Spec | [spec/README.md](spec/README.md) |
+| Notes | [notes/](notes/): the stopped-clock signal as proposed to xzii's Audio/Deck |
 | Tasks and state | [status.toml](status.toml) |
