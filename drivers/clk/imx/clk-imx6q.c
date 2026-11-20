@@ -403,7 +403,49 @@ static void init_ldb_clks(struct device_node *np, void __iomem *ccm_base)
 #define PFD2_CLKGATE		BIT(23)
 #define PFD3_CLKGATE		BIT(31)
 
-static void disable_anatop_clocks(void __iomem *anatop_base)
+#define CCM_CCGR3		0x74
+#define CCGR3_LDB_DI0_SHIFT	12
+#define CCGR3_LDB_DI1_SHIFT	14
+
+/*
+ * A boot loader may hand over a display it left running: an LDB channel clocked from the
+ * video PLL, its gate open. If the tree assigns each ldb_di_sel the parent it already has,
+ * init_ldb_clks() has nothing to switch, and nothing needs the video PLL stopped: stopping
+ * it would take the pixel clock from a picture that is being shown.
+ */
+static bool __init ldb_clks_handed_over(struct device_node *np,
+					void __iomem *ccm_base,
+					void __iomem *anatop_base)
+{
+	unsigned int cs2cdr = readl_relaxed(ccm_base + CCM_CS2CDR);
+	unsigned int ccgr3 = readl_relaxed(ccm_base + CCM_CCGR3);
+	unsigned int now[2], want[2];
+	bool running = false;
+	int i;
+
+	now[0] = (cs2cdr >> CS2CDR_LDB_DI0_CLK_SEL_SHIFT) & 7;
+	now[1] = (cs2cdr >> CS2CDR_LDB_DI1_CLK_SEL_SHIFT) & 7;
+	want[0] = now[0];
+	want[1] = now[1];
+	of_assigned_ldb_sels(np, &want[0], &want[1]);
+
+	if (!(readl_relaxed(anatop_base + CCM_ANALOG_PLL_VIDEO) & PLL_ENABLE))
+		return false;
+
+	for (i = 0; i < 2; i++) {
+		unsigned int gate = ccgr3 >> (i ? CCGR3_LDB_DI1_SHIFT : CCGR3_LDB_DI0_SHIFT);
+
+		if (now[i] != want[i])
+			return false;
+		/* selector 0 is pll5_video_div */
+		if (now[i] == 0 && (gate & 3))
+			running = true;
+	}
+
+	return running;
+}
+
+static void disable_anatop_clocks(void __iomem *anatop_base, bool keep_video_pll)
 {
 	unsigned int reg;
 
@@ -422,7 +464,9 @@ static void disable_anatop_clocks(void __iomem *anatop_base)
 	reg |= PFD0_CLKGATE | PFD1_CLKGATE | PFD2_CLKGATE | PFD3_CLKGATE;
 	writel_relaxed(reg, anatop_base + CCM_ANALOG_PFD_480);
 
-	/* Make sure PLL5 is disabled */
+	/* Make sure PLL5 is disabled, unless it clocks a display handed over running */
+	if (keep_video_pll)
+		return;
 	reg = readl_relaxed(anatop_base + CCM_ANALOG_PLL_VIDEO);
 	reg &= ~PLL_ENABLE;
 	writel_relaxed(reg, anatop_base + CCM_ANALOG_PLL_VIDEO);
@@ -443,10 +487,19 @@ static struct clk_hw * __init imx6q_obtain_fixed_clk_hw(struct device_node *np,
 	return hw;
 }
 
+/* the display interface selectors' parents 3 and 4 are the two LDB clocks */
+static void __init imx6q_di_sel_default(int sel, int pre, bool ldb_handed_over)
+{
+	if (ldb_handed_over && clk_hw_get_parent_index(hws[sel]) >= 3)
+		return;
+	clk_set_parent(hws[sel]->clk, hws[pre]->clk);
+}
+
 static void __init imx6q_clocks_init(struct device_node *ccm_node)
 {
 	struct device_node *np;
 	void __iomem *anatop_base, *base;
+	bool ldb_handed_over = false;
 	int ret;
 
 	clk_hw_data = kzalloc_flex(*clk_hw_data, hws, IMX6QDL_CLK_END);
@@ -650,7 +703,11 @@ static void __init imx6q_clocks_init(struct device_node *ccm_node)
 	hws[IMX6QDL_CLK_IPU1_SEL]         = imx_clk_hw_mux("ipu1_sel",         base + 0x3c, 9,  2, ipu_sels,          ARRAY_SIZE(ipu_sels));
 	hws[IMX6QDL_CLK_IPU2_SEL]         = imx_clk_hw_mux("ipu2_sel",         base + 0x3c, 14, 2, ipu_sels,          ARRAY_SIZE(ipu_sels));
 
-	disable_anatop_clocks(anatop_base);
+	if (!clk_on_imx6qp())
+		ldb_handed_over = ldb_clks_handed_over(np, base, anatop_base);
+	if (ldb_handed_over)
+		pr_info("ccm: an LDB clock runs from the video PLL as assigned: kept running\n");
+	disable_anatop_clocks(anatop_base, ldb_handed_over);
 
 	imx_mmdc_mask_handshake(base, 1);
 
@@ -942,10 +999,15 @@ static void __init imx6q_clocks_init(struct device_node *ccm_node)
 	clk_set_parent(hws[IMX6QDL_CLK_IPU1_DI1_PRE_SEL]->clk, hws[IMX6QDL_CLK_PLL5_VIDEO_DIV]->clk);
 	clk_set_parent(hws[IMX6QDL_CLK_IPU2_DI0_PRE_SEL]->clk, hws[IMX6QDL_CLK_PLL5_VIDEO_DIV]->clk);
 	clk_set_parent(hws[IMX6QDL_CLK_IPU2_DI1_PRE_SEL]->clk, hws[IMX6QDL_CLK_PLL5_VIDEO_DIV]->clk);
-	clk_set_parent(hws[IMX6QDL_CLK_IPU1_DI0_SEL]->clk, hws[IMX6QDL_CLK_IPU1_DI0_PRE]->clk);
-	clk_set_parent(hws[IMX6QDL_CLK_IPU1_DI1_SEL]->clk, hws[IMX6QDL_CLK_IPU1_DI1_PRE]->clk);
-	clk_set_parent(hws[IMX6QDL_CLK_IPU2_DI0_SEL]->clk, hws[IMX6QDL_CLK_IPU2_DI0_PRE]->clk);
-	clk_set_parent(hws[IMX6QDL_CLK_IPU2_DI1_SEL]->clk, hws[IMX6QDL_CLK_IPU2_DI1_PRE]->clk);
+	/*
+	 * A display interface the boot loader left on an LDB clock that was handed over
+	 * running stays on it: the LDB driver would put it there again at the mode set, and
+	 * moving it now takes the pixel clock from the picture.
+	 */
+	imx6q_di_sel_default(IMX6QDL_CLK_IPU1_DI0_SEL, IMX6QDL_CLK_IPU1_DI0_PRE, ldb_handed_over);
+	imx6q_di_sel_default(IMX6QDL_CLK_IPU1_DI1_SEL, IMX6QDL_CLK_IPU1_DI1_PRE, ldb_handed_over);
+	imx6q_di_sel_default(IMX6QDL_CLK_IPU2_DI0_SEL, IMX6QDL_CLK_IPU2_DI0_PRE, ldb_handed_over);
+	imx6q_di_sel_default(IMX6QDL_CLK_IPU2_DI1_SEL, IMX6QDL_CLK_IPU2_DI1_PRE, ldb_handed_over);
 
 	/*
 	 * The gpmi needs 100MHz frequency in the EDO/Sync mode,
