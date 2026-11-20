@@ -110,3 +110,11 @@ state = "todo"
 phase = "bring-up"
 needs = ["mculink.tx-fields"]
 estimate = 5
+
+[[task]]
+id = "mculink.power-running"
+title = "The power controller is sent stock's running frame from binding, which releases the machine's analogue mute: built and host-tested; to show on the unit: sound at master and headphones after a start with nothing written by hand; then, on Colin's word, which bytes matter and whether the mute returns when the frames stop"
+state = "active"
+session = "linux"
+phase = "bring-up"
+estimate = 2
