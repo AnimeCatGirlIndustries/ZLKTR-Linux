@@ -29,7 +29,7 @@ bytes in the driver's order; the record is xzii's
 | Fact | Mixer (96 bytes) | Jog (148) | Power (116), panel (20) |
 |---|---|---|---|
 | Counter | bytes 8-9, 16 bits, high byte first; 1 on the first whole frame; wraps to 0 | bytes 78-79, the same | none |
-| Its step per transfer | +1 on 99.8%; 0 (the whole frame again) on 192 and 234 transfers; never 2 | +1 on 99.5%; 0 on about 600; +2 once a trace | |
+| Its step per transfer | +1 on 99.8%; 0 (the whole frame again) on 192 and 234 transfers, once twice running; never 2 | +1 on 99.5%; 0 on about 600; +2 once a trace | |
 | Check | CRC-16/X-25 over bytes 0-91, at 92-93 high byte first, 94-95 zero | over 0-143, at 144-145, 146-147 zero | the same form: over 0-111 at 112-113; over 0-15 at 16-17 |
 | What else moves with no change of content | nothing | nothing (bytes 10-11 are the record's own sequence: content) | nothing |
 | Content | state: setting bits; only the latest matters | a stream: records held about ten frames each, and numbered fragments (up to 310) each needed once, in order | state |
@@ -54,6 +54,9 @@ the program's. The driver has no start sequence.
 | What the driver takes | at each transfer, the next slot in order if there is one: every queued frame goes out exactly once and none is skipped. If the ring is empty, the last content again (with the counter moving, per the row above). The program holds a record by not queuing the next |
 | What the driver tells the program | in the header page, readable on every variant: its own index, the counter as last sent, transfers, transfers that repeated content, replies dropped for a failed check, SPI errors. The debugfs counters go (`mculink.counters`) |
 | `write` | stays for tools and the wire cases: one frame a call, queued into the same ring, waiting only while the ring is full (`EAGAIN` when non-blocking). Refused (`EBUSY`) on a node that is mapped: one producer |
+| Who maps, and how long it lasts | whoever holds a descriptor of the node may map it, and the mapping is the producer's: a descriptor handed from the thread that opens the nodes to the thread that produces carries it. The pages live as long as the mapping, not as long as the device: when the node goes (an unbind, a rebind) the driver sets a `gone` mark in the header and takes no more from that ring, and the producer, which never faults, sees the mark and maps the node that came back |
+| No wake | the driver wakes nobody for the written side. A producer learns that a frame went out from the header's index when it next looks (a deck thread looks every block, about three transfers) |
+| A node nobody serves | goes on with zeros, or with its last content standing, as the counter's row says. That is the program's to handle, not the driver's |
 | Reading | unchanged |
 | The indexes | the producer's index is the program's to write and is not trusted: the driver reads it once a transfer, takes it modulo the ring, and never follows it past what it has checked |
 
@@ -70,7 +73,5 @@ the program's. The driver has no start sequence.
 
 | Question | Whose |
 |---|---|
-| Whether 64 slots are enough for the jog's fragments ahead | Audio/Deck |
-| Whether the deck thread wants a wake when the ring drains below a mark, or reads the header's index | Audio/Deck |
-| Whether the mixer thread stays a real-time thread of its own | Colin |
+| Whether 64 slots are enough for the jog's fragments ahead: not measured; 64 to start | Audio/Deck |
 | Whether a microcontroller acts on any of it | the first reading of the mixer's replies on the unit (Mixer) |
