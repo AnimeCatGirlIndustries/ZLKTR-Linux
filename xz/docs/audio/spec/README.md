@@ -166,36 +166,48 @@ the decks idle as above, and four periods again, ten more runs of 100 s:
 In all sixteen release-build runs, about 34,456 periods a deck each: no underrun and no stream
 error by the program's counts, at two periods as at four, with idle decks.
 
-With the decks playing: `--play` takes a path relative to the stick's root, and given one the
-program loads and plays (`disk.loads` 2, a block about 186 us for one lane a deck; 16 and about
-1,100 us a block for eight lanes a deck, 1,530 us worst in the first half minute). Four periods
-a buffer, the six-minute file streamed from the stick, 100 s a run:
+With the decks playing. `--play` takes a path relative to the stick's root, and given one the
+program loads and plays; each run below was checked first by the program's own counts
+(`disk.loads` equal to the lanes asked for, none refused). A six-minute file streamed from the
+stick, `--lanes=N` playing it on N lanes of each deck, 100 s a run, 34,456 periods a deck. The
+block column is the program's mean time from its device having room to its write returning.
 
-| Lanes a deck | The interrupt and its thread | Median | 99th percentile | 99.9th | Worst | The program's counts |
-|---|---|---|---|---|---|---|
-| 1 | Core 0, `SCHED_FIFO` 50: as shipped | 55 / 54 | 148 / 146 | 194 / 188 | 478 / 340 | no underrun, nothing starved |
-| 1 | Core 3, `SCHED_FIFO` 85 | 55 / 55 | 71 / 70 | 78 / 77 | 114 / 99 | no underrun, nothing starved |
-| 8 | Core 0, `SCHED_FIFO` 50: as shipped | 61 / 62 | 162 / 165 | 221 / 219 | 386 / 1,257 | one underrun on deck 1 and a block of 2,376 us in its first 12 s; then both deck threads ended 30 s into the run (10,395 periods) and the program was started again. Why is on the console, which was not read |
+| Buffer | Lanes a deck | A block | The interrupt and its thread | Median | 99th percentile | Worst | Underruns in the run |
+|---|---|---|---|---|---|---|---|
+| 4 periods | 1 | 186 us | Core 0, `SCHED_FIFO` 50: as shipped | 55 / 54 | 148 / 146 | 478 / 340 | 0 |
+| 4 periods | 1 | 188 us | Core 3, `SCHED_FIFO` 85 | 55 / 55 | 71 / 70 | 114 / 99 | 0 |
+| 4 periods | 4 | 611 us | Core 0, `SCHED_FIFO` 50: as shipped | 57 / 57 | 152 / 154 | 600 / 380 | 0 |
+| 4 periods | 4 | 618 us | Core 3, `SCHED_FIFO` 85 | 56 / 55 | 76 / 73 | 129 / 141 | 0 |
+| 2 periods | 1 | 186 us | Core 0, `SCHED_FIFO` 50: as shipped | 55 / 55 | 145 / 149 | 391 / 500 | 0 |
+| 2 periods | 1 | 188 us | Core 3, `SCHED_FIFO` 85 | 55 / 55 | 72 / 70 | 141 / 124 | 0 |
+| 2 periods | 4 | 609 us | Core 0, `SCHED_FIFO` 50: as shipped | 58 / 56 | 157 / 154 | 652 / 609 | 0 |
+| 2 periods | 4 | 620 us | Core 3, `SCHED_FIFO` 85 | 87 / 57 | 158 / 77 | 352 / 144 | 0 (two on deck 1, and one block of 2,697 us, at the moment the interrupt was moved, before the run) |
+| 4 periods | 8 on deck 1, deck 2 idle | 1,176 us | Core 0, `SCHED_FIFO` 50: as shipped | 57 / 386 | 149 / 492 | 459 / 824 | 0 |
+| 4 periods | 8 | about 1,100 us | Core 0, `SCHED_FIFO` 50: as shipped | 61 / 62 | 162 / 165 | 386 / 1,257 | one in its first 12 s, then both deck threads ended 30 s into the run; why is on the console, which was not read |
 
-So with one lane a deck playing the wake is what it is with idle decks. Eight lanes a deck did
-not last a run at four periods as shipped: two decks at about 1,100 us a block each are three
-quarters of the core they share. Every start of the program after that one refused its loads
-again (`disk.loads` 0), with the stick still mounted from before and no new mount in the
-kernel's log, so the rest of that sitting's runs, two periods included, had idle decks and are
-among the idle rows' kind: in one of them, two periods as shipped with the stick's device read
-beside, deck 2 had one underrun and one block of 4,299 us.
+| Reading | |
+|---|---|
+| With decks playing, the wake is what it is with idle decks, at four periods and at two | the wake path does not depend on what a deck renders |
+| Two periods a buffer held with one lane and with four lanes a deck playing, on both settings, 100 s each | a buffer of two periods is within reach for a load that fits the core |
+| A deck's block is about 140 us a lane: 186 us for one, about 610 for four, about 1,100 for eight. Eight lanes on one deck cost the same with the other deck idle, and the same from a 60 s file that is wholly resident with the disk thread quiet (1,091 to 1,133 us, `disk.pages` standing still) | it is neither the two decks waiting for each other nor the stick being read: it is what the program's lanes cost, nearly twice xzii's figure for its engine alone (76 us a lane) |
+| Both deck threads share core 3 at one priority, so a deck woken while the other renders waits for it: the idle deck beside eight lanes waits 386 us at the median | two decks of eight lanes are 2.2 ms of work in a 2.9 ms period, and did not last a run; four and four (1.2 ms) did |
+| Moving the interrupt and its thread's priority while decks play costs a late period: the program's longest wait reads 4 to 5 ms afterwards, and at two periods with four lanes it was two underruns | the supervisor makes the setting at start, before anything plays |
+
+After the eight-and-eight instance ended, every start of the program refused its loads
+(`disk.loads` 0) until the stick was unmounted by hand with the program held: an instance that
+ends without unmounting leaves a mount the next does not take up (xzii's, being fixed there).
+Runs of that sitting made before this was seen had idle decks and are not in the table.
 
 | Reading | |
 |---|---|
 | As it is, with nothing beside the program the worst wake is 239 to 262 us, a tenth of a 128-frame period (2,902 us). With a stick being read it is 767 us, a quarter of a period, and one period in a hundred waits 350 us: the SDMA interrupt's thread stands behind the USB controller's on core 0, at the same priority (interrupt to its thread running: 303 us at the 99th percentile, 723 us worst) | four periods hold either way with idle decks (no underrun in any run); what is left of a period for rendering is what the stick takes away |
 | With the interrupt on core 3 and its thread above the deck threads, a stick being read moves the worst wake from about 100 us to about 250 us; as shipped it reaches 945 us, a third of a period | the audio core does not share the USB controller's turn |
-| The wake is the same at two periods a buffer as at four, and the same with one lane a deck playing as with idle decks | the wake path leaves room for two periods. Whether a deck that renders does is not measured; an idle deck at two periods, as shipped with a stick read beside, had one underrun in twelve runs |
 | On core 0 the tail is the interrupt's thread waiting its turn. From the interrupt to its thread running: 18 us median either way; at priority 50, 102 to 104 us at the 99th percentile and 136 to 197 us worst; at 85, 46 us and 79 us. Other interrupt threads share the core and the default priority | a priority above them shortens it |
 | On core 3 below the deck threads' priority, every period costs two more switches: the woken deck thread pre-empts the interrupt's thread, waits for the stream's lock that thread still holds, and runs again when it lets go. The median is 40 us worse, the tail better than core 0's | the interrupt on the audio core is only worth having with its thread above the deck threads |
 | On core 3 above the deck threads the median is core 0's and the worst is half of it, at both periods; with a stick read beside it the worst is a third of core 0's and the 99.9th percentile 165 us against about 500 | the best of the four, and by more under load |
 
-Not measured: two periods a buffer with a deck that renders; eight lanes a deck for a whole
-run on either interrupt setting; more than 100 s a run.
+Not measured: eight lanes a deck with a core a deck (xzii has a trial build); two periods with
+the stick's device read beside playing decks; more than 100 s a run.
 That is the measurement the buffer's size waits for
 (`audio.wake-path`). The interrupt's core and its thread's priority are set at run time
 (`/proc/irq/<n>/smp_affinity_list`, the scheduler's call) and are the supervisor's policy
@@ -237,7 +249,7 @@ That is the measurement the buffer's size waits for
 
 | Nothing is heard at the analogue outputs under our program. It is not the links: each deck's tone comes back from the DSP's record output, so the DSP mixes what the SoC plays. What mutes the analogue outputs (the mixer's frames, the power controller's mute line) is xzii's to read | `kernel.first-sound` |
 | Each link run as stock runs it, both directions together and never stopped, is untried | `audio.run-as-stock` |
-| The wake from the device is measured with idle decks at four periods a buffer and at two, and with one lane a deck playing at four ([The wake from the device](#the-wake-from-the-device)). Two periods with a deck playing, and eight lanes a deck (which ended the program 30 s into its one run), are to measure. No affinity or priority is stated for the SDMA interrupt in what ships today, and a stick being read then triples the worst wake; the supervisor is to set both (`supervisor.rt-policy`) | `audio.wake-path`; `supervisor.rt-policy` |
+| The wake from the device is measured with idle decks and with one and four lanes a deck playing, at four periods a buffer and at two ([The wake from the device](#the-wake-from-the-device)). Eight lanes a deck did not last a run on the one core the decks share; a core a deck, and runs of minutes, are to measure. No affinity or priority is stated for the SDMA interrupt in what ships today, and a stick being read then triples the worst wake; the supervisor is to set both (`supervisor.rt-policy`) | `audio.wake-path`; `supervisor.rt-policy` |
 | A link whose clock stops is not told to the program: it infers it from eight periods without room. Wanted: the waiter woken, a state and error distinct from an underrun, and recovery when the clock returns | `audio.clock-stopped` |
 | The emulator has no model of the SSI, the audio mux or SDMA, so the real card and driver run only on the unit | `audio.ssi-model` |
 | The service manual's audio sheets (MAIN 6/15, 15/15) are not read | `kernel.schematic-sheets` |
