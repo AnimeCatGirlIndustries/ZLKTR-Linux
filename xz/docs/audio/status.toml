@@ -21,11 +21,9 @@ estimate = 2
 
 [[task]]
 id = "kernel.first-sound"
-title = "A tone reaches the master output on the unit. It reaches the DSP and is mixed there: the meters move and each deck's tone reads back from the record output (audio spec); every analogue output is silent. The mixer's frames and the power controller's mute line are read by xzii's Mixer and Audio/Deck; the kernel's part is audio.codec's read-back and audio.run-as-stock"
-state = "active"
-session = "xzii - Audio/Deck"
+title = "A tone reaches the master output on the unit: a 440 Hz tone from the deck's program is out at master and headphones (xzii's record, 2026-11-20, heard by the owner). The links carried it all along (audio spec: each deck's tone read back from the record output); the silence was the power controller's analogue mute, lifted by a frame the program writes to that microcontroller"
+state = "done"
 phase = "bring-up"
-needs = ["kernel.dsp-clocking"]
 estimate = 3
 
 [[task]]
@@ -35,14 +33,6 @@ state = "done"
 phase = "instrument"
 needs = ["audio.codec"]
 estimate = 2
-
-[[task]]
-id = "audio.run-as-stock"
-title = "Each link run as stock runs it, playback and capture started together and left running, by itself and with the owner listening: the one difference from stock in the kernel's part of first sound"
-state = "todo"
-phase = "bring-up"
-needs = ["audio.codec"]
-estimate = 1
 
 [[task]]
 id = "audio.wake-path"

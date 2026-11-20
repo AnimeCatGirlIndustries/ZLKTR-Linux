@@ -105,9 +105,11 @@ without a reader.
 | Mode | network mode always, two slots, both FIFOs enabled, the DMA bursts 12 words out and 10 in | I2S slave mode, one FIFO (the SoC include's `dmas`), bursts of 8 words |
 | What the DSP can see of it | only the SoC's transmit data line: the clocks are its own, and the SoC's receiver is an input | the same |
 
-Nobody has shown that any of these differences matters to the DSP. The first is the one
-difference from stock found in the kernel's part of first sound, and is tried by itself
-(`audio.run-as-stock`).
+None of these differences matters to sound passing: a 440 Hz tone played by the deck's program
+through these links, as this kernel runs them, is out at the master output and the headphones
+(xzii's record, 2026-11-20: heard on the unit by its owner). What had kept the outputs silent
+was the power controller's analogue mute, lifted by a frame written to that microcontroller,
+not anything on the links.
 
 ### The wake from the device
 
@@ -277,8 +279,6 @@ That is the measurement the buffer's size waits for
 | Gap | Task |
 |---|---|
 
-| Nothing is heard at the analogue outputs under our program. It is not the links: each deck's tone comes back from the DSP's record output, so the DSP mixes what the SoC plays. What mutes the analogue outputs (the mixer's frames, the power controller's mute line) is xzii's to read | `kernel.first-sound` |
-| Each link run as stock runs it, both directions together and never stopped, is untried | `audio.run-as-stock` |
 | The wake from the device is measured with idle decks and with one, four and eight lanes a deck playing, at four periods a buffer and at two, on a shared core and with a core a deck ([The wake from the device](#the-wake-from-the-device)), 100 s a run: runs of minutes are to measure. No affinity or priority is stated for the SDMA interrupt in what ships today, and a stick being read then triples the worst wake; the supervisor is to set both (`supervisor.rt-policy`) | `audio.wake-path`; `supervisor.rt-policy` |
 | A link whose clock stops is not told to the program: it infers it from eight periods without room. Wanted: the waiter woken, a state and error distinct from an underrun, and recovery when the clock returns | `audio.clock-stopped` |
 | The emulator has no model of the SSI, the audio mux or SDMA, so the real card and driver run only on the unit | `audio.ssi-model` |
