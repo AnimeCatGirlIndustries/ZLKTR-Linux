@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0
+/* The emulator's recovery tree with the diagnostic command line (imx6q-xdj-xz-recovery-diagnostic.dts). */
+#include "imx6q-xdj-xz-emu-recovery.dts"
+
+/ {
+	chosen {
+		bootargs = "console=ttymxc0,115200 earlycon loglevel=7 dev emu rdinit=/bin/sh";
+	};
+};

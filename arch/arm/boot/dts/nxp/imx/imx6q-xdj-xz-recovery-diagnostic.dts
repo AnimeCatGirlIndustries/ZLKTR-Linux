@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * The recovery tree with a command line that starts a shell instead of the supervisor: the
+ * recovery kernel and root as they are, only init changed. For packages that test what the
+ * boot chain does when Linux starts and then does nothing (a shell nobody types at, until the
+ * watchdog loader B started resets the machine), and as the tree of a debugging shell on the
+ * recovery console. Every bare word stands before rdinit=: the kernel hands a bare word after
+ * it to init as an argument.
+ */
+#include "imx6q-xdj-xz-recovery.dts"
+
+/ {
+	chosen {
+		bootargs = "console=ttymxc0,115200 earlycon loglevel=7 dev rdinit=/bin/sh";
+	};
+};
