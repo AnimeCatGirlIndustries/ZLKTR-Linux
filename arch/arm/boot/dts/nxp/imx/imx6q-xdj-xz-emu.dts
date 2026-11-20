@@ -6,8 +6,7 @@
  *   - blocks with no model are turned off, so their drivers neither wait for hardware
  *     that will not answer nor register half-working devices: the 3D and vector graphics
  *     cores (the 2D core stays: the machine has a stand-in for it, and the program draws
- *     with it), the second IPU, the SSIs and the sound card, the VPU, the touch controller
- *     and the USB-A hub;
+ *     with it), the second IPU, the VPU, the touch controller and the USB-A hub;
  *   - eight virtio-mmio transports stand in for input and network. They are not on the deck.
  *
  * The display path is the deck's: IPU1, the LDB, the panel and its backlight. The machine
@@ -15,6 +14,12 @@
  * frame, takes page flips and shows the picture. Placed directly, the kernel starts the
  * display from nothing; started by loader B, which lights it, the kernel keeps B's picture
  * to the first mode set (xz/docs/kernel/spec/README.md, The display from loader B).
+ *
+ * The sound path is the deck's too: the card, its codec, the two SSIs, the audio mux and
+ * SDMA. The machine holds their registers, moves SDMA's bursts between the audio buffer and
+ * the SSIs' FIFOs, raises SDMA's interrupt a period, and stands for the mixer DSP at the far
+ * end of both links: it clocks them at the DSP's rate, takes what the SoC sends and sends
+ * the record output back.
  *
  * Never put this on a deck.
  */
@@ -32,10 +37,6 @@
 #else
 		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 emu rdinit=/init";
 #endif
-	};
-
-	sound {
-		status = "disabled";
 	};
 };
 
@@ -122,12 +123,3 @@
 &ipu2 {
 	status = "disabled";
 };
-
-&ssi1 {
-	status = "disabled";
-};
-
-&ssi2 {
-	status = "disabled";
-};
-
