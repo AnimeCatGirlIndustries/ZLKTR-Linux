@@ -7,19 +7,16 @@ summary = "The deck's sound card: the SSI links to the mixer DSP, its codec driv
 
 [[task]]
 id = "audio.codec"
-title = "The D810 codec driver in place of the generic stubs: both links at 44,100 Hz, S24_LE, two channels and nothing else; capture of the record output on device 1. Shown on the unit (2026-11-20, key a897c633fe69): the card binds, the program plays both devices, and a tone a channel on each deck reads back from the record output in its own channel, clean. Left: a wrong request seen refused"
-state = "active"
-session = "linux-audio"
+title = "The D810 codec driver in place of the generic stubs: both links at 44,100 Hz, S24_LE, two channels and nothing else; capture of the record output on device 1. On the unit (2026-11-20, key a897c633fe69): the card binds, the program plays both devices, a tone a channel on each deck reads back from the record output in its own channel, clean, and each stream refuses eight wrong requests"
+state = "done"
 phase = "bring-up"
 estimate = 3
 
 [[task]]
 id = "kernel.dsp-clocking"
-title = "The links as the unit runs them under this kernel. Measured (audio spec, The links on the wire): 44,100.4 Hz by the SoC's clock, both links one clock, one SDMA interrupt a period. Left: the SSI and audio mux registers while a stream plays set against stock's. The master clock ratio is the converters' (512), by the manual, and does not cross to the SoC"
-state = "active"
-session = "linux-audio"
+title = "The links as the unit runs them under this kernel (audio spec, The links on the wire and The registers): 44,100.4 Hz by the SoC's clock, both links one clock, one SDMA interrupt a period; the SSI and audio mux registers equal stock's in words, frame, clock direction and routes. The master clock ratio is the converters' (512), by the manual, and does not cross to the SoC"
+state = "done"
 phase = "bring-up"
-needs = ["bench.audio-setup"]
 estimate = 2
 
 [[task]]

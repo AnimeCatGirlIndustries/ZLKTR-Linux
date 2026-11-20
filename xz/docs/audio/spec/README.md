@@ -27,12 +27,12 @@ unit, with where it is recorded), **not run** (written and built, shown nowhere 
 | Card | `simple-audio-card`, name `ALPHATHETA,D810`, id `ALPHATHETAD810`. Found by id, not by number: on the utility image `snd-aloop` is card 0 and this is card 1 | unit, 2026-11-20, key `a897c633fe69` |
 | Device 0 | deck 1: playback only, one substream (`d810-deck1`). SSI1 through audio mux port 3 | unit, 2026-11-20, key `a897c633fe69` |
 | Device 1 | deck 2: playback, and capture of the DSP's record output, one substream each (`d810-deck2`). SSI2 through audio mux port 5 | unit, 2026-11-20, key `a897c633fe69`: the program played both devices, and the capture read 176,128 frames twice with no overrun |
-| Rate | 44,100 Hz only | source: `d810.c`'s tables. Refusal in `hw_params`: not run |
-| Format | `S24_LE` only: a 32-bit little-endian word, 24 significant bits. A captured word's top byte is zero: the SSI does not extend the sign, and `S24_LE` does not promise it. A reader takes the sign from bit 23 | source for the tables; unit, 2026-11-20, key `a897c633fe69` for the captured words (every one of 704,512 had a zero top byte) |
-| Channels | 2 only | the same |
+| Rate | 44,100 Hz only: 48,000, 96,000 and 22,050 Hz are refused (`EINVAL` from `hw_params`) on each of the three streams | unit, 2026-11-20, key `a897c633fe69` |
+| Format | `S24_LE` only: a 32-bit little-endian word, 24 significant bits; `S16_LE`, `S32_LE` and `S24_3LE` are refused. A captured word's top byte is zero: the SSI does not extend the sign, and `S24_LE` does not promise it. A reader takes the sign from bit 23 | unit, 2026-11-20, key `a897c633fe69` (every one of 704,512 captured words had a zero top byte) |
+| Channels | 2 only: 1 and 4 are refused | unit, 2026-11-20, key `a897c633fe69` |
 | Playback and capture on device 1 | the same rate, format and channels, whichever opens first: the SSI runs both directions from one clock (`fsl_ssi` synchronous mode: `symmetric_rate`, `_channels`, `_sample_bits`) | source |
 | Access | interleaved; `read`/`write` and mapped buffers (`MMAP`, `MMAP_VALID`, `INTERLEAVED`) | source: `soc-generic-dmaengine-pcm.c` |
-| Periods | at least 2 a buffer; a period of any whole number of frames from 8 (64 bytes) up. Nothing rounds a period: the one step constraint in `fsl_ssi` is for its two-FIFO mode, which the SoC include's `dmas` do not select. So a program that asks for a period as a minimum and a count of periods gets that period and that buffer | source: the dmaengine PCM's limits from the SSI's DMA burst of 8 words; `fsl_ssi_startup` |
+| Periods | at least 2 a buffer; a period of any whole number of frames from 8 (64 bytes) up; a buffer of at most 65,536 frames (512 KiB, the dmaengine PCM's allocation). Nothing rounds a period: the one step constraint in `fsl_ssi` is for its two-FIFO mode, which the SoC include's `dmas` do not select. So a program that asks for a period as a minimum and a count of periods gets that period and that buffer | source; unit, 2026-11-20, key `a897c633fe69`: the one legal request with nothing else stated settles at a period of 8 frames and a buffer of 65,536 |
 | The pointer | moves once a period, at the SDMA period interrupt (`BATCH`): SDMA reports its position by whole segments. A delay or position read between two interrupts is as of the last one, up to a period old | source: `imx-sdma.c` (`DMA_RESIDUE_GRANULARITY_SEGMENT`), `soc-generic-dmaengine-pcm.c` |
 | The status and control pages | mappable (ALSA core; the offsets for 64-bit time on this 32-bit target are `SNDRV_PCM_MMAP_OFFSET_STATUS_NEW` and `_CONTROL_NEW`): the pointer and the time of its last move read with no system call | source; not run on the unit |
 | The time stamp's clock | `CLOCK_MONOTONIC` when asked for by `SNDRV_PCM_IOCTL_TTSTAMP`: the clock the link driver stamps a microcontroller's frame with | source; not run on the unit |
@@ -74,6 +74,28 @@ mixer microcontroller's).
 | Both links from one clock | over those 120 s both links moved the same 5,294,080 frames, and the two elapsed times differ by 51 us (0.4 parts in a million, inside the stamps' jitter). One SDMA interrupt a period: 10,342 for 10,340 periods, all on core 0 | unit, 2026-11-20, key `a897c633fe69` |
 | Master clock | 22.5792 MHz at the converters (512 times the rate), by the service manual. No master clock crosses to the SoC | hardware.md; not measured |
 
+### The registers, against stock
+
+Read from the hardware on the unit (2026-11-20, key `a897c633fe69`), both playback streams
+running and capture closed, beside stock's values with its program playing
+([board values](../../kernel/notes/board-values.md#audio)). SSI1 and SSI2 read the same.
+
+| Register | Stock | This kernel | The difference |
+|---|---|---|---|
+| SSI `SCR` | `0x115f` | `0x105b` | stock has the receiver on (it never stops it) and two-channel FIFO operation; here the receiver is on only while capture runs, and one FIFO |
+| SSI `STCR` | `0x38d` | `0x28d` | stock's second transmit FIFO |
+| SSI `SRCR` | `0x38d` | `0x20d` | stock's two receive FIFOs; here the first is enabled when capture starts |
+| SSI `STCCR` | `0x56100` | `0x56100` | none: 24-bit words, two a frame |
+| SSI `SRCCR` | `0x40100` | `0x40100` | none |
+| SSI `STMSK`, `SRMSK` | by its source, all slots but the first two masked | `0`, `0` | no effect: a frame is two slots |
+| Audio mux `PTCR1`, `PDCR1` | `0x94800800`, `0x4000` | the same | none |
+| Audio mux `PTCR2`, `PDCR2` | `0xa5000800`, `0x8000` | the same | none |
+| Audio mux `PDCR5` | `0x2000` | the same | none |
+
+So the wire is set as stock sets it: the words, the frame, the clocks' direction and the routes
+are equal, and what differs is how many FIFOs carry the two words and whether the receiver runs
+without a reader.
+
 ### Starting and stopping, against stock
 
 | | Stock (its source: `sound/soc/imx/imx-ssi.c` in the vendor's GPL package) | This kernel (`fsl_ssi.c`) |
@@ -103,7 +125,7 @@ difference from stock found in the kernel's part of first sound, and is tried by
 |---|---|
 | `xz/drivers.py`, whose `--check` xzii's emulator check runs (its `bound` case) | the tree's `pioneerdj,d810` node has its driver in the release kernel |
 | On the unit, with the generic codecs (before `d810.c`) | the card binds; both links take silence alone and together with no underrun and one SDMA interrupt a period ([kernel spec](../../kernel/spec/README.md#how-it-is-checked)); the program's two deck threads took every period for 39 s with the test tone (xzii's audio.md) |
-| On the unit, with `d810.c` (2026-11-20, key `a897c633fe69`, the utility image by kexec, RAM only) | the card binds with the codec's two DAIs and no sound line at warning level or above; the program plays both devices (`RUNNING`, `S24_LE`, 44,100 Hz, 2 channels, the test build's 1,024 x 4); device 1 has its capture substream and it reads; the read-back and the clock rows above. Not shown: a refusal (nothing in the image asks for a wrong rate or format) |
+| On the unit, with `d810.c` (2026-11-20, key `a897c633fe69`, the utility image by kexec, RAM only) | the card binds with the codec's two DAIs and no sound line at warning level or above; the program plays both devices (`RUNNING`, `S24_LE`, 44,100 Hz, 2 channels, the test build's 1,024 x 4); device 1 has its capture substream and it reads; each of the three streams takes 44,100 Hz, `S24_LE`, 2 channels and refuses eight wrong requests (three rates, three formats, two channel counts) with `EINVAL`; the read-back, the clock and the register rows above |
 | In the emulator | the codec's device binds to its driver (xzii's check, the `bound` case); the card does not exist there: the machine has no SSI model, the emulator's tree turns the card off, and the check plays into `snd-aloop` (`audio.ssi-model`) |
 
 ## Decisions
@@ -120,8 +142,7 @@ difference from stock found in the kernel's part of first sound, and is tried by
 
 | Gap | Task |
 |---|---|
-| A request the links cannot carry is refused by the tables in `d810.c` and has not been seen refused: the utility image has nothing that asks for one, and the emulator's check plays into `snd-aloop` | `audio.codec` |
-| The SSI and audio mux registers under this kernel while a stream plays have not been set against stock's | `kernel.dsp-clocking` |
+
 | Nothing is heard at the analogue outputs under our program. It is not the links: each deck's tone comes back from the DSP's record output, so the DSP mixes what the SoC plays. What mutes the analogue outputs (the mixer's frames, the power controller's mute line) is xzii's to read | `kernel.first-sound` |
 | Each link run as stock runs it, both directions together and never stopped, is untried | `audio.run-as-stock` |
 | The time from the SDMA period interrupt to a deck thread running is unmeasured; the interrupt is on core 0 here and on core 3 under stock, and no affinity is stated | `audio.wake-path`; `supervisor.rt-policy` |

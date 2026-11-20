@@ -95,8 +95,8 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 
 | Name | Value | Source | Consumers | Ours |
 |---|---|---|---|---|
-| `ssi1.format`, `ssi2.format` | I2S slave, synchronous, network mode, two words a frame, 24-bit words; both transmit and receive on. `SCR` 0x115f, `STCR` and `SRCR` 0x38d, `STCCR` 0x56100, `SRCCR` 0x40100 | unit | dts, emulator, program | same |
-| `audmux.routes` | port 1 takes its frame and bit clocks and its data from port 3; port 2 from port 5; port 3 from port 1; port 5 from port 2. `PTCR1` 0x94800800, `PDCR1` 0x4000, `PTCR2` 0xa5000800, `PDCR2` 0x8000, `PDCR5` 0x2000 | unit | dts, emulator | same |
+| `ssi1.format`, `ssi2.format` | I2S slave, synchronous, network mode, two words a frame, 24-bit words; both transmit and receive on. `SCR` 0x115f, `STCR` and `SRCR` 0x38d, `STCCR` 0x56100, `SRCCR` 0x40100 | unit | dts, emulator, program | the words, the frame and the clock words are the same (`STCCR`, `SRCCR` equal); one FIFO a direction where stock has two, and the receiver on only while capture runs: read on the unit, [audio](../../audio/spec/README.md#the-registers-against-stock) |
+| `audmux.routes` | port 1 takes its frame and bit clocks and its data from port 3; port 2 from port 5; port 3 from port 1; port 5 from port 2. `PTCR1` 0x94800800, `PDCR1` 0x4000, `PTCR2` 0xa5000800, `PDCR2` 0x8000, `PDCR5` 0x2000 | unit | dts, emulator | same, read on the unit under this kernel ([audio](../../audio/spec/README.md#the-registers-against-stock)) |
 
 ### Display
 
