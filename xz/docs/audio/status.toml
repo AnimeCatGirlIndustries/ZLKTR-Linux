@@ -53,8 +53,9 @@ estimate = 3
 
 [[task]]
 id = "audio.ssi-model"
-title = "What a model of the SSI, the audio mux and SDMA's SSI channels must do for the real card to run in the emulator check, clocked from outside and able to stop its clock: the contract for the emulator project, which builds it. snd-aloop leaves the utility fragment when the check plays into the model"
-state = "todo"
+title = "The real card in the emulator: a model of the SSIs, the audio mux and SDMA's SSI channels, clocked from outside and able to stop its clock. Its contract is written (notes/ssi-model.md: every register fsl_ssi, imx-audmux and imx-sdma read, write or wait on, the sequences, the unit's values); the emulator project builds from it. Then the emulator's trees enable the card and snd-aloop leaves the utility fragment, in one key with xzii's side"
+state = "active"
+session = "linux-audio"
 phase = "instrument"
 needs = ["audio.codec"]
 estimate = 3
