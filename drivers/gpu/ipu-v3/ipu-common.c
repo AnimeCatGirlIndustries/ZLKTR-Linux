@@ -18,6 +18,7 @@
 #include <linux/irq.h>
 #include <linux/irqchip/chained_irq.h>
 #include <linux/irqdomain.h>
+#include <linux/ktime.h>
 #include <linux/of.h>
 #include <linux/of_graph.h>
 
@@ -599,10 +600,13 @@ static int ipu_memory_reset(struct ipu_soc *ipu);
 void ipu_handover_end(struct ipu_soc *ipu)
 {
 	u32 int_ctrl[IPU_NUM_IRQS / 32];
+	ktime_t start;
 	int i, ret;
 
 	if (!ipu->handover)
 		return;
+
+	start = ktime_get();
 
 	for (i = 0; i < IPU_NUM_IRQS / 32; i++)
 		int_ctrl[i] = ipu_cm_read(ipu, IPU_INT_CTRL(i));
@@ -622,7 +626,8 @@ void ipu_handover_end(struct ipu_soc *ipu)
 	ipu_dmfc_hw_init(ipu);
 
 	ipu->handover = false;
-	dev_info(ipu->dev, "the display handed over is taken over\n");
+	dev_info(ipu->dev, "the display handed over is taken over (the reset took %lld us)\n",
+		 ktime_us_delta(ktime_get(), start));
 }
 EXPORT_SYMBOL_GPL(ipu_handover_end);
 
