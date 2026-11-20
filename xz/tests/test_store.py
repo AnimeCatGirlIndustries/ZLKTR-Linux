@@ -103,10 +103,10 @@ def test_the_utility_variant_alone_has_its_further_trees(source, monkeypatch, ca
     build_key = capsys.readouterr().out.strip()
     record = json.loads((store.STORE / build_key / 'manifest.json').read_text())
     kinds = {v: {a['kind'] for a in record['variants'][v]['artifacts']} for v in ('utility', 'release')}
-    assert {'diagnostic-tree', 'emulator-diagnostic-tree', 'emulator-display-tree'} <= kinds['utility']
-    assert not {'diagnostic-tree', 'emulator-diagnostic-tree', 'emulator-display-tree'} & kinds['release']
-    assert cli.main(['require', build_key, 'utility', 'imx6q-xdj-xz-emu-display.dtb']) == 0
-    assert cli.main(['require', build_key, 'release', 'imx6q-xdj-xz-emu-display.dtb']) == 1
+    assert {'diagnostic-tree', 'emulator-diagnostic-tree'} <= kinds['utility']
+    assert not {'diagnostic-tree', 'emulator-diagnostic-tree'} & kinds['release']
+    assert cli.main(['require', build_key, 'utility', 'imx6q-xdj-xz-emu-diagnostic.dtb']) == 0
+    assert cli.main(['require', build_key, 'release', 'imx6q-xdj-xz-emu-diagnostic.dtb']) == 1
     capsys.readouterr()
 
     def without(out, variants, k, d):

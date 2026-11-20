@@ -48,7 +48,7 @@ uv run --project xz xzk require KEY|COMMIT VARIANT [FILE ...]  # the checks alon
 The store is `$XZK_STORE`, default `/Volumes/PMD/build/kernel`:
 
 - `<key>/manifest.json` and `<key>/<variant>/...`, with the files `build.sh` leaves: the seven every variant has
-  (`store.KINDS`), and the further trees of utility (three) and recovery (two) (`store.VARIANT_KINDS`);
+  (`store.KINDS`), and the further trees of utility (two) and recovery (two) (`store.VARIANT_KINDS`);
 - `by-commit/<commit> -> <key>`.
 
 The key is the SHA-256 of the build's inputs, the image ID and the variant list, all known

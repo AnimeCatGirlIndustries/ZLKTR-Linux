@@ -4,7 +4,7 @@
     $XZK_STORE/<key>/manifest.json
     $XZK_STORE/<key>/<variant>/zImage, config, System.map, version.txt,
                                imx6q-xdj-xz.dtb, imx6q-xdj-xz-emu.dtb, drivers.json
-                               (utility also: the diagnostic, emulator diagnostic and emulator display trees)
+                               (utility also: the diagnostic and emulator diagnostic trees; recovery also: its two diagnostic trees)
     $XZK_STORE/by-commit/<commit> -> ../<key>
 
 The key is the SHA-256 of the build's inputs, the build image's digest and the variant list, all
@@ -30,8 +30,7 @@ KINDS = {'zImage': 'kernel', 'config': 'kernel-config', 'System.map': 'system-ma
          'imx6q-xdj-xz.dtb': 'hardware-tree', 'imx6q-xdj-xz-emu.dtb': 'emulator-tree', 'drivers.json': 'drivers'}
 # The further files one variant has, required there and absent from the others.
 VARIANT_KINDS = {'utility': {'imx6q-xdj-xz-diagnostic.dtb': 'diagnostic-tree',
-                             'imx6q-xdj-xz-emu-diagnostic.dtb': 'emulator-diagnostic-tree',
-                             'imx6q-xdj-xz-emu-display.dtb': 'emulator-display-tree'},
+                             'imx6q-xdj-xz-emu-diagnostic.dtb': 'emulator-diagnostic-tree'},
                  'recovery': {'imx6q-xdj-xz-recovery-diagnostic.dtb': 'recovery-diagnostic-tree',
                               'imx6q-xdj-xz-emu-recovery-diagnostic.dtb': 'emulator-recovery-diagnostic-tree'}}
 KEY = re.compile(r'[0-9a-f]{64}')
