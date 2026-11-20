@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * The emulator's tree with the deck's display path left on: IPU1, the LDB, the panel and the
+ * display subsystem, as on a deck, beside the virtio stand-ins. The machine holds the IPU's
+ * and the IOMUXC's registers, answers the IPU's resets, raises the display channel's end of
+ * frame and takes page flips (xz-emu); it has no picture and no PWM yet. Started through
+ * loader B, which lights its display and enables /chosen/framebuffer, this tree is how the
+ * hand-over of a running display is checked on the machine
+ * (xz/docs/kernel/spec/README.md, The display from loader B).
+ *
+ * Not the tree of xzii's check: there the program draws on the virtio display. With this one
+ * a second card, imx-drm's, has the panel connected.
+ */
+#include "imx6q-xdj-xz-emu.dts"
+
+/ {
+	model = "Pioneer DJ XDJ-XZ (QEMU xdj-xz, display path on)";
+
+	panel {
+		status = "okay";
+	};
+
+	display-subsystem {
+		status = "okay";
+	};
+};
+
+&ipu1 {
+	status = "okay";
+};
+
+&ldb {
+	status = "okay";
+};

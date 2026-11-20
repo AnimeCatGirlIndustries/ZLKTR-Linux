@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * The XDJ-XZ's tree with a command line that starts a shell instead of the supervisor: the
+ * utility kernel and root as they are, only init changed, for a package that tests the boot
+ * chain's faults (a loader that hangs, a slot that does not read) without the deck's software
+ * in the way. A package takes its command line from its tree alone, so the shell is a tree.
+ */
+#include "imx6q-xdj-xz.dts"
+
+/ {
+	chosen {
+		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev rdinit=/bin/sh";
+	};
+};

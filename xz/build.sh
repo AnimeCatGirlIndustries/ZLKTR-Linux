@@ -8,8 +8,9 @@
 #
 # The source is read-only: objects go to $KOBJ/arm-<variant>. Each
 # variant's outputs go to $OUT/<variant>/: zImage, config, System.map, version.txt, the unit's
-# tree imx6q-xdj-xz.dtb, the emulator's imx6q-xdj-xz-emu.dtb and drivers.json. Every driver of
-# ours is built in; no variant has a module.
+# tree imx6q-xdj-xz.dtb, the emulator's imx6q-xdj-xz-emu.dtb and drivers.json; the utility
+# variant's also imx6q-xdj-xz-diagnostic.dtb, imx6q-xdj-xz-emu-diagnostic.dtb and
+# imx6q-xdj-xz-emu-display.dtb. Every driver is built in; no kernel has module support.
 # $OUT/toolchain.txt is the compiler's version line, the same in every variant's config or the
 # build fails. Nothing else is written. The variants (xz/README.md):
 #   release         xz-common, xz-stock-loader, xz        either loader
@@ -79,6 +80,16 @@ for variant in $VARIANTS; do
       "$TREES/$dts$suffix.dts" -o "$KO/$dts.pp.dts"
     "$KO/scripts/dtc/dtc" -q -I dts -O dtb -o "$V/$dts.dtb" "$KO/$dts.pp.dts"
   done
+  # The utility variant alone has three more trees, each one of the two above with one thing
+  # changed: the diagnostic pair (a shell for init) and the emulator's with the display path on
+  if [ "$variant" = utility ]; then
+    for dts in imx6q-xdj-xz-diagnostic imx6q-xdj-xz-emu-diagnostic imx6q-xdj-xz-emu-display; do
+      "${CROSS_COMPILE}gcc" -E -P -nostdinc -undef -D__DTS__ $define -x assembler-with-cpp \
+        -I "$SRC/include" -I "$TREES" -I "$SRC/scripts/dtc/include-prefixes" \
+        "$TREES/$dts.dts" -o "$KO/$dts.pp.dts"
+      "$KO/scripts/dtc/dtc" -q -I dts -O dtb -o "$V/$dts.dtb" "$KO/$dts.pp.dts"
+    done
+  fi
   make -s kernelversion > "$V/version.txt"
   python3 "$SRC/xz/drivers.py" --json "$V/imx6q-xdj-xz.dtb" "$KO/arch/arm/boot/Image" > "$V/drivers.json"
 done
