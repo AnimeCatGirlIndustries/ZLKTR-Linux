@@ -159,3 +159,12 @@ def test_a_worktree_finds_xs_beside_the_main_checkout(source, monkeypatch):
     assert cli.xs() == repo.parent / 'xzii-services' / '.venv' / 'bin' / 'xs'
     monkeypatch.setenv('XZII_SERVICES', '/elsewhere')
     assert cli.xs() == Path('/elsewhere/.venv/bin/xs')
+
+
+def test_the_recovery_variant_alone_has_its_diagnostic_trees(source, capsys):
+    assert cli.main(['build', '--variants', 'recovery', 'recovery-stock']) == 0
+    build_key = capsys.readouterr().out.strip()
+    record = json.loads((store.STORE / build_key / 'manifest.json').read_text())
+    names = {v: {a['path'].split('/', 1)[1] for a in record['variants'][v]['artifacts']} for v in ('recovery', 'recovery-stock')}
+    wanted = {'imx6q-xdj-xz-recovery-diagnostic.dtb', 'imx6q-xdj-xz-emu-recovery-diagnostic.dtb'}
+    assert wanted <= names['recovery'] and not wanted & names['recovery-stock']

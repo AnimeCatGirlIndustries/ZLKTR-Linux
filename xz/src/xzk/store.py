@@ -31,7 +31,9 @@ KINDS = {'zImage': 'kernel', 'config': 'kernel-config', 'System.map': 'system-ma
 # The further files one variant has, required there and absent from the others.
 VARIANT_KINDS = {'utility': {'imx6q-xdj-xz-diagnostic.dtb': 'diagnostic-tree',
                              'imx6q-xdj-xz-emu-diagnostic.dtb': 'emulator-diagnostic-tree',
-                             'imx6q-xdj-xz-emu-display.dtb': 'emulator-display-tree'}}
+                             'imx6q-xdj-xz-emu-display.dtb': 'emulator-display-tree'},
+                 'recovery': {'imx6q-xdj-xz-recovery-diagnostic.dtb': 'recovery-diagnostic-tree',
+                              'imx6q-xdj-xz-emu-recovery-diagnostic.dtb': 'emulator-recovery-diagnostic-tree'}}
 KEY = re.compile(r'[0-9a-f]{64}')
 HEX = re.compile(r'[0-9a-f]{7,64}')
 # xzk's own files and the documentation: not inputs of the kernel build
