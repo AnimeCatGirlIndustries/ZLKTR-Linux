@@ -515,8 +515,18 @@ static int imx_ldb_probe(struct platform_device *pdev)
 		return PTR_ERR(imx_ldb->regmap);
 	}
 
-	/* disable LDB by resetting the control register to POR default */
-	regmap_write(imx_ldb->regmap, IOMUXC_GPR2, 0);
+	/*
+	 * Disable LDB by resetting the control register to POR default, unless the boot
+	 * loader left a channel enabled: that channel is showing a picture, and it stays
+	 * as it is until a mode set programs it.
+	 */
+	ret = regmap_read(imx_ldb->regmap, IOMUXC_GPR2, &imx_ldb->ldb_ctrl);
+	if (ret)
+		return ret;
+	if (!(imx_ldb->ldb_ctrl & (LDB_CH0_MODE_EN_MASK | LDB_CH1_MODE_EN_MASK))) {
+		imx_ldb->ldb_ctrl = 0;
+		regmap_write(imx_ldb->regmap, IOMUXC_GPR2, 0);
+	}
 
 	imx_ldb->dev = dev;
 	imx_ldb->lvds_mux = device_get_match_data(dev);
