@@ -1,6 +1,5 @@
-# mculink: tasks and their state. docs/status/ is generated from this file by
-# tools/docs/build.py; the fields are described in docs/README.md, Status.
-owner = "xzii - Firmware/Emulator"
+# mculink: tasks and their state. The fields are xzii's (its docs/README.md, Status).
+owner = "linux"
 summary = "The links to the deck's five microcontrollers: one device node each."
 
 [[task]]
@@ -21,9 +20,9 @@ estimate = 2
 
 [[task]]
 id = "mculink.on-unit"
-title = "The driver on the unit's ECSPI buses: all five links answer stock's frames through spidev (mculink spec, On the unit); the module loaded and read there remains"
+title = "The driver on the unit's ECSPI buses: all five links answer stock's frames through spidev (mculink spec, On the unit); the driver itself bound and read there remains"
 state = "active"
-session = "xzii - Firmware/Emulator"
+session = "linux"
 phase = "bring-up"
 estimate = 3
 
@@ -39,7 +38,7 @@ estimate = 5
 
 [[task]]
 id = "mculink.output"
-session = "xzii - Firmware/Emulator"
+session = "linux"
 title = "Output frames: the program writes stock's idle frame (deck/input/outframe.zig, from the transmit fixtures) to the panel, the mixer and both jogs at every open, never to the power controller; shown on the emulator. What each field lights or shows waits for the output map"
 state = "active"
 phase = "instrument"

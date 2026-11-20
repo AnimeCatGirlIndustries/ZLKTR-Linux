@@ -3,7 +3,7 @@
 ## Purpose
 
 The XZ has five microcontrollers that the SoC talks to over SPI
-([hardware](../../../boards/xdj-xz/hardware.md), Panel buses on the schematic). Each is a
+([hardware](../../../../../xzii/docs/boards/xdj-xz/hardware.md), Panel buses on the schematic). Each is a
 separate device with its own job:
 
 | Name | Part | Job on the deck |
@@ -57,7 +57,7 @@ The numbers are stock's on the unit: [the table of kinds](#the-table-of-kinds).
 Each device is independent: its own line, its own queue, its own timer, its own state.
 One that fails does not delay another, including the two that share ECSPI4.
 
-When a device transfers and what moves (`Pace` and `Link` in `drivers/mculink/link.zig`,
+When a device transfers and what moves (`Pace` and `Link` in `drivers/misc/mculink/link.zig`,
 tested on the host); the numbers and the reasons are in
 [the table of kinds](#the-table-of-kinds):
 
@@ -80,7 +80,7 @@ it does not interpret one.
 ### What the microcontrollers require
 
 From the stock program's traffic and our transfers on the unit; the frames' contents are
-in the [panel protocol reference](../../../boards/xdj-xz/panel-protocol.md).
+in the [panel protocol reference](../../../../../xzii/docs/boards/xdj-xz/panel-protocol.md).
 
 | Requirement | Why it is so |
 |---|---|
@@ -90,7 +90,7 @@ in the [panel protocol reference](../../../boards/xdj-xz/panel-protocol.md).
 | `power` and `panel` are polled every 2 ms; `mixer` and the jogs transfer while their ready line is asserted, at least 1 ms apart | stock's periods on the unit; stock never reads the request lines of `power` and `panel`, and neither moves |
 | The first exchange after binding is not a fault | the jog displays answer it 7 bits out of step and `power` all ones, under stock as under ours; from the second exchange on they are in step |
 | The mixer takes its ready line away for 13 to 81 us after a transfer | measured; a 96-byte transfer takes about 370 us |
-| The buses run by interrupt, without DMA | their transmit script is a SDMA RAM script, which the kernel does not load ([kernel spec](../../kernel/spec/README.md#source-and-patches)) |
+| The buses run by interrupt, without DMA | their transmit script is a SDMA RAM script, which the kernel does not load ([kernel spec](../../kernel/spec/README.md#source-and-our-changes)) |
 
 ### The table of kinds
 
@@ -124,7 +124,7 @@ machine's supply when it has the last frame with its switch off, and not before.
 
 Everything the driver holds, all of it static: nothing is allocated when a device binds,
 transfers or is read. An open file allocates one 8-byte record (the device and its
-generation) in `open`; that is the only allocation after module load.
+generation) in `open`; that is the only allocation after the driver starts.
 
 | Structure | Where | Holds | Size |
 |---|---|---|---|
@@ -191,7 +191,7 @@ bounds, which the code enforces:
 | Queue | 64 records; a 65th drops the oldest and is counted | `Queue.push` |
 | Memory | none allocated; 272 bytes of stack in `write`, 308 in `read`, under 40 in the Zig functions | static state |
 
-Where it departs from [the real-time rules](../../../design/design-guide.md#real-time-code),
+Where it departs from [the real-time rules](../../../../../xzii/docs/design/design-guide.md#real-time-code),
 with the task that removes each departure:
 
 | Departure | Why it is there | Task |
@@ -230,32 +230,31 @@ Every row is normal operation: the driver has this answer and no other.
 
 | Check | Covers |
 |---|---|
-| `zig test drivers/mculink/link.zig` (15 tests; run by `tests/test_all.sh`) | a write refused while the frame before it waits and taken once it has gone; the check, against the power controller's reply at rest and stock's last frame as captured on the unit; every pacing rule, polled and gated; the record layout, exactly the read length, and per-device sequence numbers; zeros before the first write, the written frame on every transfer after, the longer length clocked; a failed check counted and not queued, the first exchange not counted; a polled reply queued only on a change and once after an open; the power switch read and its changes; the state record in every order; the full queue dropping the oldest |
-| `tests/e2e/emulator/check.py` on the emulator's XZ machine | all five devices binding from the device tree; the polled devices asked all the while and the gated ones not at all while idle; a polled reply delivered once to a reader; a frame from each device whole at its own node, next in sequence, stamped; a failed check counted and dropped; a written frame going out on every transfer, and waiting for a gated device's line; one reader held open across a ready time-out; a node's removal and arrival as device events; the power switch as a level and as one key press, the machine kept on while nothing answers, switched off by the last frame at the kernel's power-off and started from cold after (`power_switch`) |
+| `zig test drivers/misc/mculink/link.zig` (16 tests; run by `xz/build.sh` before any kernel is built) | a write refused while the frame before it waits and taken once it has gone; the check, against the power controller's reply at rest and stock's last frame as captured on the unit; every pacing rule, polled and gated; the record layout, exactly the read length, and per-device sequence numbers; zeros before the first write, the written frame on every transfer after, the longer length clocked; a failed check counted and not queued, the first exchange not counted; a polled reply queued only on a change and once after an open; the power switch read and its changes; the state record in every order; the full queue dropping the oldest |
+| xzii's `tests/e2e/emulator/check.py` on the emulator's XZ machine | all five devices binding from the device tree; the polled devices asked all the while and the gated ones not at all while idle; a polled reply delivered once to a reader; a frame from each device whole at its own node, next in sequence, stamped; a failed check counted and dropped; a written frame going out on every transfer, and waiting for a gated device's line; one reader held open across a ready time-out; a node's removal and arrival as device events; the power switch as a level and as one key press, the machine kept on while nothing answers, switched off by the last frame at the kernel's power-off and started from cold after (`power_switch`) |
 
 There is no fake microcontroller inside the driver. Frames in the emulator come from the
-far end of the machine's bus sockets ([emulator](../../emulator/spec/README.md)),
+far end of the machine's bus sockets ([emulator](../../../../../xz-emu/docs/spec/README.md)),
 through the same interrupt and transfer path a deck uses.
 
-### The Zig object in the module
+### The Zig object in the driver
 
-The module is two objects: `dev.o` from C and `link.o` from Zig. What was verified, on
+The driver is built into the kernel image (`CONFIG_XZ_MCULINK`, a `bool`) from two objects: `dev.o` from C and `link.o` from Zig. What was verified, on
 Linux 7.3.4 for 32-bit ARM with Zig 0.17.1:
 
 | Point | State |
 |---|---|
-| How it is built | by a rule in `drivers/mculink/Kbuild`: `zig build-obj link.zig -target thumb-freestanding-eabi -mcpu=generic+v7a+soft_float -O ReleaseSmall -fno-stack-check -fno-stack-protector -fno-unwind-tables -fstrip`. The kernel is Thumb-2 (`THUMB2_KERNEL`), and so is the object: the module loader refuses a call between ARM and Thumb code |
-| Floating point and NEON | none in the object (disassembly checked). A float operation would compile to a call to an EABI helper the kernel does not have, and fail at module link |
+| How it is built | by a rule in `drivers/misc/mculink/Makefile`: `zig build-obj link.zig -target thumb-freestanding-eabi -mcpu=generic+v7a+soft_float -O ReleaseSmall -fno-stack-check -fno-stack-protector -fno-unwind-tables -fstrip`. The kernel is Thumb-2 (`THUMB2_KERNEL`), and so is the object |
+| Floating point and NEON | none in the object (disassembly checked). A float operation would compile to a call to an EABI helper the kernel does not have, and fail at link |
 | What it needs from the linker | the EABI memory helpers `__aeabi_memcpy`, `__aeabi_memclr`, `__aeabi_memclr8`. The kernel exports `memcpy` and `memset` but not those names; `dev.c` supplies the whole family as wrappers |
-| 64-bit division | the kernel has no `__aeabi_uldivmod` for modules. The file divides a `u64` only by powers of two, which compile to shifts and masks; a division that needs the helper fails at module link |
+| 64-bit division | the object must not need `__aeabi_uldivmod`. The file divides a `u64` only by powers of two, which compile to shifts and masks; a division that needs the helper fails at link |
 | Panics and safety checks | built `ReleaseSmall`: no safety checks are compiled in, so there is no panic path and no panic handler to supply. The checks run in the host tests, which build the same file in debug mode |
 | Stack | the Zig functions use at most 36 bytes of frame; the largest frames are in `dev.c`, 308 bytes in read and 272 in write (a record or a frame on the stack), against the kernel's 8 KiB |
 | Memory | no allocation in Zig: the state of all eight possible devices is static, about 142 KiB of `.bss` |
 | Unwind tables | the object still carries a small `.ARM.exidx` section despite `-fno-unwind-tables`; the kernel is built with `ARM_UNWIND` and accepts it |
-| Module tooling | `modpost` passes with no warning. The kernel has no module signing and no symbol versioning (`MODVERSIONS` off), so nothing asks for a checksum of an object the kernel's compiler did not build |
-| Runs | loads, binds, transfers, unbinds and unloads in the emulator |
+| Runs | built in, binds to the five microcontrollers and transfers in the emulator (xzii's whole check on the build its `kernel.lock` names) |
 
-Not verified: the module on a unit; behaviour under memory pressure or with the kernel's
+Not verified: the driver on a unit; behaviour under memory pressure or with the kernel's
 debugging options (lock checking, KASAN) on.
 
 ## Decisions
@@ -276,10 +275,10 @@ debugging options (lock checking, KASAN) on.
 
 | Gap | Task |
 |---|---|
-| What each frame holds is the program's, not this driver's; the fields found so far are in the [panel protocol reference](../../../boards/xdj-xz/panel-protocol.md) | `mculink.frame-layouts` |
+| What each frame holds is the program's, not this driver's; the fields found so far are in the [panel protocol reference](../../../../../xzii/docs/boards/xdj-xz/panel-protocol.md) | `mculink.frame-layouts` |
 | On all five links the transfer on the wire is as the driver assumes ([what the microcontrollers require](#what-the-microcontrollers-require)). The clock and the wire itself have not been looked at with an instrument | `mculink.on-unit` |
 | The first exchange after boot is lost on the jog links (7 bits out of step) and on `power` (the reply all ones); `mixer` and `panel` answered from the first. The cause is not established, and the driver does not count it; that it stays the only one is to see with the driver on the unit | `mculink.on-unit` |
-| The power switch and the last frame are built and shown on the emulator; on the unit they are shown only through spidev ([hardware](../../../boards/xdj-xz/hardware.md#power-reset-and-the-power-switch)). To see with the driver there: the key on a press, the supply going at a power-off, zeros held for longer than stock's fraction of a second. Unmeasured on the unit: a last frame sent with the switch on (the emulator's controller ignores it, a guess), which of the last frame's bytes matter, a time limit beyond 93 s | `kernel.power-controller-driver` |
+| The power switch and the last frame are built and shown on the emulator; on the unit they are shown only through spidev ([hardware](../../../../../xzii/docs/boards/xdj-xz/hardware.md#power-reset-and-the-power-switch)). To see with the driver there: the key on a press, the supply going at a power-off, zeros held for longer than stock's fraction of a second. Unmeasured on the unit: a last frame sent with the switch on (the emulator's controller ignores it, a guess), which of the last frame's bytes matter, a time limit beyond 93 s | `kernel.power-controller-driver` |
 | The stock program's mixer and jog frames carry a counter that moves with every frame it writes; the driver resends the last written frame unchanged, so the counter moves only when the program writes. Whether those microcontrollers mind is to see on the unit | `mculink.on-unit` |
 | `CONT` on `power` and `panel` (SoC outputs of unknown meaning) is not driven | `mculink.frame-layouts` |
 | The transfer path shares a mutex with readers and runs on a work queue, not a real-time thread; jitter on the jog path is **to measure** | `mculink.rt-path` |

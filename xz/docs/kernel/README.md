@@ -10,5 +10,5 @@ the deck's device trees in `arch/arm/boot/dts/nxp/imx/`, the configuration fragm
 | Notes | [notes/](notes/) |
 | Tasks and state | [status.toml](status.toml) |
 
-Moved from the deck's project (xzii) with the kernel; some links here still name that project's
-paths (`docs/components/...` there).
+Links to the other projects' documents (xzii, xz-emu, xz-uboot, xzii-services) are relative to
+their checkouts beside this one.

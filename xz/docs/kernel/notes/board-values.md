@@ -88,7 +88,7 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 | `touch.max_rt` | 3300: a touch resistance above it is dropped | stock board file | dts, emulator | same |
 | `touch.poll_period_ms` | 3 | stock board file | dts, emulator | same |
 | `touch.pen_line` | `gpio4_14`, low while touched; the stock driver polls it and requests no interrupt | stock board file and driver | dts, emulator | the tree uses it as a falling-edge interrupt and as the pen-down line, which is what the kernel's driver wants |
-| `touch.calibration` | pixel x = 799.3 - 0.20062 x raw X; pixel y = 0.12107 x raw Y - 12.7, raw values 12-bit. Raw X is high at the left edge (about 3984) and near 0 at the right; raw Y about 105 at the top and 4070 at the bottom. Good to about 8 pixels: five fingertip presses on one unit | unit ([bench reference](../../bench/reference/README.md#touch)): the stock program's reads of its touch device while named items of the stock screen were pressed | program | the program's decoder takes these as its first constants; the kernel's driver reports the same raw values. Pressure is not visible under the stock driver and is to measure under ours |
+| `touch.calibration` | pixel x = 799.3 - 0.20062 x raw X; pixel y = 0.12107 x raw Y - 12.7, raw values 12-bit. Raw X is high at the left edge (about 3984) and near 0 at the right; raw Y about 105 at the top and 4070 at the bottom. Good to about 8 pixels: five fingertip presses on one unit | unit ([bench reference](../../../../../xzii/docs/components/bench/reference/README.md#touch)): the stock program's reads of its touch device while named items of the stock screen were pressed | program | the program's decoder takes these as its first constants; the kernel's driver reports the same raw values. Pressure is not visible under the stock driver and is to measure under ours |
 | `touch.pressure` | not known: the stock driver gives its program a position and a touched flag, never the touch resistance | stock driver | dts, program | to measure with our kernel on the unit: the resistance of a finger and of a nail, what `ti,max-rt` = 3300 then drops, and whether a light touch chatters without the stock driver's three-poll release (`kernel.boot-on-unit`) |
 
 ### Audio
@@ -116,7 +116,7 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 |---|---|---|---|---|
 | `enet.link` | RMII, 100 Mbit, full duplex, frames to 1518 bytes. `RCR` 0x05ee0124, `TCR` 0x4, `ECR` 0xf0000102 | unit | uboot, dts, emulator | same: a fixed link |
 | `enet.mdc_hz` | about 2,360,000 (`MSCR` 0x11a) | unit | uboot, dts | same |
-| `enet.address` | not fused; the stock system takes it from the U-Boot environment | unit | uboot, config, program | ours takes it from the same place ([supervisor](../../supervisor/spec/README.md#identity)) |
+| `enet.address` | not fused; the stock system takes it from the U-Boot environment | unit | uboot, config, program | ours takes it from the same place ([supervisor](../../../../../xzii/docs/components/supervisor/spec/README.md#identity)) |
 | `usb.otg.mode`, `usb.host1.mode` | device; host. Both ports high speed and connected. `USBMODE` 0x1a and 0x13 | unit | dts, emulator | same |
 
 ### Memory
@@ -130,11 +130,11 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 
 | Name | Value | Source | Consumers | Ours |
 |---|---|---|---|---|
-| `nand.layout` | 2048-byte pages, 64 spare; 10 metadata bytes, four 512-byte blocks, BCH strength 8; the bad-block mark swapped with data byte 1999 | unit ([raw pages](../../emulator/reference/nand/unit.md#against-the-units-raw-pages)) | uboot, dts, emulator, tests | same |
-| `nand.boot_blocks` | control blocks at pages 0, 64, 128, 192 (Hamming coded); bad-block table at 256 to 448; firmware at pages 512 and 1024, 114 pages | unit ([boot ROM digest](../../emulator/reference/boot-rom.md)) | uboot, emulator | same |
+| `nand.layout` | 2048-byte pages, 64 spare; 10 metadata bytes, four 512-byte blocks, BCH strength 8; the bad-block mark swapped with data byte 1999 | unit ([raw pages](../../../../../xz-emu/docs/reference/nand/unit.md#against-the-units-raw-pages)) | uboot, dts, emulator, tests | same |
+| `nand.boot_blocks` | control blocks at pages 0, 64, 128, 192 (Hamming coded); bad-block table at 256 to 448; firmware at pages 512 and 1024, 114 pages | unit ([boot ROM digest](../../../../../xz-emu/docs/reference/boot-rom.md)) | uboot, emulator | same |
 | `nand.env` | offset 0x400000, eight sectors of 0x20000 | unit | uboot, dts, config, tests | same |
 | `nand.kernel_bank_a`, `nand.kernel_bank_b` | 0x500000 and 0xf00000; U-Boot reads 0x700000 of each | unit | uboot, dts, tests | same |
-| `nand.partitions` | the stock table, 17 entries | unit ([boot and storage](../../../boards/xdj-xz/boot-and-storage.md#nand-layout)) | uboot, dts | same; writable, as on the stock kernel |
+| `nand.partitions` | the stock table, 17 entries | unit ([boot and storage](../../../../../xzii/docs/boards/xdj-xz/boot-and-storage.md#nand-layout)) | uboot, dts | same; writable, as on the stock kernel |
 | `boot.machine_number` | 3980 | stock source | uboot | ours boots with an appended tree, not a machine number (`kernel.boot-image`) |
 | `boot.load_address` | 0x10800000; the kernel image's own load and entry 0x10008000 | unit (environment), capture | uboot, tests | same |
 | `boot.cmdline.stock` | `console=ttymxc0,115200 fec_mac=<address> mtdparts=gpmi-nand:<table> consoleblank=0 ti_tsc=1 jtag=on isolcpus=3` | unit | uboot, config | ours needs, besides the console: `isolcpus=3`, `nohz_full=3`, `irqaffinity=0-1` (`kernel.cmdline`), and the UBI reserve it settles on (`kernel.ubi-reserve`) |

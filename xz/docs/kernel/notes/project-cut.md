@@ -92,6 +92,6 @@ machine they boot on.
    bytes as the baseline for every output of all four variants. Then the link driver in tree
    and built in, with the supervisor's `insmod` step removed in xzii in the same change: new
    bytes, proved by the emulator project's whole check on the new key.
-5. The emulator project ([its note](../../emulator/notes/project-cut.md)).
+5. The emulator project ([its note](../../../../../xz-emu/docs/notes/project-cut.md)).
 6. Parity: xzii's whole check passes from the two projects' outputs. Then the kernel's files
    leave xzii, in the same change that points xzii's root build at the store.
