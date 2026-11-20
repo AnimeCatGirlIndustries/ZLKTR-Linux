@@ -9,8 +9,8 @@
 # The source is read-only: objects go to $KOBJ/arm-<variant>. Each
 # variant's outputs go to $OUT/<variant>/: zImage, config, System.map, version.txt, the unit's
 # tree imx6q-xdj-xz.dtb, the emulator's imx6q-xdj-xz-emu.dtb and drivers.json; the utility
-# variant's also imx6q-xdj-xz-diagnostic.dtb, imx6q-xdj-xz-emu-diagnostic.dtb and
-# imx6q-xdj-xz-emu-display.dtb, the recovery variant's also
+# variant's also imx6q-xdj-xz-diagnostic.dtb and imx6q-xdj-xz-emu-diagnostic.dtb, the
+# recovery variant's also
 # imx6q-xdj-xz-recovery-diagnostic.dtb and imx6q-xdj-xz-emu-recovery-diagnostic.dtb. Every driver is built in; no kernel has module support.
 # $OUT/toolchain.txt is the compiler's version line, the same in every variant's config or the
 # build fails. Nothing else is written. The variants (xz/README.md):
@@ -85,7 +85,7 @@ for variant in $VARIANTS; do
   # changed: the diagnostic pair (a shell for init) and the emulator's with the display path on
   more=""
   case "$variant" in
-    utility)  more="imx6q-xdj-xz-diagnostic imx6q-xdj-xz-emu-diagnostic imx6q-xdj-xz-emu-display" ;;
+    utility)  more="imx6q-xdj-xz-diagnostic imx6q-xdj-xz-emu-diagnostic" ;;
     # the recovery variant loader B starts has the recovery trees with a shell for init
     recovery) more="imx6q-xdj-xz-recovery-diagnostic imx6q-xdj-xz-emu-recovery-diagnostic" ;;
   esac

@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * The XDJ-XZ tree as the emulator runs it: QEMU's `xdj-xz` machine (emulator/machine/).
- * The deck's tree with two kinds of change, both because of what QEMU's i.MX6 model lacks:
+ * The XDJ-XZ tree as the emulator runs it: QEMU's `xdj-xz` machine (xz-emu).
+ * The deck's tree with two kinds of change, both because of what the machine lacks:
  *
  *   - blocks with no model are turned off, so their drivers neither wait for hardware
  *     that will not answer nor register half-working devices: the 3D and vector graphics
  *     cores (the 2D core stays: the machine has a stand-in for it, and the program draws
- *     with it), the IPU, LDB and panel, the SSIs and the sound card, the VPU;
- *   - eight virtio-mmio transports stand in for the display, input and network.
- *     They are not on the deck.
+ *     with it), the second IPU, the SSIs and the sound card, the VPU, the touch controller
+ *     and the USB-A hub;
+ *   - eight virtio-mmio transports stand in for input and network (and, until the machine
+ *     stops attaching it, a display the checks no longer use). They are not on the deck.
+ *
+ * The display path is the deck's: IPU1, the LDB, the panel and its backlight. The machine
+ * holds their registers, answers the IPU's resets, raises the display channel's end of
+ * frame, takes page flips and shows the picture. Placed directly, the kernel starts the
+ * display from nothing; started by loader B, which lights it, the kernel keeps B's picture
+ * to the first mode set (xz/docs/kernel/spec/README.md, The display from loader B).
  *
  * Never put this on a deck.
  */
@@ -28,15 +35,7 @@
 #endif
 	};
 
-	panel {
-		status = "disabled";
-	};
-
 	sound {
-		status = "disabled";
-	};
-
-	display-subsystem {
 		status = "disabled";
 	};
 };
@@ -121,15 +120,7 @@
 	status = "disabled";
 };
 
-&ipu1 {
-	status = "disabled";
-};
-
 &ipu2 {
-	status = "disabled";
-};
-
-&ldb {
 	status = "disabled";
 };
 
