@@ -22,8 +22,8 @@
 //!   - when a write is taken: only while no written frame waits to go out, so each frame
 //!     goes out once, in the order written, and a writer is paced by the bus;
 //!   - what a reply is worth: its check (CRC-16/X-25) must pass or it is counted and not
-//!     queued; a polled device's reply is queued only when it differs from the last one
-//!     queued; the power controller's reply carries the power switch;
+//!     queued; a reply is queued only when it differs from the last one queued (and once
+//!     after every open and after the device was not answering); the power controller's reply carries the power switch;
 //!   - when a device is not answering, and why: a transfer that failed, or a frame that
 //!     has waited `ready_timeout_ns` for a ready line; it answers again with the next
 //!     transfer that works. A reader is told through the state record.
@@ -262,8 +262,9 @@ pub const Link = struct {
     written: bool = false,
     /// The transfer on the bus carries the waiting frame (it was waiting when the transfer began).
     carrying: bool = false,
-    /// A polled device: the reply last queued, and whether the next good one is queued
-    /// whatever it holds (after an open, or when nothing has been queued yet).
+    /// The reply last queued, and whether the next good one is queued whatever it holds
+    /// (after an open, after the device was not answering, or when nothing has been queued
+    /// yet).
     delivered: [max_frame]u8 = undefined,
     deliver_next: bool = false,
     /// The power controller: the power switch as last read (null before the first good
@@ -390,7 +391,9 @@ pub const Link = struct {
             l.setReason(.no_answer, after);
             return .{};
         }
-        // the state changes before the frame is queued: "answering" is read ahead of it
+        // the state changes before the frame is queued: "answering" is read ahead of it, and
+        // the reply that follows a device not answering is queued whatever it holds
+        if (l.reason != null) l.deliver_next = true;
         l.setReason(null, after);
         l.transfers += 1;
         const reply = rx[0..l.read_len];
@@ -405,7 +408,7 @@ pub const Link = struct {
             result.switch_changed = l.switch_on == null or l.switch_on.? != on;
             l.switch_on = on;
         }
-        if (l.pace.period_ns != 0 and !l.deliver_next and eql(reply, l.delivered[0..l.read_len])) return result;
+        if (!l.deliver_next and eql(reply, l.delivered[0..l.read_len])) return result;
         l.deliver_next = false;
         @memcpy(l.delivered[0..l.read_len], reply);
         // stamped with the edge that asked for it; a transfer the SoC began has none
@@ -706,8 +709,8 @@ test "a record is the header and the reply, exactly the read length, and sequenc
 test "a full queue drops the oldest and the gap shows in the sequence" {
     var l: Link = .{};
     l.init(jog, 0);
-    const frame = replyOf(jog, 0);
-    for (0..queue_frames + 3) |i| _ = l.done(true, &frame, i, 0, i);
+    // every reply differs from the one before it, so every one is queued
+    for (0..queue_frames + 3) |i| _ = l.done(true, &replyOf(jog, @truncate(i)), i, 0, i);
     try testing.expectEqual(@as(u64, 3), l.dropped);
     var out: [header_len + 24]u8 = undefined;
     // the state first, numbered as the frame that follows it
@@ -822,7 +825,7 @@ test "a reply whose check fails is counted and not queued; the first exchange is
     try testing.expectEqual(@as(u8, 0), out[8]); // delivered records are what seq counts
 }
 
-test "a polled device queues a reply only when it differs from the last queued, and one after every open" {
+test "a reply is queued only when it differs from the last queued, and one after every open and after not answering" {
     var l: Link = .{};
     l.init(panel, 0);
     var out: [header_len + 20]u8 = undefined;
@@ -849,6 +852,23 @@ test "a polled device queues a reply only when it differs from the last queued, 
     try expectState(&l, &out, 0, 3, state_answering, reason_none);
     try testing.expectEqual(Link.Read{ .record = 36 }, l.read(&out));
     try testing.expectEqual(Link.Read.empty, l.read(&out));
+    // a gated device is no different: at rest its reader is not woken
+    var m: Link = .{};
+    m.init(mixer, 0);
+    var mo: [header_len + 56]u8 = undefined;
+    const r = replyOf(mixer, 8);
+    try expectState(&m, &mo, 0, 0, state_answering, reason_none);
+    for (0..700) |i| _ = m.done(true, &r, i * ms, 0, i * ms);
+    try testing.expectEqual(Link.Read{ .record = header_len + 56 }, m.read(&mo));
+    try testing.expect(!m.readable());
+    try testing.expectEqual(@as(u64, 700), m.transfers);
+    // it stops answering and answers again with the same reply: the state, then the reply
+    _ = m.done(false, &r, 701 * ms, 0, 701 * ms);
+    _ = m.done(true, &r, 702 * ms, 0, 702 * ms);
+    _ = m.done(true, &r, 703 * ms, 0, 703 * ms);
+    try testing.expectEqual(Link.Read{ .record = header_len + 56 }, m.read(&mo));
+    try testing.expectEqual(kind_frame, mo[14]);
+    try testing.expect(!m.readable());
 }
 
 test "the power switch: read from the reply, reported when first read and when it moves" {
@@ -923,7 +943,7 @@ test "state: not answering is read after the frames before it, and answering aga
     const frame = replyOf(jog, 2);
     try expectState(&l, &out, 0, 0, state_answering, reason_none);
     _ = l.done(true, &frame, 10, 0, 11);
-    _ = l.done(true, &frame, 20, 0, 21);
+    _ = l.done(true, &replyOf(jog, 3), 20, 0, 21);
     // a transfer fails: the two good frames are read first, then the state
     _ = l.done(false, &frame, 30, 0, 31);
     try testing.expect(l.readable());
