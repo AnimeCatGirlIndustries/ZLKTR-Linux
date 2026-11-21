@@ -24,7 +24,7 @@ unit, with where it is recorded), **not run** (written and built, shown nowhere 
 
 | Thing | Value | Known by |
 |---|---|---|
-| Card | `simple-audio-card`, name `ALPHATHETA,D810`, id `ALPHATHETAD810`. Found by id, not by number: on the utility image `snd-aloop` is card 0 and this is card 1 | unit, 2026-11-20, key `a897c633fe69` |
+| Card | `simple-audio-card`, name `ALPHATHETA,D810`, id `ALPHATHETAD810`: the only card (card 0) once the loopback card has left the utility kernel; found by id, not by number (it was card 1 beside `snd-aloop` on the images this was measured on) | unit, 2026-11-20, key `a897c633fe69` |
 | Device 0 | deck 1: playback only, one substream (`d810-deck1`). SSI1 through audio mux port 3 | unit, 2026-11-20, key `a897c633fe69` |
 | Device 1 | deck 2: playback, and capture of the DSP's record output, one substream each (`d810-deck2`). SSI2 through audio mux port 5 | unit, 2026-11-20, key `a897c633fe69`: the program played both devices, and the capture read 176,128 frames twice with no overrun |
 | Rate | 44,100 Hz only: 48,000, 96,000 and 22,050 Hz are refused (`EINVAL` from `hw_params`) on each of the three streams | unit, 2026-11-20, key `a897c633fe69` |
@@ -108,8 +108,9 @@ without a reader.
 None of these differences matters to sound passing: a 440 Hz tone played by the deck's program
 through these links, as this kernel runs them, is out at the master output and the headphones
 (xzii's record, 2026-11-20: heard on the unit by its owner). What had kept the outputs silent
-was the power controller's analogue mute, lifted by a frame written to that microcontroller,
-not anything on the links.
+was the power controller's analogue mute, which is released by a frame on that
+microcontroller's link (today the program asks the link driver for it:
+[mculink](../../mculink/spec/README.md#the-outputs-call)), not by anything on the audio links.
 
 ### The wake from the device
 
@@ -263,7 +264,7 @@ That is the measurement the buffer's size waits for
 | `xz/drivers.py`, whose `--check` xzii's emulator check runs (its `bound` case) | the tree's `pioneerdj,d810` node has its driver in the release kernel |
 | On the unit, with the generic codecs (before `d810.c`) | the card binds; both links take silence alone and together with no underrun and one SDMA interrupt a period ([kernel spec](../../kernel/spec/README.md#how-it-is-checked)); the program's two deck threads took every period for 39 s with the test tone (xzii's audio.md) |
 | On the unit, with `d810.c` (2026-11-20, key `a897c633fe69`, the utility image by kexec, RAM only) | the card binds with the codec's two DAIs and no sound line at warning level or above; the program plays both devices (`RUNNING`, `S24_LE`, 44,100 Hz, 2 channels, the test build's 1,024 x 4); device 1 has its capture substream and it reads; each of the three streams takes 44,100 Hz, `S24_LE`, 2 channels and refuses eight wrong requests (three rates, three formats, two channel counts) with `EINVAL`; the read-back, the clock and the register rows above |
-| In the emulator | the codec's device binds to its driver (xzii's check, the `bound` case); the card does not exist there: the machine has no SSI model, the emulator's tree turns the card off, and the check plays into `snd-aloop` (`audio.ssi-model`) |
+| In the emulator (xz-emu's machine has the SSIs, the audio mux and SDMA since its `3f6dbb1`, built from [notes/ssi-model.md](../notes/ssi-model.md); this tree's emulator tree turns the card on) | first boot, 2026-11-20, a trial build of that tree (key `edfd323a876b`) with xzii's utility root: the card binds as on the unit, the only card, with no sound line at warning level or above; the program's two playback streams run; the SSIs' and the audio mux's registers read the unit's values to the bit; no `Timeout waiting TX FIFO filling` and no `restart cyclic channel`; each of the three streams takes the one legal request and refuses the eight wrong ones; the record capture, beside the program playing 440 Hz at 0.5 on deck 1, reads 440.000 Hz at 0.25 on both channels with the top byte zero, everything else 118 dB down; the model counts no access the drivers make outside its registers and refuses none (the three it has no register for come from reading an SSI's regmap file in debugfs). The program had one underrun a deck in four minutes on a host at load 7 |
 
 ## Decisions
 
@@ -282,5 +283,5 @@ That is the measurement the buffer's size waits for
 
 | The wake from the device is measured with idle decks and with one, four and eight lanes a deck playing, at four periods a buffer and at two, on a shared core and with a core a deck ([The wake from the device](#the-wake-from-the-device)), 100 s a run: runs of minutes are to measure. No affinity or priority is stated for the SDMA interrupt in what ships today, and a stick being read then triples the worst wake; the supervisor is to set both (`supervisor.rt-policy`) | `audio.wake-path`; `supervisor.rt-policy` |
 | A link whose clock stops is not told to the program: it infers it from eight periods without room. Wanted: the waiter woken, a state and error distinct from an underrun, and recovery when the clock returns | `audio.clock-stopped` |
-| The emulator has no model of the SSI, the audio mux or SDMA, so the real card and driver run only on the unit | `audio.ssi-model` |
+| The card runs in the emulator on a trial build only: the tree change waits for its turn among the keys and for xzii's check to read the far end's capture in place of the loopback card | `audio.ssi-model` |
 | The service manual's audio sheets (MAIN 6/15, 15/15) are not read | `kernel.schematic-sheets` |

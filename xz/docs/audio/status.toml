@@ -21,7 +21,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.first-sound"
-title = "A tone reaches the master output on the unit: a 440 Hz tone from the deck's program is out at master and headphones (xzii's record, 2026-11-20, heard by the owner). The links carried it all along (audio spec: each deck's tone read back from the record output); the silence was the power controller's analogue mute, lifted by a frame the program writes to that microcontroller"
+title = "A tone reaches the master output on the unit: a 440 Hz tone from the deck's program is out at master and headphones (xzii's record, 2026-11-20, heard by the owner). The links carried it all along (audio spec: each deck's tone read back from the record output); the silence was the power controller's analogue mute, released when the program asks the link driver to open the outputs (mculink's outputs call), which puts stock's settled frame on that microcontroller's link"
 state = "done"
 phase = "bring-up"
 estimate = 3
@@ -53,7 +53,7 @@ estimate = 3
 
 [[task]]
 id = "audio.ssi-model"
-title = "The real card in the emulator: a model of the SSIs, the audio mux and SDMA's SSI channels, clocked from outside and able to stop its clock. Its contract is written (notes/ssi-model.md: every register fsl_ssi, imx-audmux and imx-sdma read, write or wait on, the sequences, the unit's values); the emulator project builds from it. Then the emulator's trees enable the card and snd-aloop leaves the utility fragment, in one key with xzii's side"
+title = "The real card in the emulator. The model exists (xz-emu 3f6dbb1, from notes/ssi-model.md) and the card's first boot on it is clean (audio spec, How it is checked). The emulator's tree turns the card on and snd-aloop leaves the utility fragment (this tree, one commit); it lands as its own key after the display's and the link driver's, with xzii's check moved to the far end's capture"
 state = "active"
 session = "linux-audio"
 phase = "instrument"

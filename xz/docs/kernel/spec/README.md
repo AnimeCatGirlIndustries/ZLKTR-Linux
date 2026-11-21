@@ -78,11 +78,11 @@ What the utility fragment adds:
 
 | Purpose | Options |
 |---|---|
-| The emulator's stand-ins | `VIRTIO_MMIO` with the network, input and random-number drivers (no display driver: the machine has the deck's own display path); `SND_ALOOP`. No block driver and no ext4: the emulator's storage is its NAND model, through the release image's drivers |
-| The emulator check's tools | `SPI_SPIDEV`, `GPIO_CDEV` (its wire-level part); `SND_PROC_FS` (its capture helper finds the card by name) |
+| The emulator's stand-ins | `VIRTIO_MMIO` with the network, input and random-number drivers (no display driver: the machine has the deck's own display path; no loopback card: it has the deck's own sound card, on its SSIs: [audio](../../audio/spec/README.md)). No block driver and no ext4: the emulator's storage is its NAND model, through the release image's drivers |
+| The emulator check's tools | `SPI_SPIDEV`, `GPIO_CDEV` (its wire-level part) |
 | Looking inside | `DEBUG_FS` (the link counters), `KALLSYMS` with `KALLSYMS_ALL` and `DEBUG_BUGVERBOSE` (names in an oops and for probes), `IKCONFIG_PROC` |
 | Probing without a rebuild | `FTRACE` with the function tracer and dynamic ftrace, `KPROBE_EVENTS` and `UPROBE_EVENTS` (kprobes and uprobes placed at run time through tracefs), `PERF_EVENTS`, and the real-time latency tracers `OSNOISE_TRACER` and `TIMERLAT_TRACER`. Development never needs a kernel build to look at a function, an event or a latency. One caution, seen on the emulator: a kprobe on a function's first instruction panics the kernel when that instruction is a 16-bit push of some register lists (`do_sys_openat2`'s), in kprobes' emulation of it; the entries of `ksys_read` and `vfs_read`, and `do_sys_openat2+4`, take a probe. Place a probe past such a push, or use the function tracer |
-| Sound, looking inside | `SND_VERBOSE_PROCFS`: a running stream's negotiated format, rate, period, buffer and position in `/proc/asound` |
+| Sound, looking inside | `SND_PROC_FS` and `SND_VERBOSE_PROCFS`: a running stream's negotiated format, rate, period, buffer and position in `/proc/asound` |
 | Development on the unit | `KEXEC` (and `SUSPEND` as its dependency, above); `I2C_CHARDEV`, for probing a device on an I2C bus that no driver of ours holds; `NVMEM_SYSFS` (the fuse words as a file, read back by the emulator check's `fuses` case) |
 
 Not in either: the BPF system call, debug information, the device mapper. The probing costs
