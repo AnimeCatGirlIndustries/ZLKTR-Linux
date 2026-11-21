@@ -113,7 +113,7 @@ estimate = 5
 
 [[task]]
 id = "mculink.power-running"
-title = "The power controller is sent stock's running frame ten seconds after binding, which releases the machine's analogue mute: from binding it released it with a loud click on the unit (key d02e8f4d5340); to show on the unit with the wait: sound at master and headphones after a start with nothing written by hand, and no click; the least wait that is clean; then, on Colin's word, which bytes matter and whether the mute returns when the frames stop"
+title = "The power controller is sent stock's running frame after a wait from binding, which releases the machine's analogue mute: from binding (0.7 s) with a loud click (key d02e8f4d5340); after ten seconds clean, the tone heard with nothing written by hand (key b8c59330478a); two seconds to show next; the least wait that is clean, read from the first transfers after binding; then, on Colin's word, which bytes matter and whether the mute returns when the frames stop"
 state = "active"
 session = "linux"
 phase = "bring-up"

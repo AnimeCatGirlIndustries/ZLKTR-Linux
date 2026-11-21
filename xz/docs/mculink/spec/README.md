@@ -66,7 +66,7 @@ tested on the host); the numbers and the reasons are in
 | A polled device (`power`, `panel`) transfers every 2 ms from the moment it binds | no line is looked at |
 | A gated device (`mixer`, the jogs) transfers while its ready line is asserted, at least 1 ms apart | a line that stays asserted paces itself; idle, it costs nothing. A frame written while the line is not asserted waits for it, and after 500 ms the device is not answering |
 | What is sent | on every transfer the longer of the two lengths: until the first write zeros, and for the power controller its running frame once its wait is over (below); then the frame last written |
-| The power controller's running frame | ten seconds after binding (`power_running_after_ns`; zeros until then) the `power` kind is sent the frame stock's program sends it once settled, byte for byte (`power_running` in `link.zig`, 112 bytes, then the check and two zeros), on every poll until something is written to its node. It waits because, sent from binding (about 0.7 s into the kernel's start), the release of the mute was a loud click at the outputs on the unit; written minutes into a running system it was clean, and stock, whose program first sends it about ten seconds after its kernel starts, does not click. What has to have settled is not known. The power controller holds the machine's analogue mute and releases it only once the SoC sends it a frame it takes: clocked zeros, every analogue output stays silent, master and headphones alike, whatever the DSP mixes. So every kernel that binds the link, the recovery kernel included, has the machine's outputs live ten seconds after it starts, with no program involved: the mixer section works without the SoC, and a mute held until a program is up would take it away during every start and after every crash |
+| The power controller's running frame | two seconds after binding (`power_running_after_ns`; zeros until then) the `power` kind is sent the frame stock's program sends it once settled, byte for byte (`power_running` in `link.zig`, 112 bytes, then the check and two zeros), on every poll until something is written to its node. It waits because, sent from binding (about 0.7 s into the kernel's start), the release of the mute was a loud click at the outputs on the unit; after ten seconds it was clean, as it is written minutes into a running system, and as stock is, whose program first sends it about eleven seconds after its kernel starts. Two seconds is the shorter wait now being tried; what has to have settled, and so the least clean wait, is not known. The power controller holds the machine's analogue mute and releases it only once the SoC sends it a frame it takes: clocked zeros, every analogue output stays silent, master and headphones alike, whatever the DSP mixes. So every kernel that binds the link, the recovery kernel included, has the machine's outputs live two seconds after the link binds, with no program involved: the mixer section works without the SoC, and a mute held until a program is up would take it away during every start and after every crash |
 | One reader a node | a second open for reading is refused (`EBUSY`): records leave one queue and an open resets what its reader has been told. Writers are not counted, so one thread may read while another writes, on one shared file or two |
 | When a write is taken | only while no frame written before it waits to go out: the node is writable (`EPOLLOUT`) exactly then; a non-blocking write is refused with `EAGAIN` and a blocking one waits. So each written frame goes out once, in the order written, and a writer that waits in its ring for `EPOLLOUT` is paced by the bus |
 | A reply is checked | CRC-16/X-25; one that fails is counted and not queued. The first exchange after binding is not counted |
@@ -107,7 +107,7 @@ links have been driven through `spidev` only (`mculink.on-unit`).
 
 | Topic | Rule |
 |---|---|
-| What is sent | the longer of the two lengths on every transfer: zeros until the program's first write (the power controller: its running frame, from ten seconds after binding); from then the last written frame. A write is exactly the write length and need not be repeated; it is taken only while no frame written before it waits |
+| What is sent | the longer of the two lengths on every transfer: zeros until the program's first write (the power controller: its running frame, from two seconds after binding); from then the last written frame. A write is exactly the write length and need not be repeated; it is taken only while no frame written before it waits |
 | How much is clocked | the longer of the two lengths on every transfer, from binding, before the first write as after it: the microcontroller's whole frame. The reply is the first read-length bytes |
 | A frame record | the 16-byte header and exactly the read length, in wire order, check included |
 | The check | a reply that fails it is counted (`bad-check` in the diagnostics) and not delivered. A first exchange after binding that fails is dropped like any other but not added to the counter (it is lost on some links); one that passes is delivered and counted in `seq` as usual |
@@ -272,11 +272,31 @@ debugging options (lock checking, KASAN) on.
 | Payload-only writes, a 16-byte header on reads | a write has nothing to say but the frame; a read needs the time and the sequence |
 | No mock in the driver | a fake device belongs to the emulator, where it exercises the real interrupt and transfer path |
 
+### The first transfers after binding
+
+With debugfs (the utility variant), the driver keeps every transfer of each link from binding
+until 16,384 of them are kept, and gives them as `/sys/kernel/debug/mculink/<label>.first`.
+The node's own queue holds the latest 64 good replies, and the program opens the node seconds
+after binding: how a microcontroller answers in its first seconds, and when the DSP's host
+comes up against the kernel's clock, is seen nowhere else.
+
+| A record, little endian | |
+|---|---|
+| `u64` | when the transfer ended, `CLOCK_MONOTONIC` nanoseconds (the kernel log's clock) |
+| `u32` | the transfer's number from 0 |
+| `u16` | the reply's length (the kind's read length) |
+| `u8` | 1 if the transfer went |
+| `u8` | 1 if what was sent was not all zeros (a written frame, or the power controller's running frame) |
+| the reply | the read length, as received, check or no check |
+
+At a transfer a millisecond the mixer's and the jogs' 16,384 are about sixteen seconds; the
+power controller's and the panel's, polled every 2 ms, about thirty-three.
+
 ## Gaps
 
 | Gap | Task |
 |---|---|
-| The power controller's running frame releases the analogue mute, shown on the unit (2026-11-20): written by hand, with no click; and sent by the driver from binding on key `d02e8f4d5340`, the program's tone heard at master and headphones with nothing written by hand (the program's count of frames to the power controller 0), but with a loud click at about 0.7 s. With the ten-second wait it is not yet shown. The wait is near stock's time, not a measured least: stock's first whole frame to the power controller goes out 11.07 s and about 11.27 s after its kernel starts in the two traced starts. What must settle first is not known. Which of its bytes the power controller looks at is not known (byte 109 is the one it shares with the last frame; a frame of zeros with a good check was not tried), nor whether the mute returns when good frames stop | `mculink.power-running` |
+| The power controller's running frame releases the analogue mute, shown on the unit (2026-11-20): written by hand, with no click; and sent by the driver from binding on key `d02e8f4d5340`, the program's tone heard at master and headphones with nothing written by hand (the program's count of frames to the power controller 0), but with a loud click at about 0.7 s. With a ten-second wait (key `b8c59330478a`) there was no pop and the tone came through. A two-second wait is not yet shown. Stock's own time: stock's first whole frame to the power controller goes out 11.07 s and about 11.27 s after its kernel starts in the two traced starts. What must settle first is not known. Which of its bytes the power controller looks at is not known (byte 109 is the one it shares with the last frame; a frame of zeros with a good check was not tried), nor whether the mute returns when good frames stop | `mculink.power-running` |
 | What each frame holds is the program's, not this driver's; the fields found so far are in the [panel protocol reference](../../../../../xzii/docs/boards/xdj-xz/panel-protocol.md) | `mculink.frame-layouts` |
 | On all five links the transfer on the wire is as the driver assumes ([what the microcontrollers require](#what-the-microcontrollers-require)). The clock and the wire itself have not been looked at with an instrument | `mculink.on-unit` |
 | The first exchange after boot is lost on the jog links (7 bits out of step) and on `power` (the reply all ones); `mixer` and `panel` answered from the first. The cause is not established, and the driver does not count it; that it stays the only one is to see with the driver on the unit | `mculink.on-unit` |
