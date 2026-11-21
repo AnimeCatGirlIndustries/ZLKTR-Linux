@@ -1,9 +1,10 @@
 # The SSIs, the audio mux and SDMA as the kernel uses them: a model's contract
 
-For the emulator project (xz-emu), which builds the model. With it the deck's real sound card
-runs in the emulator: the card's refusals, capture, and a link whose clock stops
-([clock-stopped.md](clock-stopped.md)) can then be checked there. Task: `audio.ssi-model`.
-Not built. This note is what the three drivers of this tree read, write and wait for, as the
+For the emulator project (xz-emu), which built the model from it (its machine has the model
+since its `3f6dbb1`). With it the deck's real sound card runs in the emulator: the card's
+refusals, capture, and a link whose clock stops ([clock-stopped.md](clock-stopped.md)) are
+checked there ([spec](../spec/README.md#how-it-is-checked)). Task: `audio.ssi-model`, done.
+This note is what the three drivers of this tree read, write and wait for, as the
 deck's tree configures them; nothing a driver does not use is asked for.
 
 Each statement is one of: **source** (read in this tree, the file and line given; lines are of

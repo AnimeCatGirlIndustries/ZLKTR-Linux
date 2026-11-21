@@ -53,9 +53,8 @@ estimate = 3
 
 [[task]]
 id = "audio.ssi-model"
-title = "The real card in the emulator. The model exists (xz-emu 3f6dbb1, from notes/ssi-model.md) and the card's first boot on it is clean (audio spec, How it is checked). The emulator's tree turns the card on and snd-aloop leaves the utility fragment (this tree, one commit); it lands as its own key after the display's and the link driver's, with xzii's check moved to the far end's capture"
-state = "active"
-session = "linux-audio"
+title = "The real card in the emulator: xz-emu's machine models the SSIs, the audio mux and SDMA (from notes/ssi-model.md), this tree's emulator tree turns the card on and the loopback card has left the utility kernel (key c64586d01592). xzii's check reads the far end's capture in its place: one whole emulator check on that key, xzii audio-ssi-capture at 472ec498, 2026-11-21: 321 passed, none failed, exit 0. Handed over to xzii's Orchestrator"
+state = "done"
 phase = "instrument"
 needs = ["audio.codec"]
 estimate = 3
