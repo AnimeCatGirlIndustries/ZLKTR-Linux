@@ -8,8 +8,7 @@
  *     cores (the 2D core stays: the machine has a stand-in for it, and the program draws
  *     with it), the second IPU, the SSIs and the sound card, the VPU, the touch controller
  *     and the USB-A hub;
- *   - eight virtio-mmio transports stand in for input and network (and, until the machine
- *     stops attaching it, a display the checks no longer use). They are not on the deck.
+ *   - eight virtio-mmio transports stand in for input and network. They are not on the deck.
  *
  * The display path is the deck's: IPU1, the LDB, the panel and its backlight. The machine
  * holds their registers, answers the IPU's resets, raises the display channel's end of
