@@ -40,6 +40,8 @@
 #include <linux/string.h>
 #include <linux/types.h>
 #include <linux/uaccess.h>
+#include <linux/unaligned.h>
+#include <linux/vmalloc.h>
 #include <linux/wait.h>
 #include <linux/workqueue.h>
 
@@ -105,6 +107,11 @@ struct mculink_dev {
 	char name[4 + MCULINK_LABEL];	/* "mcu-<label>" */
 	struct miscdevice misc;
 	struct dentry *counters;
+	/* the first transfers after binding, kept for debugfs (mculink_first_keep()) */
+	struct dentry *first_file;
+	struct debugfs_blob_wrapper first_blob;
+	u8 *first;
+	u32 first_n, first_rec, first_len;
 	struct mutex lock;		/* around every call into link.zig */
 	wait_queue_head_t readers;
 	atomic64_t edge_ns;		/* when the line was asserted, until a transfer takes it */
@@ -236,6 +243,7 @@ static void mculink_work(struct work_struct *work)
 
 		mutex_lock(&d->lock);
 		moved = mculink_link_done(d->index, ret == 0, d->rx, start, edge, after);
+		mculink_first_keep(d, ret == 0, after, len);
 		on = mculink_link_switch(d->index);
 		/* a frame, or a failure that changed the device's state */
 		queued = mculink_link_readable(d->index);
@@ -248,6 +256,54 @@ static void mculink_work(struct work_struct *work)
 	}
 	if (wake >= 0 && d->live)
 		hrtimer_start(&d->timer, ns_to_ktime(wake), HRTIMER_MODE_REL);
+}
+
+/* ---- the first transfers after binding, for looking at how a microcontroller starts ------- */
+
+/*
+ * With debugfs, every transfer from binding is kept until MCULINK_FIRST of them are: when it
+ * ended, its number, whether it went, what was sent in the bytes the kinds' written frames
+ * are told apart by, and the whole reply, check or no check. The node's own queue holds the
+ * latest 64 good replies and the program opens it seconds after binding, so how a
+ * microcontroller answers in its first seconds is seen nowhere else.
+ *
+ * A record, little endian: u64 the time the transfer ended (CLOCK_MONOTONIC, ns), u32 its
+ * number from 0, u16 the reply's length, u8 1 if the transfer went, u8 1 if what was sent
+ * was not all zeros; then the reply.
+ */
+#define MCULINK_FIRST		16384
+#define MCULINK_FIRST_HEADER	16
+
+static void mculink_first_init(struct mculink_dev *d, const struct mculink_kind *kind)
+{
+	d->first = NULL;
+	d->first_file = NULL;
+	d->first_n = 0;
+	if (!IS_ENABLED(CONFIG_DEBUG_FS))
+		return;
+	d->first_len = kind->read_len;
+	d->first_rec = MCULINK_FIRST_HEADER + kind->read_len;
+	d->first = vzalloc(array_size(MCULINK_FIRST, d->first_rec));
+	d->first_blob.data = d->first;
+	d->first_blob.size = 0;
+}
+
+/* called with the device's lock held, after a transfer of `len` bytes */
+static void mculink_first_keep(struct mculink_dev *d, bool ok, u64 after, int len)
+{
+	u8 *r;
+
+	if (!d->first || d->first_n >= MCULINK_FIRST)
+		return;
+	r = d->first + (size_t)d->first_n * d->first_rec;
+	put_unaligned_le64(after, r);
+	put_unaligned_le32(d->first_n, r + 8);
+	put_unaligned_le16(d->first_len, r + 12);
+	r[14] = ok;
+	r[15] = memchr_inv(d->tx, 0, len) != NULL;
+	memcpy(r + MCULINK_FIRST_HEADER, d->rx, d->first_len);
+	d->first_n++;
+	d->first_blob.size = (size_t)d->first_n * d->first_rec;
 }
 
 /* ---- the device node --------------------------------------------------------------------- */
@@ -542,6 +598,7 @@ static int mculink_probe(struct spi_device *spi)
 	ret = mculink_link_add(d->index, kind, ktime_get_ns());
 	if (ret)
 		goto release;
+	mculink_first_init(d, kind);
 	d->live = true;
 
 	/* the device node before the interrupt: a frame may arrive at once */
@@ -556,6 +613,12 @@ static int mculink_probe(struct spi_device *spi)
 		goto unlink;
 	}
 	d->counters = debugfs_create_file(d->label, 0444, mculink_debugfs, d, &mculink_counters_fops);
+	if (d->first) {
+		char name[MCULINK_LABEL + 8];
+
+		snprintf(name, sizeof(name), "%s.first", d->label);
+		d->first_file = debugfs_create_blob(name, 0400, mculink_debugfs, &d->first_blob);
+	}
 	spi_set_drvdata(spi, d);
 	if (d->line) {
 		ret = request_any_context_irq(d->irq, mculink_line_irq,
@@ -593,9 +656,12 @@ static int mculink_probe(struct spi_device *spi)
 	return 0;
 
 unnode:
+	debugfs_remove(d->first_file);
 	debugfs_remove(d->counters);
 	misc_deregister(&d->misc);
 unlink:
+	vfree(d->first);
+	d->first = NULL;
 	d->live = false;
 	mutex_lock(&d->lock);
 	mculink_link_remove(d->index);
@@ -617,7 +683,10 @@ static void mculink_remove(struct spi_device *spi)
 	hrtimer_cancel(&d->timer);
 	cancel_work_sync(&d->work);
 	hrtimer_cancel(&d->timer);
+	debugfs_remove(d->first_file);
 	debugfs_remove(d->counters);
+	vfree(d->first);
+	d->first = NULL;
 	misc_deregister(&d->misc);
 	/* whoever still holds the node open is told: reads and writes are ENODEV from here */
 	wake_up_interruptible(&d->readers);
