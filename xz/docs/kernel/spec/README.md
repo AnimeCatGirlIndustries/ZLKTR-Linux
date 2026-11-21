@@ -216,10 +216,11 @@ xz-uboot's `docs/secondary-trial.md`). Both recovery trees reserve the ramoops r
 
 ### The command line
 
-Each tree's `/chosen/bootargs` is the whole command line, and the one place it is written
-(agreed with xz-uboot and xzii-services, 2026-11-19; xz-uboot's specs still carry a `bootargs`
-of their own until its change lands). The packager passes the tree's words through unchanged
-and adds `xzii.image=`; loader B adds only `xzii.source=`. Both words are the supervisor's.
+Each tree's `/chosen/bootargs` is the whole command line, and the one place it is written:
+xzii-services' packager takes it from the packaged tree alone, refuses a spec that names a
+command line of its own, and refuses a line with a bare word after `rdinit=` or `init=`. It
+passes the tree's words through unchanged and adds `xzii.image=`; loader B adds only
+`xzii.source=`. Both words are the supervisor's.
 The words `dev`, `emu` and `recovery` are the supervisor's plan words and `rdinit=/init` names
 xzii's init: a change to them is made here and in xzii together. Every bare word stands before
 `rdinit=`: the kernel hands a word with no `=` that it does not know to init as an argument, and
