@@ -282,3 +282,24 @@ title = "A record in the kernel's log reaching the serial console late: seen onc
 state = "todo"
 phase = "bring-up"
 estimate = 2
+
+[[task]]
+id = "kernel.net-rt"
+title = "The network's threads under the real-time policy, for the session clock (xzii's timing spec; Link is Ableton's SDK, which stamps a packet in its own thread when it reads it, so its error is the wake chain from the interrupt to that thread). To meet: 100 us at the 99th percentile and 250 us worst from the FEC's interrupt to a user thread reading the packet, both decks playing eight lanes and the screen drawing; no underrun and no repeated frame while a peer floods the port. Today on the unit: two interrupt threads at FIFO 50 on CPU 0, NAPI in their context or ksoftirqd, threaded NAPI off. First layout to measure: threaded NAPI on, its thread and the interrupt's on one core in falling priority. The row is Runtime/Supervisor's table (supervisor.rt-policy); the measurement needs a wired peer (xzii's deck.timing-network). The 1588 part stays out unless this fails"
+state = "todo"
+phase = "instrument"
+estimate = 3
+
+[[task]]
+id = "kernel.lan-switch"
+title = "What the LAN switch does, read from it: whether IPv4 multicast is flooded to every port (Link's discovery is one multicast group) and the port map; at low priority, a port's link state read over MDIO, since with the fixed link the interface's carrier is always up and a cable or a peer is not visible. The switch is set up by the loader (with uboot); the kernel does not talk to it today"
+state = "todo"
+phase = "instrument"
+estimate = 3
+
+[[task]]
+id = "kernel.usb-midi"
+title = "USB MIDI exercised, never yet run on this kernel: the gadget's MIDI function (configfs, behind xzii's supervisor.gadget) and a class-compliant device on a host port, each giving a raw MIDI node; the raw MIDI framing mode verified on both (each read carrying the driver's stamp on the monotonic clock); and USB_DUMMY_HCD in the utility variant so the emulator's check sees the gadget through a host controller inside the kernel (a seam with xzii's midi_clock case and emu, agreed before it lands). Wanted when xzii's deck.timing-midi starts"
+state = "todo"
+phase = "bring-up"
+estimate = 3
