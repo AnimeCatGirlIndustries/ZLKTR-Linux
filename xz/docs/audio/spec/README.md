@@ -16,7 +16,8 @@ anything under [The card](#the-card) is agreed with its Audio/Deck position firs
 both sides together.
 
 Each row below says how it is known: **source** (read in this tree), **unit** (measured on the
-unit, with where it is recorded), **not run** (written and built, shown nowhere yet).
+unit, with where it is recorded), **emulator** (measured on xz-emu's machine), **not run**
+(written and built, shown nowhere yet).
 
 ## Interfaces
 
@@ -34,6 +35,7 @@ unit, with where it is recorded), **not run** (written and built, shown nowhere 
 | Access | interleaved; `read`/`write` and mapped buffers (`MMAP`, `MMAP_VALID`, `INTERLEAVED`) | source: `soc-generic-dmaengine-pcm.c` |
 | Periods | at least 2 a buffer; a period of any whole number of frames from 8 (64 bytes) up; a buffer of at most 65,536 frames (512 KiB, the dmaengine PCM's allocation). Nothing rounds a period: the one step constraint in `fsl_ssi` is for its two-FIFO mode, which the SoC include's `dmas` do not select. So a program that asks for a period as a minimum and a count of periods gets that period and that buffer | source; unit, 2026-11-20, key `a897c633fe69`: the one legal request with nothing else stated settles at a period of 8 frames and a buffer of 65,536 |
 | The pointer | moves once a period, at the SDMA period interrupt (`BATCH`): SDMA reports its position by whole segments. A delay or position read between two interrupts is as of the last one, up to a period old | source: `imx-sdma.c` (`DMA_RESIDUE_GRANULARITY_SEGMENT`), `soc-generic-dmaengine-pcm.c` |
+| A link whose clock stops | the stream becomes `SUSPENDED` eight to twelve of its periods after the last period interrupt: its waiter wakes with `POLLERR`, a write, read, delay or sync says `ESTRPIPE` (86), and `SNDRV_PCM_IOCTL_PREPARE` brings it back, to be suspended again while the clock is stopped. An underrun or overrun stays `XRUN` and `EPIPE` (32) ([A link whose clock has stopped](#a-link-whose-clock-has-stopped)) | emulator ([How it is checked](#how-it-is-checked)); not run on the unit |
 | The status and control pages | mappable (ALSA core; the offsets for 64-bit time on this 32-bit target are `SNDRV_PCM_MMAP_OFFSET_STATUS_NEW` and `_CONTROL_NEW`): the pointer and the time of its last move read with no system call | source; not run on the unit |
 | The time stamp's clock | `CLOCK_MONOTONIC` when asked for by `SNDRV_PCM_IOCTL_TTSTAMP`: the clock the link driver stamps a microcontroller's frame with | source; not run on the unit |
 
@@ -55,13 +57,38 @@ mixer microcontroller's).
 
 ### What the codec driver does
 
-`sound/soc/codecs/d810.c`. It touches no hardware.
+`sound/soc/codecs/d810.c`. It touches no hardware: what it says, it knows from its tables and
+from the streams' pointers.
 
 | Call | Does |
 |---|---|
 | Probe | registers one component with two DAIs, `d810-deck1` (playback) and `d810-deck2` (playback and capture), each 44,100 Hz, `S24_LE`, two channels |
 | `set_fmt` | refuses (`EINVAL`, one error line) a card whose link is not I2S, normal clock polarity, with the codec giving bit and frame clock. A tree that states the links wrongly does not bind |
-| `hw_params` and the rest | nothing of its own: ALSA's core refuses what the tables do not hold |
+| `hw_params` | a request the tables do not hold never reaches it: ALSA's core refuses it. For one they hold it sets how long a read or write blocked in the kernel waits for room: sixteen of the stream's periods where that is longer than ALSA's own wait (100 ms, or 1.1 buffers), so that the watch speaks before the wait runs out |
+| `trigger` | arms the stream's watch at a start, a resume or the release of a pause; disarms it at anything that stops the stream |
+| `shutdown` | cancels the watch's work when the stream closes: no look outlives its stream |
+
+### A link whose clock has stopped
+
+The DSP can stop the clocks it gives the links (it is reset; its microcontroller starts it
+again), and nothing on the SoC sees a clock that is absent: the SSI as clock consumer stops
+moving samples, no SDMA period interrupt comes, and by ALSA alone the stream would stay
+`RUNNING` with its pointer standing still. What does show is the pointer, which moves once a
+period while the clock runs. So the codec driver watches it on every running stream
+(why this signal and not another: [notes/clock-stopped.md](../notes/clock-stopped.md)).
+
+| Piece | Rule |
+|---|---|
+| The watch | one a running stream (deck 1 playback, deck 2 playback, the record capture), armed when the stream starts and gone when it stops for any reason. It looks every four periods of that stream (`D810_CLOCK_LOOK`), from a work item on the default unbound queue, whose workers keep off an isolated core: never on the audio core |
+| Stopped | the stream is `RUNNING` and its pointer has not moved for eight of its periods (`D810_CLOCK_PERIODS`: 23 ms at 128 frames, 186 ms at 1,024): the stream's own periods, since what is counted is period interrupts that did not come. Found between eight and twelve periods after the last period interrupt |
+| What the stream becomes | `SUSPENDED` (7), ALSA's state for "the hardware is not there for now", by ALSA's own stop: the SSI's direction is switched off as at any stop |
+| The waiter | woken at once: a `poll` returns `POLLERR` beside `POLLOUT` (`POLLIN` for capture), as ALSA does for any state that is not running |
+| A write or a read | `ESTRPIPE` (86), where an underrun or overrun is `EPIPE` (32); so also the delay and sync calls. One blocked in the kernel when the clock stops is told the same: its wait is at least sixteen periods (`D810_CLOCK_WAIT`), past the watch's twelve, where ALSA's own wait would have run out first at long periods and said `EIO` |
+| The mapped status | `state` reads `SUSPENDED`; with time stamps enabled, `tstamp` is the last period interrupt's time: when the clock was last seen (source: the run did not map the page) |
+| The way back | `SNDRV_PCM_IOCTL_PREPARE`, as after an underrun: the stream is `PREPARED` and starts at its start threshold. If the clock is still stopped it runs for eight periods and is `SUSPENDED` again. Nothing says "the clock is back" by itself: nothing in the SoC can see it without a stream running |
+| Said once | one line in the kernel's log an event, at information level, naming the stream and how long its pointer stood: `d810 audio-codec: Deck 1 Playback: no period for 24 ms: the link's clock has stopped`. A retry that is suspended again says nothing; the next line is after the pointer has moved again, or the stream has been closed and opened |
+| The two streams of device 1 | each has its own watch and its own state; one clock drives both, so both are found within the same four periods |
+| An underrun or overrun | unchanged: `XRUN`, `EPIPE`. A stream that is not `RUNNING` is not watched |
 
 ### The links on the wire
 
@@ -259,6 +286,7 @@ from the tables above.
 | Smallest buffer | 2 periods | the dmaengine PCM |
 | SSI FIFO | 15 words; a DMA request at 8 free (transmit) or 8 held (receive) | `fsl_ssi.c` |
 | The deck's use today | 128-frame periods, 4 a buffer: 11.6 ms | xzii's audio.md |
+| A clock taken as stopped | 8 of the stream's periods without a period interrupt, found within 12; a blocked read or write waits 16 at least | `d810.c`: `D810_CLOCK_PERIODS`, `_LOOK`, `_WAIT` |
 
 ## How it is checked
 
@@ -268,12 +296,13 @@ from the tables above.
 | On the unit, with the generic codecs (before `d810.c`) | the card binds; both links take silence alone and together with no underrun and one SDMA interrupt a period ([kernel spec](../../kernel/spec/README.md#how-it-is-checked)); the program's two deck threads took every period for 39 s with the test tone (xzii's audio.md) |
 | On the unit, with `d810.c` (2026-11-20, key `a897c633fe69`, the utility image by kexec, RAM only) | the card binds with the codec's two DAIs and no sound line at warning level or above; the program plays both devices (`RUNNING`, `S24_LE`, 44,100 Hz, 2 channels, the test build's 1,024 x 4); device 1 has its capture substream and it reads; each of the three streams takes 44,100 Hz, `S24_LE`, 2 channels and refuses eight wrong requests (three rates, three formats, two channel counts) with `EINVAL`; the read-back, the clock and the register rows above |
 | In the emulator (xz-emu's machine has the SSIs, the audio mux and SDMA since its `3f6dbb1`, built from [notes/ssi-model.md](../notes/ssi-model.md); this tree's emulator tree turns the card on) | first boot, 2026-11-20, a trial build of that tree (key `edfd323a876b`) with xzii's utility root: the card binds as on the unit, the only card, with no sound line at warning level or above; the program's two playback streams run; the SSIs' and the audio mux's registers read the unit's values to the bit; no `Timeout waiting TX FIFO filling` and no `restart cyclic channel`; each of the three streams takes the one legal request and refuses the eight wrong ones; the record capture, beside the program playing 440 Hz at 0.5 on deck 1, reads 440.000 Hz at 0.25 on both channels with the top byte zero, everything else 118 dB down; the model counts no access the drivers make outside its registers and refuses none (the three it has no register for come from reading an SSI's regmap file in debugfs). The program had one underrun a deck in four minutes on a host at load 7 |
+| In the emulator, a link's clock stopped (2026-11-20, key `69cd70ed3166`, xzii's utility root with its program held off; a raw-ioctl player that polls and a reader that blocks, the model's `clock-1` and `clock-2` held and let go over QMP; host load 5 to 8) | no line about the watch at warning level or above. Deck 1 playback at 128 x 4, its clock held for 8 s: the poll returns `POLLOUT` and `POLLERR`, the write `ESTRPIPE` (86), the stream reads `SUSPENDED`; a prepare each second succeeds, takes four periods and is suspended again 25 to 28 ms after its start, seven times; with the clock back the next prepare has one underrun 8 ms in and then plays to the end. Deck 2 playback the same with its own clock, and the record capture beside it at 1,024 x 8, its reader blocked in the kernel, is told `ESTRPIPE` too (it was told `EIO` before the driver set the wait). One log line an event: `Deck 1 Playback` and `Deck 2 Playback` at 24 ms, `Record Capture` at 186 ms, none for the retries. A writer stopped for a second is told `EPIPE` (32) and a prepare plays on, as were two underruns the host's load caused: an underrun is still an underrun. The model counts no access it refuses |
 
 ## Decisions
 
 | Decision | Because |
 |---|---|
-| The DSP has a codec driver of ours, though it has nothing to control | the generic route cannot say what the links are. `simple-audio-card` takes one codec a link, so a transmitter stub leaves the record output without a stream; and the stubs accept every rate and format while `fsl_ssi` as clock slave accepts a continuous range, so a wrong request was played at the DSP's clock instead of refused. The driver is tables and one check |
+| The DSP has a codec driver of ours, though it has nothing to control | the generic route cannot say what the links are. `simple-audio-card` takes one codec a link, so a transmitter stub leaves the record output without a stream; and the stubs accept every rate and format while `fsl_ssi` as clock slave accepts a continuous range, so a wrong request was played at the DSP's clock instead of refused. The driver is tables, one check and the watch on the streams' pointers |
 | One codec device with a DAI a link, not a device a link | it is one DSP; the cell says which link |
 | Capture is stated on link 1 only | link 0's receive pad goes to a test point. The tree states the board |
 | Two channels exactly | `fsl_ssi` changes the SSI's mode for one channel; the links are stereo |
@@ -285,6 +314,6 @@ from the tables above.
 |---|---|
 
 | The wake from the device is measured over 100 s a run; runs of minutes, and three cases at xzii's newer lane cost, are named as not measured ([The wake from the device](#the-wake-from-the-device)). They need the unit with its owner at it and decide nothing that is waiting | |
-| A link whose clock stops is not told to the program: it infers it from eight periods without room. Wanted: the waiter woken, a state and error distinct from an underrun, and recovery when the clock returns | `audio.clock-stopped` |
+| The stopped-clock signal has run in the emulator only. On the unit the DSP's clock cannot be stopped from the SoC, but its way in can: the audio mux's port for the SSI pointed away by one register write while a stream runs, and back (in RAM, under the unit lease). Until xzii's program takes the signal it still infers a stopped clock itself, from eight periods without room, and gives the device up | `audio.clock-stopped` |
 | The card runs in the emulator on a trial build only: the tree change waits for its turn among the keys and for xzii's check to read the far end's capture in place of the loopback card | `audio.ssi-model` |
 | The service manual's audio sheets (MAIN 6/15, 15/15) are not read | `kernel.schematic-sheets` |

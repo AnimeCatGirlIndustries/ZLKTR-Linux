@@ -44,8 +44,9 @@ estimate = 3
 
 [[task]]
 id = "audio.clock-stopped"
-title = "A link whose clock has stopped is told to the program (notes/clock-stopped.md, agreed with xzii's Audio/Deck): a watch on a running stream's pointer in the codec driver, the stream SUSPENDED and ESTRPIPE after eight periods without a period interrupt, PREPARE to come back; the program's own inference deleted in the same change. Built when the emulator's SSI model can produce it"
-state = "todo"
+title = "A link whose clock has stopped is told to the program (audio spec, A link whose clock has stopped; why it is this signal: notes/clock-stopped.md, agreed with xzii's Audio/Deck): the codec driver watches each running stream's pointer, makes the stream SUSPENDED after eight periods without a period interrupt, its caller is told ESTRPIPE and PREPARE brings it back. In the emulator (2026-11-20, key 69cd70ed3166): both decks' playback and the record capture, the retries, the way back, one log line an event, an underrun still EPIPE. Left: the run on the unit (the audio mux's port pointed away and back, in RAM). xzii's program takes the signal and deletes its own inference in a change of its own"
+state = "active"
+session = "linux-audio"
 phase = "instrument"
 needs = ["audio.ssi-model"]
 estimate = 3
