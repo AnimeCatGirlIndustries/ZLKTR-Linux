@@ -303,3 +303,10 @@ title = "USB MIDI exercised, never yet run on this kernel: the gadget's MIDI fun
 state = "todo"
 phase = "bring-up"
 estimate = 3
+
+[[task]]
+id = "kernel.stock-image"
+title = "The stock 3.0.101 kernel started by loader B's FIT and by kexec from the utility image, behind a shim that turns the tree it is handed into the tags a 3.0 kernel needs (notes/stock-image.md; the build is xzii-services' stock/, nothing of the store or a key changes). What the kernel position reads under it: kernel.unit-controller-registers, kernel.backlight, kernel.key-led-levels, kernel.dts-assumptions, kernel.lan-switch, the USB-A hub's six other registers, the touch controller's reports around a release, and for mculink the power controller's first exchange, the second key and stock's switch-off"
+state = "todo"
+phase = "instrument"
+estimate = 3
