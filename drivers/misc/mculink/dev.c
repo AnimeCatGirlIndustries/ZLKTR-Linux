@@ -513,9 +513,10 @@ static int mculink_power_off(struct sys_off_data *data)
 }
 
 /*
- * A restart: the power controller is sent the wound-down frame, which puts the analogue
- * mute back, and the restart goes on once it has stood its time. Without it the frames
- * simply stop when the SoC resets, with the outputs open.
+ * A restart, or the start of another kernel by kexec: the power controller is sent the
+ * wound-down frame, which puts the analogue mute back, and the restart goes on once it has
+ * stood its time. Without it the frames simply stop when the SoC resets, with the outputs
+ * open. An unbind does the same (mculink_remove()).
  */
 #define MCULINK_WIND_DOWN_MS	150
 
@@ -702,6 +703,15 @@ static void mculink_remove(struct spi_device *spi)
 {
 	struct mculink_dev *d = spi_get_drvdata(spi);
 
+	/* the power controller's last word from this binding is the frame that mutes */
+	mutex_lock(&d->lock);
+	if (mculink_link_going_down(d->index, false, ktime_get_ns())) {
+		mutex_unlock(&d->lock);
+		queue_work(mculink_wq, &d->work);
+		msleep(MCULINK_WIND_DOWN_MS);
+	} else {
+		mutex_unlock(&d->lock);
+	}
 	d->live = false;
 	if (d->line)
 		free_irq(d->irq, d);

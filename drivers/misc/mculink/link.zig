@@ -62,37 +62,18 @@ pub const last_frame_one_at = 109;
 pub const last_frame_mark_at = 111;
 pub const last_frame_mark: u8 = 0x53;
 
-/// The frame the power controller is sent once `power_running_after_ns` have passed since
-/// binding, until something is written to it; before that, zeros as for every kind:
-/// the frame stock's program sends it once settled, byte for byte (its first 112 bytes; the
-/// check and two zeros follow). The power controller holds the machine's analogue mute and
-/// releases it only once the SoC sends it a frame it takes: clocked zeros, every analogue
-/// output stays silent. Which of these bytes it looks at is not known; byte 109 is the one
-/// this frame shares with the last frame. It is not the last frame: byte 111 is 0 here.
+/// The power controller holds the machine's analogue mute. It releases it once the SoC sends
+/// it a frame it takes (stock's settled frame does; clocked zeros, the outputs stay muted),
+/// and the release is the program's to make, by writing that frame to the node when the
+/// deck has full control: released in the first seconds after the links appear, the outputs
+/// open onto a transient that clips (heard on the unit at 0.7 s and at 2.7 s; clean at
+/// 10.7 s and on a settled system). The driver never releases it by itself.
 ///
-/// Why it waits: sent from binding, about 0.7 s into the kernel's start, the release of the
-/// mute was a loud click at the outputs, and after a wait of two seconds it was noise
-/// (both heard on the unit); after ten seconds it was clean, as it is written minutes into
-/// a running system, and as stock is, whose program first sends the frame about eleven
-/// seconds after its kernel starts. What has to have settled is not known: at two seconds
-/// the mixer had held the host for present for less than half a second and the program's
-/// audio streams were not yet running.
-pub const power_running_after_ns: u64 = 10_000_000_000;
-pub const power_running = [_]u8{
-    0x0a, 0x0f, 0x10, 0x00, 0x05, 0x03, 0x00, 0x01, 0x00, 0x00, 0x12, 0x01, 0x06, 0x00, 0x00, 0x01,
-    0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01,
-    0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01,
-    0x00, 0x08, 0x00, 0x01, 0x0a, 0x0f, 0x10, 0x00, 0x05, 0x03, 0x00, 0x01, 0x00, 0x00, 0x12, 0x01,
-    0x06, 0x00, 0x00, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01,
-    0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01,
-    0x15, 0x1e, 0x01, 0x01, 0x00, 0x48, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
-};
-
 /// The frame the power controller is sent when the system is going down, before anything
 /// else: the first frame stock sends it after the power switch goes off (its first 112
 /// bytes; the check and two zeros follow), which stock holds for about 140 ms before the
 /// last frame. With it standing the outputs were heard to go quiet on the unit, and to open
-/// again on the running frame: it is how the analogue mute is put back before the supply
+/// again on the settled frame: it is how the analogue mute is put back before the supply
 /// goes or the SoC resets. Which of its bytes does that is not known.
 pub const power_wound_down = [_]u8{
     0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
@@ -282,8 +263,6 @@ pub const Link = struct {
     /// When the system began to go down (a power-off or a restart): the wound-down frame is
     /// what is sent from here, and at a power-off the last frame once it has stood its time.
     going_down_ns: ?u64 = null,
-    /// When the device was bound: the power controller's running frame waits from here.
-    bound_ns: u64 = 0,
     /// Why the device is not answering; it is answering when there is no reason.
     reason: ?Reason = null,
     /// When the state last changed, and how many frames had been queued by then: the state
@@ -309,7 +288,6 @@ pub const Link = struct {
             .pace = .{ .period_ns = kind.period_ns, .gap_ns = kind.gap_ns },
             .queue = .{ .record_len = header_len + kind.read_len },
             .state_since_ns = now,
-            .bound_ns = now,
             .deliver_next = true,
         };
     }
@@ -350,10 +328,9 @@ pub const Link = struct {
 
     /// What the device does now. `line` is whether its ready line is asserted (a polled
     /// device has none: false). For a transfer, what to send is put in `tx_out`: the power
-    /// controller's last frame when the kernel is powering off; else the frame last written;
-    /// before the first write zeros, and for the power controller its running frame once
-    /// `power_running_after_ns` have passed since binding; clocked for the longer of the two
-    /// lengths.
+    /// controller's wound-down frame and then its last frame when the system is going down;
+    /// else the frame last written, or zeros before the first write; clocked for the longer
+    /// of the two lengths.
     pub fn step(l: *Link, now: u64, line: bool, tx_out: []u8) Step {
         l.pace.line_asserted = line;
         switch (l.pace.decide(now)) {
@@ -383,16 +360,7 @@ pub const Link = struct {
                 // the rest of its frame starts the next transfer and that reply fails its check
                 const n = @max(l.read_len, l.write_len);
                 @memset(tx_out[0..n], 0);
-                if (l.written) {
-                    @memcpy(tx_out[0..l.write_len], l.tx[0..l.write_len]);
-                } else if (l.power and l.write_len == power_running.len + 4 and
-                    now -% l.bound_ns >= power_running_after_ns)
-                {
-                    @memcpy(tx_out[0..power_running.len], &power_running);
-                    const c = crc16(&power_running);
-                    tx_out[power_running.len] = @truncate(c >> 8);
-                    tx_out[power_running.len + 1] = @truncate(c);
-                }
+                if (l.written) @memcpy(tx_out[0..l.write_len], l.tx[0..l.write_len]);
                 return .{ .transfer = n };
             },
             .wait => |wake| return .{ .idle = wake },
@@ -723,41 +691,21 @@ test "a full queue drops the oldest and the gap shows in the sequence" {
     try testing.expectEqual(@as(usize, queue_frames), n);
 }
 
-test "the power controller is sent zeros, then stock's running frame once the wait from binding is over, and what is written to it after that" {
-    const after = power_running_after_ns;
+test "the power controller is sent zeros until something is written to it: the driver never releases the mute by itself" {
     var l: Link = .{};
-    l.init(power, 5 * ms);
+    l.init(power, 0);
     var tx: [max_frame]u8 = @splat(0xff);
-    // zeros from binding until the wait is over
-    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(5 * ms, false, &tx));
-    try testing.expectEqualSlices(u8, &@as([116]u8, @splat(0)), tx[0..116]);
-    _ = l.done(true, &replyOf(power, 1), 5 * ms, 0, 5 * ms);
-    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(5 * ms + after - 2 * ms, false, &tx));
-    try testing.expectEqualSlices(u8, &@as([116]u8, @splat(0)), tx[0..116]);
-    _ = l.done(true, &replyOf(power, 1), 5 * ms + after - 2 * ms, 0, 5 * ms + after - 2 * ms);
-    // then the frame as stock sent it on the unit, check included (0x8824), then two zeros
-    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(5 * ms + after, false, &tx));
-    try testing.expectEqualSlices(u8, &power_running, tx[0..112]);
-    try testing.expectEqualSlices(u8, &[_]u8{ 0x88, 0x24, 0x00, 0x00 }, tx[112..116]);
-    try testing.expect(checkPasses(tx[0..116], 112));
-    // not the frame that takes the supply away
-    try testing.expectEqual(@as(u8, 1), tx[last_frame_one_at]);
-    try testing.expectEqual(@as(u8, 0), tx[last_frame_mark_at]);
-    _ = l.done(true, &replyOf(power, 1), 5 * ms + after, 0, 5 * ms + after);
-    // every transfer until something is written
-    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(after + 20 * ms, false, &tx));
-    try testing.expectEqualSlices(u8, &power_running, tx[0..112]);
-    _ = l.done(true, &replyOf(power, 1), after + 20 * ms, 0, after + 20 * ms);
+    // zeros from binding, however long nothing is written
+    for ([_]u64{ 0, 10_000 * ms, 3_600_000 * ms }) |t| {
+        try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(t, false, &tx));
+        try testing.expectEqualSlices(u8, &@as([116]u8, @splat(0)), tx[0..116]);
+        _ = l.done(true, &replyOf(power, 1), t, 0, t);
+    }
     // then the written frame, as for every kind
     var frame: [116]u8 = @splat(0x33);
-    try testing.expectEqual(Link.Write.taken, l.write(&frame, after + 21 * ms));
-    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(after + 30 * ms, false, &tx));
+    try testing.expectEqual(Link.Write.taken, l.write(&frame, 3_600_001 * ms));
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(3_600_010 * ms, false, &tx));
     try testing.expectEqualSlices(u8, &frame, tx[0..116]);
-    // and the last frame still wins at power-off
-    _ = l.done(true, &replyOf(power, 1), after + 30 * ms, 0, after + 30 * ms);
-    l.powering_off = true;
-    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(after + 40 * ms, false, &tx));
-    try testing.expectEqual(last_frame_mark, tx[last_frame_mark_at]);
 }
 
 test "going down: the wound-down frame first, for its time, then at a power-off the last frame; at a restart the wound-down frame stands" {
