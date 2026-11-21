@@ -241,11 +241,14 @@ buffer for its core was left small and lost the first 12,159.
 | On core 3 below the deck threads' priority, every period costs two more switches: the woken deck thread pre-empts the interrupt's thread, waits for the stream's lock that thread still holds, and runs again when it lets go. The median is 40 us worse, the tail better than core 0's | the interrupt on the audio core is only worth having with its thread above the deck threads |
 | On core 3 above the deck threads the median is core 0's and the worst is half of it, at both periods; with a stick read beside it the worst is a third of core 0's and the 99.9th percentile 165 us against about 500 | the best of the four, and by more under load |
 
-Not measured: runs of minutes; two periods with the stick's device read beside playing decks.
-That is the measurement the buffer's size waits for
-(`audio.wake-path`). The interrupt's core and its thread's priority are set at run time
-(`/proc/irq/<n>/smp_affinity_list`, the scheduler's call) and are the supervisor's policy
-(`supervisor.rt-policy`); nothing in the tree states them.
+Not measured: runs of minutes; two periods with the stick's device read beside playing decks;
+eight lanes a deck with a slider off its hold after xzii's run-at-a-time reads; a traced
+two-period run on the shared core at that new lane cost.
+None of them holds anything up: the interrupt's core and its thread's priority are decided
+(core 3, above the deck threads) and set at start by the supervisor at run time
+(`/proc/irq/<n>/smp_affinity_list`, the scheduler's call; xzii's `supervisor.rt-policy`);
+nothing in the tree states them. The buffer the program asks for is the program's to choose
+from the tables above.
 
 ## Limits and budgets
 
@@ -281,7 +284,7 @@ That is the measurement the buffer's size waits for
 | Gap | Task |
 |---|---|
 
-| The wake from the device is measured with idle decks and with one, four and eight lanes a deck playing, at four periods a buffer and at two, on a shared core and with a core a deck ([The wake from the device](#the-wake-from-the-device)), 100 s a run: runs of minutes are to measure. No affinity or priority is stated for the SDMA interrupt in what ships today, and a stick being read then triples the worst wake; the supervisor is to set both (`supervisor.rt-policy`) | `audio.wake-path`; `supervisor.rt-policy` |
+| The wake from the device is measured over 100 s a run; runs of minutes, and three cases at xzii's newer lane cost, are named as not measured ([The wake from the device](#the-wake-from-the-device)). They need the unit with its owner at it and decide nothing that is waiting | |
 | A link whose clock stops is not told to the program: it infers it from eight periods without room. Wanted: the waiter woken, a state and error distinct from an underrun, and recovery when the clock returns | `audio.clock-stopped` |
 | The card runs in the emulator on a trial build only: the tree change waits for its turn among the keys and for xzii's check to read the far end's capture in place of the loopback card | `audio.ssi-model` |
 | The service manual's audio sheets (MAIN 6/15, 15/15) are not read | `kernel.schematic-sheets` |

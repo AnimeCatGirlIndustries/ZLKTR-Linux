@@ -36,9 +36,8 @@ estimate = 2
 
 [[task]]
 id = "audio.wake-path"
-title = "The period interrupt to a deck thread running. Measured (audio spec, The wake from the device) at the release build's 128 frames, four periods and two, with idle decks and with one, four and eight lanes a deck playing, on a shared core and with a core a deck: the wake is about 55 to 60 us at the median whatever plays; the worst as shipped is 687 us with decks playing and 945 us with a stick read; with the interrupt on core 3 above the deck threads and a core a deck, 207 us. Two periods held at eight lanes a deck with a core a deck. Left: runs of minutes"
-state = "active"
-session = "linux-audio"
+title = "The period interrupt to a deck thread running, measured on the unit (audio spec, The wake from the device) at the release build's 128 frames, four periods and two, with idle decks and with one, four and eight lanes a deck playing, on a shared core and with a core a deck: about 55 to 60 us at the median whatever plays; the worst as shipped 687 us with decks playing and 945 us with a stick read; 207 us with the interrupt on core 3 above the deck threads and a core a deck. It decided the interrupt's core and priority (the supervisor sets them) and showed two periods a buffer within reach. Not measured, named in the spec: runs of minutes; eight lanes with a slider off its hold after xzii's lane change; a traced two-period run on the shared core at the new lane cost"
+state = "done"
 phase = "bring-up"
 needs = ["audio.codec"]
 estimate = 3
