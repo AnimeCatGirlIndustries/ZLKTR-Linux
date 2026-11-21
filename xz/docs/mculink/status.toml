@@ -113,7 +113,7 @@ estimate = 5
 
 [[task]]
 id = "mculink.power-running"
-title = "The analogue mute is the program's to release, by writing stock's settled frame to the power controller when the deck has full control; the driver sends zeros until then, and the wound-down frame before a power-off, a restart, a kexec and an unbind. Found on the unit: a driver default released it from binding and after two seconds with a transient that clips, after ten seconds clean. To do: xzii's program writing the frame (its change, with this kernel); the going-down frames heard on the unit; what the clean release needs, from the first transfers of a start"
+title = "The machine's outputs are the deck program's to bring up and take down, through the outputs call on the power controller's node; the driver sends neither frame of its own accord, at binding or going down. Found on the unit: a driver default released the mute from binding and after two seconds with a transient that clips, after ten seconds clean; the wound-down frame mutes. To do: the call heard on the unit; xzii's program using it (its change, with this kernel)"
 state = "active"
 session = "linux"
 phase = "bring-up"

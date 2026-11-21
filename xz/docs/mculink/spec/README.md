@@ -65,8 +65,8 @@ tested on the host); the numbers and the reasons are in
 |---|---|
 | A polled device (`power`, `panel`) transfers every 2 ms from the moment it binds | no line is looked at |
 | A gated device (`mixer`, the jogs) transfers while its ready line is asserted, at least 1 ms apart | a line that stays asserted paces itself; idle, it costs nothing. A frame written while the line is not asserted waits for it, and after 500 ms the device is not answering |
-| What is sent | on every transfer the longer of the two lengths: zeros until the first write, then the frame last written; going down, the power controller's wound-down and last frames |
-| The analogue mute | the power controller holds the machine's analogue mute and releases it only once the SoC sends it a frame it takes: clocked zeros, every analogue output stays silent, master and headphones alike, whatever the DSP mixes; sent stock's settled frame, they open. The driver never sends that frame by itself: the release is the program's, by writing the frame to `/dev/mcu-power` when the deck has full control (the owner's decision, 2026-11-20). Released in the first seconds after the links appear the outputs open onto a transient that clips (heard on the unit at 0.7 s and at 2.7 s after the kernel's start; clean at 10.7 s, and on a settled system, where the release is the faintest tick of the mute itself). So a kernel with no program, recovery included, leaves the outputs muted |
+| What is sent | on every transfer the longer of the two lengths: zeros until the first write, then the frame last written (for the power controller, written or asked for by the outputs call); at the kernel's power-off, the power controller's last frame |
+| The machine's outputs | the power controller holds the machine's analogue mute: with stock's settled frame standing on its link the outputs are open; clocked zeros, or sent stock's wound-down frame, they are muted, master and headphones alike, whatever the DSP mixes. Bringing them up and taking them down is the deck program's alone, when the deck is ready and when it ends (the owner's decision, 2026-11-20): the driver sends neither frame of its own accord, not at binding and not when the system goes down, and the supervisor does not either. The driver gives the program the call for it ([the outputs call](#the-outputs-call)), so stock's bytes are in one place. A kernel with no program, recovery included, leaves the outputs muted |
 | One reader a node | a second open for reading is refused (`EBUSY`): records leave one queue and an open resets what its reader has been told. Writers are not counted, so one thread may read while another writes, on one shared file or two |
 | When a write is taken | only while no frame written before it waits to go out: the node is writable (`EPOLLOUT`) exactly then; a non-blocking write is refused with `EAGAIN` and a blocking one waits. So each written frame goes out once, in the order written, and a writer that waits in its ring for `EPOLLOUT` is paced by the bus |
 | A reply is checked | CRC-16/X-25; one that fails is counted and not queued. The first exchange after binding is not counted |
@@ -114,8 +114,7 @@ links have been driven through `spidev` only (`mculink.on-unit`).
 | Polled kinds deliver changes only | a reply equal to the last delivered one is not queued; one is always delivered after an open. `seq` counts delivered records, so a gap still means records lost. Neither polled reply holds a counter of the microcontroller's own (the `power` reply is constant at rest) |
 | Gated kinds | every reply is delivered |
 | The power switch | byte 27 of the `power` reply (`01` on, `00` off). The driver reports it as `KEY_POWER` on an input device and as the node's `switch` attribute (`/sys/class/misc/mcu-power/switch`: `on`, `off`, or `unknown` before the first good reply), for a program that has to tell a switch-off from another stop |
-| Going down | at the kernel's power-off, at a restart, at the start of another kernel by kexec, and when the power controller's node is unbound, the power controller is first sent the wound-down frame (`power_wound_down` in `link.zig`: the first frame stock sends it after the power switch goes off), which puts the analogue mute back: with it standing the outputs were heard to go quiet on the unit. It stands 150 ms (stock: about 140), then a restart, a kexec or an unbind goes on, and a power-off sends the last frame. So the driver's last word is always the frame that mutes, whatever the program wrote; the program and the supervisor mute first on their own stop paths. A panic or a watchdog reset sends neither |
-| The last frame | when the kernel powers off, after the wound-down frame, the driver sends the frame after which the power controller removes the supply (all zeros but bytes 109 = `01`, 111 = `0x53`, and its check in 112 and 113) on every transfer until the supply goes |
+| The last frame | when the kernel powers off the driver sends the frame after which the power controller removes the supply (all zeros but bytes 109 = `01`, 111 = `0x53`, and its check in 112 and 113) on every transfer until the supply goes |
 
 In the emulator a polled microcontroller is a model that answers every transfer with its
 present reply, as the real one does, and hands the test only the sent frames that differ
@@ -273,6 +272,20 @@ debugging options (lock checking, KASAN) on.
 | Payload-only writes, a 16-byte header on reads | a write has nothing to say but the frame; a read needs the time and the sequence |
 | No mock in the driver | a fake device belongs to the emulator, where it exercises the real interrupt and transfer path |
 
+### The outputs call
+
+On `/dev/mcu-power` only (any other node: `ENOTTY`), two `ioctl`s whose argument points at a
+32-bit integer:
+
+| Call | Number | Does |
+|---|---|---|
+| `MCULINK_IOC_OUTPUTS` | `_IOW(0xd8, 1, int)` = `0x4004d801` | writes 1 (up) or 0 (down); the file must be open for writing (`EBADF`), another value is `EINVAL`. Up: stock's settled frame (`power_running` in `link.zig`, with its check) becomes what is sent, from the next poll and on every one after. Down: stock's wound-down frame (`power_wound_down`), the same way. Either replaces whatever stood before, at once |
+| `MCULINK_IOC_OUTPUTS_STATE` | `_IOR(0xd8, 2, int)` = `0x8004d802` | reads what was last asked: 1 up, 0 down, -1 nothing since the node was bound, or a frame written to the node has since replaced it. After a rebind it is -1 and zeros are on the link: the outputs are down and the program brings them up again |
+
+A frame written to the node still replaces what the call set, as for every kind; the program
+writes none to the power controller today. The call returns when the frame is set, not when it
+has gone out: the power controller is polled about every 2.8 ms.
+
 ### The first transfers after binding
 
 With debugfs (the utility variant), the driver keeps every transfer of each link from binding
@@ -287,7 +300,7 @@ comes up against the kernel's clock, is seen nowhere else.
 | `u32` | the transfer's number from 0 |
 | `u16` | the reply's length (the kind's read length) |
 | `u8` | 1 if the transfer went |
-| `u8` | 1 if what was sent was not all zeros (a written frame, or a going-down frame) |
+| `u8` | 1 if what was sent was not all zeros |
 | the reply | the read length, as received, check or no check |
 
 At a transfer a millisecond the mixer's and the jogs' 16,384 are about sixteen seconds; the
@@ -297,7 +310,7 @@ power controller's and the panel's, polled every 2 ms, about thirty-three.
 
 | Gap | Task |
 |---|---|
-| The wound-down frame before a power-off and a restart is built and host-tested, not yet run: that the outputs go quiet cleanly at a power-off and at a restart is to hear on the unit. Which of its bytes puts the mute back is not known (bytes 49 and 97 are the two that differ from the running frame and are not plainly lights) | `mculink.power-running` |
+| The outputs call is built and host-tested, not yet run: up and down heard on the unit through it, and the program's side (xzii) using it. At the kernel's power-off the driver still sends the last frame, which removes the supply, with whatever the program left standing before it; that the program's down comes first is the program's. Which bytes of either frame the power controller looks at is not known (against the settled frame the wound-down one differs, beyond the lights, in bytes 49 and 97) | `mculink.power-running` |
 | The mixer's reply holds byte 0 = `08` while it takes the host for present: `08` under stock from its first frame; on our kernel dropped by one transfer of zeros and back about a second (694 transfers) after the program's frames begin. Read from one warm start; what the mixer and the DSP do from a cold power-on is not recorded | `mculink.on-unit` |
 | The release of the analogue mute on the unit (2026-11-20): by stock's settled frame written by hand, clean; sent by a driver default from binding (key `d02e8f4d5340`, 0.7 s) and two seconds after it (key `ef19b3434062`, 2.697 s), a transient that clips; ten seconds after it (key `b8c59330478a`), clean, the tone heard with nothing written by hand; on a settled system with no stream open, the faintest tick. At the two-second release the mixer's reply had held byte 0 = `08` for 0.45 s and the program's streams were not running; the power controller's reply did not change at any release. What the clean release needs is not known; the driver has no default now and the program releases when the deck has full control. Stock's own time for its first whole frame: 11.07 s and about 11.27 s after its kernel starts. Which bytes of the settled frame matter, and whether zeros put the mute back, are not known | `mculink.power-running` |
 | What each frame holds is the program's, not this driver's; the fields found so far are in the [panel protocol reference](../../../../../xzii/docs/boards/xdj-xz/panel-protocol.md) | `mculink.frame-layouts` |
