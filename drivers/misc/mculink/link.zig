@@ -71,10 +71,12 @@ pub const last_frame_mark: u8 = 0x53;
 /// this frame shares with the last frame. It is not the last frame: byte 111 is 0 here.
 ///
 /// Why it waits: sent from binding, about 0.7 s into the kernel's start, the release of the
-/// mute was a loud click at the outputs (heard on the unit); written minutes into a running
-/// system it was clean, and stock, whose program first sends it about ten seconds after its
-/// kernel starts, does not click. What has to have settled by then is not known.
-pub const power_running_after_ns: u64 = 10_000_000_000;
+/// mute was a loud click at the outputs (heard on the unit); after a wait of ten seconds it
+/// was clean, as it is written minutes into a running system, and as stock is, whose
+/// program first sends the frame about eleven seconds after its kernel starts. Two seconds
+/// is the owner's choice of a shorter wait to try; what has to have settled, and so the
+/// least wait that is clean, is not known.
+pub const power_running_after_ns: u64 = 2_000_000_000;
 pub const power_running = [_]u8{
     0x0a, 0x0f, 0x10, 0x00, 0x05, 0x03, 0x00, 0x01, 0x00, 0x00, 0x12, 0x01, 0x06, 0x00, 0x00, 0x01,
     0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01,
