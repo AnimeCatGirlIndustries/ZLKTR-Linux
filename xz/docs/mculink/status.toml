@@ -121,7 +121,7 @@ estimate = 2
 
 [[task]]
 id = "mculink.standby"
-title = "A path for standby (the owner's wish, not to build now): the machine's second key (WAKEUP_KEY, with its light, both at the power controller) as an event to the program, which then takes the outputs down (the analogue mute covers the external inputs too), turns the display off and stops acting on controls and lights, the SoC staying powered; and back on the next press. From the driver it needs only the key, if the power controller's reply carries it: to read on the unit by pressing it while the node's replies are read (a reply is delivered when it changes). The outputs call and the power-off are already separate, so nothing built today stands in its way"
+title = "A path for standby (the owner's wish, not to build now): the machine's second key (WAKEUP_KEY, with its light, both at the power controller) as an event to the program, which then takes the outputs down (the analogue mute covers the external inputs too), turns the display off and stops acting on controls and lights, the SoC staying powered; and back on the next press. From the driver it needs only the key, if the power controller's reply carries it: to read on the unit by pressing it while the node's replies are read (a reply is delivered when it changes). The outputs call and the power-off are already separate, so nothing built today stands in its way. Known from the stock program's switch-off (Mixer's reading of the logs): its order is backlight off, the deck's key lights off, the wound-down frame, then the last frame; no sequence for the mixer section's lights is known, and the second key was never pressed in a capture, so its bytes and stock's standby sequence are both unknown"
 state = "todo"
 phase = "instrument"
 estimate = 2
