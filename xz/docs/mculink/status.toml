@@ -128,8 +128,7 @@ estimate = 2
 
 [[task]]
 id = "mculink.changes-only"
-title = "Every kind delivers a reply only when it differs from the last one delivered (and one after every open), as the polled kinds do today: the mixer's node is readable about 690 times a second with the mixer at rest, and its reader is to be a real-time thread (xzii's timing spec). On the unit's records the mixer's reply changed twice in 16,384 transfers and the jogs' not at all at rest. One condition in Link.done; the record format does not change, the cadence of records does, so it is agreed with every reader (the mixer's, the jogs', xzii's link cases) and lands with xzii's side; a reader that wants the transfer count takes it from the counters (the write ring's header, or debugfs until then)"
-state = "active"
-session = "linux"
+title = "Every kind delivers a reply only when it differs from the last one delivered (and one after every open), as the polled kinds do today: the mixer's node is readable about 690 times a second with the mixer at rest, and its reader is to be a real-time thread (xzii's timing spec). On the unit's records the mixer's reply changed twice in 16,384 transfers and the jogs' not at all at rest. One condition in Link.done; the record format does not change, the cadence of records does, so it is agreed with every reader (the mixer's, the jogs', xzii's link cases) and lands with xzii's side; a reader that wants the transfer count takes it from the counters (the write ring's header, or debugfs until then). Built (key `781726468ef7`, xz-linux `67d52eb18122`), with the codec's stopped-clock signal in the same key; xzii's whole check on it passed (331, none failed, 2026-11-21) and it is on xzii's main (`ddc21902`). Not recorded: whether a moving platter's reply changes at every transfer"
+state = "done"
 phase = "bring-up"
 estimate = 1
