@@ -87,7 +87,9 @@ void mculink_link_remove(u32 index);
 int mculink_link_step(u32 index, u64 now, bool line, u8 *tx_out, s64 *wake_ns);
 int mculink_link_done(u32 index, bool ok, const u8 *rx, u64 start, u64 edge, u64 after);
 int mculink_link_switch(u32 index);
-bool mculink_link_going_down(u32 index, bool off, u64 now);
+bool mculink_link_power_off(u32 index);
+int mculink_link_outputs(u32 index, bool up);
+int mculink_link_outputs_state(u32 index);
 int mculink_link_write(u32 index, const u8 *frame, u32 len, u64 now);
 bool mculink_link_writable(u32 index);
 int mculink_link_read(u32 index, u8 *out, u32 cap);
@@ -441,6 +443,55 @@ static __poll_t mculink_poll(struct file *file, poll_table *wait)
 	       (mculink_link_readable(d->index) ? EPOLLIN | EPOLLRDNORM : 0);
 }
 
+/*
+ * The machine's outputs, on the power controller's node only: the program's call to bring
+ * them up (the running frame stands on the link) or take them down (the wound-down frame),
+ * and to read back which it last asked for. The driver sends neither of its own accord.
+ *
+ *   MCULINK_IOC_OUTPUTS        write an int: 1 up, 0 down; the file must be open for writing
+ *   MCULINK_IOC_OUTPUTS_STATE  read an int: 1 up, 0 down, -1 nothing asked since binding (or
+ *                              a frame written to the node has replaced what was asked for)
+ */
+#define MCULINK_IOC_OUTPUTS		_IOW(0xd8, 1, __s32)
+#define MCULINK_IOC_OUTPUTS_STATE	_IOR(0xd8, 2, __s32)
+
+static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+{
+	struct mculink_file *f = file->private_data;
+	struct mculink_dev *d = f->dev;
+	__s32 v;
+	int ret;
+
+	if (cmd != MCULINK_IOC_OUTPUTS && cmd != MCULINK_IOC_OUTPUTS_STATE)
+		return -ENOTTY;
+	if (cmd == MCULINK_IOC_OUTPUTS) {
+		if (!(file->f_mode & FMODE_WRITE))
+			return -EBADF;
+		if (get_user(v, (__s32 __user *)arg))
+			return -EFAULT;
+		if (v != 0 && v != 1)
+			return -EINVAL;
+	}
+	if (!mculink_file_live(f))
+		return -ENODEV;
+	mutex_lock(&d->lock);
+	if (cmd == MCULINK_IOC_OUTPUTS) {
+		ret = mculink_link_outputs(d->index, v);
+	} else {
+		v = mculink_link_outputs_state(d->index);
+		ret = 0;
+	}
+	mutex_unlock(&d->lock);
+	if (ret)
+		return -ENOTTY;	/* not the power controller's node */
+	if (cmd == MCULINK_IOC_OUTPUTS) {
+		/* a polled device: the frame goes out with the next transfer */
+		queue_work(mculink_wq, &d->work);
+		return 0;
+	}
+	return put_user(v, (__s32 __user *)arg) ? -EFAULT : 0;
+}
+
 static const struct file_operations mculink_fops = {
 	.owner = THIS_MODULE,
 	.open = mculink_open,
@@ -448,6 +499,8 @@ static const struct file_operations mculink_fops = {
 	.read = mculink_read,
 	.write = mculink_write,
 	.poll = mculink_poll,
+	.unlocked_ioctl = mculink_ioctl,
+	.compat_ioctl = compat_ptr_ioctl,
 };
 
 static int mculink_counters_show(struct seq_file *m, void *v)
@@ -496,9 +549,9 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 	struct mculink_dev *d = data->cb_data;
 
 	mutex_lock(&d->lock);
-	mculink_link_going_down(d->index, true, ktime_get_ns());
+	mculink_link_power_off(d->index);
 	mutex_unlock(&d->lock);
-	dev_info(&d->spi->dev, "power-off: the wound-down frame, then the last frame, are going to the power controller\n");
+	dev_info(&d->spi->dev, "power-off: the last frame is going to the power controller\n");
 	queue_work(mculink_wq, &d->work);
 	msleep(MCULINK_POWER_OFF_WAIT_MS);
 	dev_err(&d->spi->dev, "power-off: the supply is still on after %d ms\n", MCULINK_POWER_OFF_WAIT_MS);
@@ -509,26 +562,6 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
  * work is done in the prepare step above, which may sleep. */
 static int mculink_power_off(struct sys_off_data *data)
 {
-	return NOTIFY_DONE;
-}
-
-/*
- * A restart, or the start of another kernel by kexec: the power controller is sent the
- * wound-down frame, which puts the analogue mute back, and the restart goes on once it has
- * stood its time. Without it the frames simply stop when the SoC resets, with the outputs
- * open. An unbind does the same (mculink_remove()).
- */
-#define MCULINK_WIND_DOWN_MS	150
-
-static int mculink_restart_prepare(struct sys_off_data *data)
-{
-	struct mculink_dev *d = data->cb_data;
-
-	mutex_lock(&d->lock);
-	mculink_link_going_down(d->index, false, ktime_get_ns());
-	mutex_unlock(&d->lock);
-	queue_work(mculink_wq, &d->work);
-	msleep(MCULINK_WIND_DOWN_MS);
 	return NOTIFY_DONE;
 }
 
@@ -658,10 +691,6 @@ static int mculink_probe(struct spi_device *spi)
 		if (!ret)
 			ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF,
 							    SYS_OFF_PRIO_DEFAULT, mculink_power_off, d);
-		if (!ret)
-			ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_RESTART_PREPARE,
-							    SYS_OFF_PRIO_DEFAULT,
-							    mculink_restart_prepare, d);
 		if (ret) {
 			dev_err_probe(dev, ret, "the power-off handler\n");
 			if (d->line)
@@ -703,15 +732,6 @@ static void mculink_remove(struct spi_device *spi)
 {
 	struct mculink_dev *d = spi_get_drvdata(spi);
 
-	/* the power controller's last word from this binding is the frame that mutes */
-	mutex_lock(&d->lock);
-	if (mculink_link_going_down(d->index, false, ktime_get_ns())) {
-		mutex_unlock(&d->lock);
-		queue_work(mculink_wq, &d->work);
-		msleep(MCULINK_WIND_DOWN_MS);
-	} else {
-		mutex_unlock(&d->lock);
-	}
 	d->live = false;
 	if (d->line)
 		free_irq(d->irq, d);
