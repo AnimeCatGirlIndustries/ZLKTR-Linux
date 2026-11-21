@@ -5,7 +5,7 @@ the rule itself is the spec's
 ([A link whose clock has stopped](../spec/README.md#a-link-whose-clock-has-stopped)), and this
 note keeps why it is that rule and what was not chosen. Task: `audio.clock-stopped`. The
 kernel's side came with the emulator's SSI model, which can stop a link's clock; the program's
-side is xzii's change after it, and deletes what the program infers today.
+side is xzii's change after it (its main `7b2724ff`), which deleted what the program inferred.
 
 ## Why
 
@@ -53,7 +53,7 @@ and stops.
 
 | Question | Answer |
 |---|---|
-| Before the emulator's SSI model, or with it | with it: a signal the emulator cannot produce is code its check never runs, and two ways of knowing would stand for good. The program's inference and its second look are deleted by xzii's change that takes the signal |
+| Before the emulator's SSI model, or with it | with it: a signal the emulator cannot produce is code its check never runs, and two ways of knowing would stand for good. The program's inference and its second look were deleted by xzii's change that takes the signal |
 | Eight of the stream's own periods, or a fixed time | the stream's periods; a fixed time is wrong for one of the program's two builds whichever is picked |
 | After `ESTRPIPE` | the deck prepares and retries by itself, once a second: a DSP its microcontroller restarted is the case that comes back |
 | Is `tstamp` enough to state the time | yes; no count |
