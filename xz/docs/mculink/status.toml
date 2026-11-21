@@ -113,7 +113,7 @@ estimate = 5
 
 [[task]]
 id = "mculink.power-running"
-title = "The power controller is sent stock's running frame after a wait from binding, which releases the machine's analogue mute: from binding (0.7 s) with a loud click (key d02e8f4d5340); after ten seconds clean, the tone heard with nothing written by hand (key b8c59330478a); after two seconds noise (key ef19b3434062); ten is what the driver has. Open: what the clean release needs (a release with no stream open on a settled unit separates the program's streams from the mixer settling), and the wound-down frame before a power-off and a restart, built and to hear on the unit; then, on Colin's word, which bytes matter and whether the mute returns when the frames stop"
+title = "The analogue mute is the program's to release, by writing stock's settled frame to the power controller when the deck has full control; the driver sends zeros until then, and the wound-down frame before a power-off, a restart, a kexec and an unbind. Found on the unit: a driver default released it from binding and after two seconds with a transient that clips, after ten seconds clean. To do: xzii's program writing the frame (its change, with this kernel); the going-down frames heard on the unit; what the clean release needs, from the first transfers of a start"
 state = "active"
 session = "linux"
 phase = "bring-up"
