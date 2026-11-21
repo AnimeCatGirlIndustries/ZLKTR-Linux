@@ -126,6 +126,8 @@ static DEFINE_MUTEX(devs_lock);		/* probe and remove pick and release slots */
 static struct workqueue_struct *mculink_wq;
 static struct dentry *mculink_debugfs;
 
+static void mculink_first_keep(struct mculink_dev *d, bool ok, u64 after, int len);
+
 /*
  * The compiler's memory helpers for link.o. On 32-bit ARM, code not built by the kernel's
  * own compiler flags calls these EABI names for a copy or a fill; the kernel has memcpy and
