@@ -87,7 +87,7 @@ void mculink_link_remove(u32 index);
 int mculink_link_step(u32 index, u64 now, bool line, u8 *tx_out, s64 *wake_ns);
 int mculink_link_done(u32 index, bool ok, const u8 *rx, u64 start, u64 edge, u64 after);
 int mculink_link_switch(u32 index);
-bool mculink_link_power_off(u32 index);
+bool mculink_link_going_down(u32 index, bool off, u64 now);
 int mculink_link_write(u32 index, const u8 *frame, u32 len, u64 now);
 bool mculink_link_writable(u32 index);
 int mculink_link_read(u32 index, u8 *out, u32 cap);
@@ -496,9 +496,9 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 	struct mculink_dev *d = data->cb_data;
 
 	mutex_lock(&d->lock);
-	mculink_link_power_off(d->index);
+	mculink_link_going_down(d->index, true, ktime_get_ns());
 	mutex_unlock(&d->lock);
-	dev_info(&d->spi->dev, "power-off: the last frame is going to the power controller\n");
+	dev_info(&d->spi->dev, "power-off: the wound-down frame, then the last frame, are going to the power controller\n");
 	queue_work(mculink_wq, &d->work);
 	msleep(MCULINK_POWER_OFF_WAIT_MS);
 	dev_err(&d->spi->dev, "power-off: the supply is still on after %d ms\n", MCULINK_POWER_OFF_WAIT_MS);
@@ -509,6 +509,25 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
  * work is done in the prepare step above, which may sleep. */
 static int mculink_power_off(struct sys_off_data *data)
 {
+	return NOTIFY_DONE;
+}
+
+/*
+ * A restart: the power controller is sent the wound-down frame, which puts the analogue
+ * mute back, and the restart goes on once it has stood its time. Without it the frames
+ * simply stop when the SoC resets, with the outputs open.
+ */
+#define MCULINK_WIND_DOWN_MS	150
+
+static int mculink_restart_prepare(struct sys_off_data *data)
+{
+	struct mculink_dev *d = data->cb_data;
+
+	mutex_lock(&d->lock);
+	mculink_link_going_down(d->index, false, ktime_get_ns());
+	mutex_unlock(&d->lock);
+	queue_work(mculink_wq, &d->work);
+	msleep(MCULINK_WIND_DOWN_MS);
 	return NOTIFY_DONE;
 }
 
@@ -638,6 +657,10 @@ static int mculink_probe(struct spi_device *spi)
 		if (!ret)
 			ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF,
 							    SYS_OFF_PRIO_DEFAULT, mculink_power_off, d);
+		if (!ret)
+			ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_RESTART_PREPARE,
+							    SYS_OFF_PRIO_DEFAULT,
+							    mculink_restart_prepare, d);
 		if (ret) {
 			dev_err_probe(dev, ret, "the power-off handler\n");
 			if (d->line)
