@@ -86,13 +86,38 @@ the watchdog, the shim finds it off, nothing resets the unit, and the way out is
 
 | For | What | Route |
 |---|---|---|
-| Mixer, Timing | the power controller's frames and replies at start and in use (the fields, whether the mute returns when frames stop); the mixer's frame and reply with tempo moved, beat effects and quantize on and off | start: power cycle; in use: any |
+| Mixer, Timing (T6), UI/Interaction | one sitting at the panel, below | any: a kexec |
+| Mixer | what stock's driver sends the power controller and the mixer once its program is stopped (`SIGSTOP`), then killed, with the test sound playing and the owner listening for the mute | any, a load of its own: it ends the program |
+| Mixer | shutdown by the power switch, stock running: every link to the last transfer. Nothing survives the supply (no pstore in the 3.0 configuration), so the tail is what reaches the host over SSH; the tool's stream mode carries only the power link and the GPIO writes today | any, a load of its own: it ends the unit's run |
+| Mixer | from cold, the trace from stock's driver binding to its program's first frame: the mixer's replies over that stretch (whether its states step on clocking alone), and the power controller's frame changing to the running one beside the program's display ioctls (a kprobe or the syscall tracer, by hand). Needs the hooks on from boot: `trace_event=` and `trace_buf_size=` on the carrier tree's line, which the 3.0 kernel takes (its source) and the root's early step already saves; untried | power cycle |
 | mculink (`mculink.power-running`, `.on-unit`, `.standby`) | when stock's first whole frame goes out and what it waited for (reply byte 7; about 10.97 s of kernel time under the factory start); the mixer's byte 0 and the jogs' first exchange from cold; the second key and stock's switch-off sequence with the power link traced | power cycle; the key: any |
 | UI/Interaction (`bench.output-map`) | what stock writes for each visible output state: every link's transmit frame and the GPIO writes for the twelve key lights, read live over SSH while each state is set at the panel and labelled as it happens; stock's screens grabbed while navigating. `tools/stock_capture.py` and `tools/stock_screen.py` already do both. The control map and the touch pressure are read under our kernel | any |
 | Audio (the kernel audio session; Audio/Deck's own list is not yet asked) | whether the DSP's link clocks ever stop or change rate in ordinary use: each playback stream's pointer and state from `/proc/asound`, once a second, against the SoC's clock, while the stock program is taken through its states (idle, a deck playing, each mode that could touch the audio path, standby, a stick out and in); one line a state. Optional: from a cold start, when each link's pointer first moves and whether the stock program had its streams open before. `SIER` and `SFCSR` of both SSIs with the program playing, only if the kept register block lacks them. Nothing but `/proc/asound`, a clock and `/dev/mem` reads | any; the optional one: power cycle |
 | kernel (`kernel.unit-controller-registers`) | the SPI and I2C controllers' and the graphics cores' registers with the stock program stopped. The NAND controller's registers have never been read off the unit under any software (asked of every project, 2026-11-21): the layout words are settled by the unit's raw pages, and a read would add the timing and control words stock runs with. No profile here has stock's NAND driver; the read, if wanted, is on the shipped kernel behind the shim (it has no `System.map`: its bounds from the captured symbol table), with the two clock gates held on for the read and no NAND command, the owner's word for that run by name | any |
 | kernel (`kernel.backlight`, `.key-led-levels`, `.dts-assumptions`, `.lan-switch`) | the backlight's level at each menu setting and a step while lit; the key LEDs' drive; `PNL_REQ`; what stock's Realtek driver leaves in the switch and its port map; the USB-A hub's six other registers; the touch controller's reports around a release | any |
 | bench (`bench.baseline`) | per-thread CPU, latency, temperature. The factory boot time is no longer measurable on the unit; the stock program's start in kernel time is | any |
+
+### The sitting at the panel
+
+One load by kexec, the stock program running as shipped and idle at the start, a stick with two
+tracks of constant tempo (120.00 and 128.00 beats a minute as stock analyses them). Every bus
+traced, the ioctl and GPIO hooks on, no filter; each window a `take LABEL --seconds 10 --note`,
+the owner noting what the screen shows. A capture's header gives each core's drops: the first
+window says whether the buffer holds 10 s of every bus.
+
+| # | Window | For |
+|---|---|---|
+| 1 | both decks stopped | Timing |
+| 2 | deck 1 playing the 120 track at tempo 0 | Timing |
+| 3 | deck 1's tempo slider swept slowly to one end and back | Timing, Mixer |
+| 4 | deck 1 held at a fixed offset | Timing |
+| 5 | deck 2 playing the 128 track beside it; deck 2's SYNC on; MASTER from deck 1 to deck 2 | Timing |
+| 6 | the mixer's AUTO against TAP, a few taps | Mixer |
+| 7 | each beat effect on and off and its beat length changed; its tempo by tap if it has one | Timing, Mixer |
+| 8 | DECK QUANTIZE on, a hot cue pressed while playing; off, the same | Timing, Mixer |
+| 9 | a channel fader bottom to top; the crossfader end to end | Mixer |
+| 10 | deck 1 stopped while deck 2 plays | Timing |
+| 11 | each output state, one window a state (a hot cue set, a loop on, sync, shift held, and the rest of its list), the screen grabbed for each | UI/Interaction |
 
 ## Steps
 
@@ -121,6 +146,7 @@ captured root and the Ethernet address stay in ignored build directories or arri
 |---|---|
 | Whether the loader's device-tree pin control touches a microcontroller's pad before the kernel | uboot, read on the emulator in step 4 |
 | A smaller root, if four minutes of transfer at every power-on is too long for the sittings at the unit | xzii-services |
+| The capture root: the hooks on from boot (two words on the carrier tree's line) for the cold capture; the stream mode widened to every link for the shutdown, if SSH keeps up | xzii-services |
 | The kexec from a running supervisor: the watchdog it opened, and what `--stop-deck` leaves | Runtime/Supervisor, xzii-services |
 | The NAND controller's timing and control words: one read on the shipped kernel, or dropped | the owner |
 | What the kernel removes now that no power-on enters stock loader A (`kernel.stock-loader-removal`; `recovery-stock` was this plan's way back and is no longer needed for it) | linux, once uboot's record is committed |
