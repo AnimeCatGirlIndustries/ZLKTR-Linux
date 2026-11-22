@@ -104,6 +104,9 @@ traced, the ioctl and GPIO hooks on, no filter; each window a `take LABEL --seco
 the owner noting what the screen shows. A capture's header gives each core's drops: the first
 window says whether the buffer holds 10 s of every bus.
 
+Order: 11a before anything is set, so before window 2 and before window 8's hot cue; 11d before
+11e; 11j while a deck plays; 11k last. Nothing else depends on order.
+
 | # | Window | For |
 |---|---|---|
 | 1 | both decks stopped | Timing |
@@ -116,7 +119,7 @@ window says whether the buffer holds 10 s of every bus.
 | 8 | DECK QUANTIZE on, a hot cue pressed while playing; off, the same | Timing, Mixer |
 | 9 | a channel fader bottom to top; the crossfader end to end | Mixer |
 | 10 | deck 1 stopped while deck 2 plays | Timing |
-| 11 | each output state, one window a state (a hot cue set, a loop on, sync, shift held, and the rest of its list), the screen grabbed for each | UI/Interaction |
+| 11 | each output state, one window a state, the screen grabbed in each, deck 1 then deck 2 where it applies: (a) a track loaded and stopped, PLAY and CUE as they sit, the pads in hot cue mode with none set; (b) CUE held at the cue point and let go, PLAY while paused; (c) playing; (d) hot cues A to H set one by one, each pad's colour; (e) each pad mode in turn; (f) a loop: IN, OUT, RELOOP or EXIT, back in; (g) SYNC on, MASTER moved (may share window 5); (h) MASTER TEMPO, SLIP, REVERSE on and off; (i) SHIFT held; (j) each channel's CUE, BEAT FX ON, the SOUND COLOR FX buttons, the level meters loud then quiet with a deck playing; (k) the LED brightness and the screen backlight settings in stock's utility menu, least to most, put back as found | UI/Interaction; (k) also `kernel.backlight`: the PWM's duty register read through `/dev/mem` at each backlight step |
 
 ## Steps
 
