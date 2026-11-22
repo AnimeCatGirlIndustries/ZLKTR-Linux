@@ -24,7 +24,7 @@ import shutil
 from pathlib import Path
 
 STORE = Path(os.environ.get('XZK_STORE', '/Volumes/PMD/build/kernel'))
-VARIANTS = ('release', 'utility', 'recovery', 'recovery-stock')
+VARIANTS = ('release', 'utility', 'recovery')
 # The output files every variant has, and their kinds (the kernel has no module support: nothing else).
 KINDS = {'zImage': 'kernel', 'config': 'kernel-config', 'System.map': 'system-map', 'version.txt': 'version',
          'imx6q-xdj-xz.dtb': 'hardware-tree', 'imx6q-xdj-xz-emu.dtb': 'emulator-tree', 'drivers.json': 'drivers'}
