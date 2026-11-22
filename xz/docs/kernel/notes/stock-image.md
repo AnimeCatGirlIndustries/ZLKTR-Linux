@@ -160,4 +160,3 @@ captured root and the Ethernet address stay in ignored build directories or arri
 | The capture tool's stream mode with the mixer's link beside the power link, for the shutdown, if SSH keeps up with both | xzii-services |
 | The kexec from a running supervisor: the watchdog it opened, and what `--stop-deck` leaves | Runtime/Supervisor, xzii-services |
 | The NAND controller's timing and control words: one read on the shipped kernel, or dropped | the owner |
-| What the kernel removes now that no power-on enters stock loader A (`kernel.stock-loader-removal`; `recovery-stock` was this plan's way back and is no longer needed for it) | linux, once uboot's record is committed |
