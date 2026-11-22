@@ -80,7 +80,7 @@ actual values when he has to decide about them.
 - Our changes to upstream code are few, one commit each, with the reason in the message.
 - One current way to do each thing: what is replaced goes in the same change, with its
   fragments, tree nodes, documents and tests. Nothing is kept for compatibility without a
-  task that names what removes it (today: stock loader A, `kernel.stock-loader-removal`).
+  task that names what removes it (today: none).
 - The tree states the board. A loader fixes up only what a tree cannot know.
 - A fact is written in one place; documents say what is true now. State is in the
   `status.toml` files.

@@ -38,18 +38,15 @@ option that does not reach the final configuration stops the build.
 
 | Variant | Fragments | Started by | For |
 |---|---|---|---|
-| `release` | `xz-common`, `xz-stock-loader`, `xz` | either loader | the deck in use; it keeps the stock loader's tag support while a power-on enters stock loader A (see [What stock loader A still costs](#what-stock-loader-a-still-costs)) |
-| `utility` | `xz-common`, `xz`, `xz-utility` | loader B only: larger than the 7 MiB stock loader A reads | the development image: the emulator, and the unit in development. Its trees also carry the supervisor's `dev` word (`XZ_UTILITY` when they are compiled), so the image runs the development plan with SSH |
+| `release` | `xz-common`, `xz` | the loader | the deck in use |
+| `utility` | `xz-common`, `xz`, `xz-utility` | the loader | the development image: the emulator, and the unit in development. Its trees also carry the supervisor's `dev` word (`XZ_UTILITY` when they are compiled), so the image runs the development plan with SSH |
 | `recovery` | `xz-common`, `xz-recovery`, `xz-recovery-fit` | loader B | minimal recovery and debugging, with the console of the boot before kept in the trees' ramoops region (`PSTORE_RAM`) and an early console; the region is fixed at 0x4d000000, 1 MiB, the same in both recovery trees and reserved in loader B's own tree too, about 23 MiB below what B occupies (its page table, framebuffer, code, heap and stack, from about 0x4e700000 up, rewritten every boot) and above where B places a Linux payload (below 0x20000000), so a loader run between a crash and the read leaves it whole. Whether RAM keeps it across the warm and watchdog resets is measured by the first read on the unit; see the [build profile](../../../../../xzii/docs/components/build/spec/README.md#recovery-profile-and-delivery) |
-| `recovery-stock` | `xz-common`, `xz-stock-loader`, `xz-recovery` | stock loader A | the same recovery, loader A's fallback, booting recovery's root. It has no early console driver, so its tree's `earlycon` word does nothing there |
 
-Loader B passes the tree in `r2` with no tags, so `xz-common.config` turns the tag support
-off (`ATAGS`, `ARM_APPENDED_DTB`, `ARM_ATAG_DTB_COMPAT` as `=n`, which the build checks) and
-`xz-stock-loader.config` turns it back on for the two variants loader A starts. Every variant
+Both loader copies on the unit are the same U-Boot 2026.10 build (xz-uboot `ebf48928`, 2026-11-22): it starts a FIT and passes its tree in `r2`, with no tags, no legacy image and no appended tree, so `xz-common.config` turns the tag support off (`ATAGS`, `ARM_APPENDED_DTB`, `ARM_ATAG_DTB_COMPAT` as `=n`). Stock loader A, which passed tags, is no longer on the unit (its bytes are kept in xz-uboot's captures for a restore); what was kept for it left with `kernel.stock-loader-removal`. Every variant
 resets 10 s after a panic or an oops, and keeps a watchdog the loader started alive until init
 opens it, for at most 30 s (`WATCHDOG_HANDLE_BOOT_ENABLED`, `WATCHDOG_OPEN_TIMEOUT`): loader B
 starts it before it jumps, so a boot that hangs before the supervisor's open is reset and
-comes back to loader A.
+comes back to the loader.
 
 The utility variant has kexec, for [starting the next kernel from a running one](../../../../../xzii/docs/components/bench/spec/utility-image.md#the-next-kernel-by-kexec). On an SMP ARM kernel Kconfig allows kexec only with suspend support (`SUSPEND`, which brings `PM_SLEEP_SMP` and `HOTPLUG_CPU`), so the utility variant builds with it only as kexec's dependency. Nothing uses it: the deck does not suspend ([the supervisor's Switching off](../../../../../xzii/docs/components/supervisor/spec/README.md#switching-off): with the power switch off the SoC has no supply).
 
@@ -60,7 +57,7 @@ What the release fragment holds, by purpose:
 
 | Purpose | Options (prefix `CONFIG_` left off) |
 |---|---|
-| The image | `THUMB2_KERNEL`, `CC_OPTIMIZE_FOR_SIZE`, `KERNEL_XZ`, `LD_DEAD_CODE_DATA_ELIMINATION`; in `xz-stock-loader.config` only: `ARM_APPENDED_DTB`, `ARM_ATAG_DTB_COMPAT`, `ATAGS` (stock loader A passes tags; the tree is appended and the tags' memory and command line merged in) |
+| The image | `THUMB2_KERNEL`, `CC_OPTIMIZE_FOR_SIZE`, `KERNEL_XZ`, `LD_DEAD_CODE_DATA_ELIMINATION`; `ATAGS`, `ARM_APPENDED_DTB` and `ARM_ATAG_DTB_COMPAT` off (the loader passes the tree) |
 | The SoC | `ARCH_MXC`, `SOC_IMX6Q`, `SMP` with 4 CPUs, `VFP`, `NEON`, `HIGHMEM` (1 GB), the L2 cache and the Cortex-A9 errata, the GPT and TWD timers, CPU frequency (performance governor), thermal, OCOTP, power domains, pin control, GPIO, the UART console, I2C, the PF0100 and the SoC's own regulators, the watchdog, SDMA and the APBH DMA, PWM, the panel's LEDs on GPIO |
 | What user space runs on | `ARM_THUMB` (user programs are Thumb-2), `COMPAT_32BIT_TIME` (Zig's standard library and older musl binaries make the 32-bit time calls), `FUTEX`, `EPOLL`, `SIGNALFD`, `TIMERFD`, `EVENTFD`, `SHMEM`, `INOTIFY_USER`, `IO_URING` (in every variant: the supervisor's loop is one ring wherever it is PID 1, recovery included; and the program's ring), ELF and script loaders, an initramfs (gzip), devtmpfs, tmpfs, proc, sysfs |
 | Real time and isolation | `PREEMPT_RT` (fully pre-emptible), `HZ_1000`, `HIGH_RES_TIMERS`, `NO_HZ_FULL`, `RCU_NOCB_CPU`, `CPU_ISOLATION`, cgroups: memory, cpusets, CPU, I/O, pids, freezer. `RT_GROUP_SCHED` stays off, and CPU hotplug is off in the release variant: the program's real-time thread and its pinned cores rely on that ([supervisor](../../../../../xzii/docs/components/supervisor/spec/README.md)). The utility variant carries hotplug as kexec's dependency (above); nothing takes a core offline, and a run with a core offline is not a valid check |
@@ -70,7 +67,7 @@ What the release fragment holds, by purpose:
 | Sound | `SND_SOC_FSL_SSI`, `SND_SOC_IMX_AUDMUX`, `SND_SIMPLE_CARD`, `SND_SOC_D810` (the sound card: [audio](../../audio/spec/README.md)); `SND_USB_AUDIO` |
 | Control protocols | MIDI: `SND_RAWMIDI`, on which sit the USB audio driver's MIDI part (controllers plugged into the deck) and the gadget's MIDI function (the deck as a MIDI device to a computer). Open Sound Control needs no driver: it is UDP, so `INET` with `IP_MULTICAST`, and `IPV6` |
 | The microcontroller buses | `SPI_IMX` and the link driver on it, `XZ_MCULINK` ([mculink](../../mculink/spec/README.md)), built in, in `xz-common.config`: every variant has the power controller's link |
-| Storage | raw NAND: `MTD_NAND_GPMI_NAND`, `MTD_OF_PARTS` (the tree's `fixed-partitions`; without it the chip is one unpartitioned device, as the emulator's NAND model showed), UBI with fastmap, UBIFS with zstd; `MTD_CMDLINE_PARTS` off (the stock command line's `mtdparts=` must not replace the tree's read-only partitions). USB sticks and SD: SDHCI, SCSI disk, USB storage; MS-DOS and GPT partition tables; exFAT and no other file system for a stick (the owner's decision: one format, with its check tool in the root; a stick in another format is not mounted) |
+| Storage | raw NAND: `MTD_NAND_GPMI_NAND`, `MTD_OF_PARTS` (the tree's `fixed-partitions`; without it the chip is one unpartitioned device, as the emulator's NAND model showed), UBI with fastmap, UBIFS with zstd; `MTD_CMDLINE_PARTS` off (the partitions are the tree's alone; no command line names them). USB sticks and SD: SDHCI, SCSI disk, USB storage; MS-DOS and GPT partition tables; exFAT and no other file system for a stick (the owner's decision: one format, with its check tool in the root; a stick in another format is not mounted) |
 | USB | ChipIdea host and device with its i.MX attachment (`USB_CHIPIDEA_IMX`) and the MXS PHY; keyboards and mice (`USB_HID`, read through evdev); the gadget through configfs with the HID, MIDI and UAC2 functions |
 | Network | `FEC` with a fixed link, IPv4 and IPv6, UNIX and packet sockets. No wireless, no Bluetooth, no CAN |
 
@@ -199,9 +196,7 @@ booted before the unit.
 
 This project packs nothing. xzii-services' `xs package` makes both envelopes from a variant's
 files in the store and a root from xzii, and its `docs/packaging.md` owns the formats, the
-memory layout, the read limit and the identity rules: a legacy image for stock loader A (the
-tree appended to the `zImage`), a FIT for loader B (the kernel, the tree and the root, each
-hashed).
+memory layout and the identity rules: a FIT (the kernel, the tree and the root, each hashed).
 
 ### Recovery device tree
 
@@ -225,22 +220,14 @@ The words `dev`, `emu` and `recovery` are the supervisor's plan words and `rdini
 xzii's init: a change to them is made here and in xzii together. Every bare word stands before
 `rdinit=`: the kernel hands a word with no `=` that it does not know to init as an argument, and
 `rdinit=` discards those collected before it, so a bare word after it changes what init is run
-with (a shell given `dev` runs the directory `/dev` as a script and exits). A variant stock loader A
-starts is built with `ARM_ATAG_DTB_COMPAT_CMDLINE_EXTEND`: its command line is the tree's
-words, then the line loader A passes.
+with (a shell given `dev` runs the directory `/dev` as a script and exits).
 
 | Words | From | For |
 |---|---|---|
 | `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 rdinit=/init`, with `dev` before `rdinit=` in the utility variant | the deck's tree | the audio core kept clear. No `ubi.mtd=`: nothing attaches UBI to a NAND partition, since on a deck the settings partition holds the stock volume, which leaves no room for UBI's bad-block reserve, and an attach may erase or scrub blocks. Where saved state lives is not decided |
 | the same with `emu` before `rdinit=` | the emulator's tree | the supervisor's [arguments](../../../../../xzii/docs/components/supervisor/spec/README.md#arguments) on the emulator; the check boots it with no `-append`, so the machine starts on these words |
 | `console=ttymxc0,115200 earlycon loglevel=7 recovery rdinit=/init`, with `emu` in the emulator's | the recovery trees | the supervisor's recovery plan and the early console |
-| `console=ttymxc0,115200 fec_mac=… mtdparts=… consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 …` | stock loader A, from its environment | the stock kernel. Ours takes the console from it. `mtdparts=` is not read (`MTD_CMDLINE_PARTS` is off, so the tree's partitions stand); `fec_mac=`, `ti_tsc=` and `jtag=` are not options of this kernel and reach init's environment, unused |
-
-Loader A's `isolcpus=3` arrives after the tree's and cannot be removed without writing the
-unit's environment. The kernel accepts the first `isolcpus=` and turns a later one away
-with `Housekeeping: nohz_full= must match isolcpus=` on the console, whether it repeats
-the tree's list or not. So the tree decides which cores are isolated, and the warning line
-is expected on every start by loader A.
+| `xzii.source=tftp`, `nand-b` or `nand-a` | the loader, after the tree's words | where the image came from, for the supervisor |
 
 So nothing the deck needs depends on the unit's environment, and nothing has to be written
 to the unit's environment for our kernel to start. When the emulator places the kernel itself
@@ -257,9 +244,9 @@ only what a tree cannot know:
 | The root image's range (`linux,initrd-start`, `-end`) | `BLK_DEV_INITRD`, `RD_GZIP` | |
 | The Ethernet address, on the node the `ethernet0` alias names (`&fec`), from the factory environment block after its checksum | the FEC driver takes the tree's address | the supervisor also reads the address from its own words; which of the two stays is open (`kernel.loader-handoff`) |
 | `/memory` | the tree's own: 1 GiB at 0x10000000 | B writes the same value, and refuses to boot unless the memory controller reports exactly 1 GiB |
-| WDOG1 running, 60 s, started about 15 ms before entry (after the FIT is verified and the display is off) and not serviced by B again | `WATCHDOG_HANDLE_BOOT_ENABLED` keeps it alive until init opens it, for at most 30 s (`WATCHDOG_OPEN_TIMEOUT`); a boot that hangs before the supervisor's open is reset and comes back to loader A | xz-uboot `f16f9081` |
+| WDOG1 running, 60 s, started about 15 ms before entry (after the FIT is verified and the display is off) and not serviced by B again | `WATCHDOG_HANDLE_BOOT_ENABLED` keeps it alive until init opens it, for at most 30 s (`WATCHDOG_OPEN_TIMEOUT`); a boot that hangs before the supervisor's open is reset and comes back to the loader | xz-uboot `f16f9081` |
 | The ramoops region, 0x4d000000, 1 MiB, reserved (`no-map`) in B's control tree; B's check fails if its stack comes within 1 MiB of the region's end | the same range in `xz-recovery.dtsi`; `PSTORE_RAM` in the `recovery` variant. Both move together | xz-uboot `f16f9081` |
-| The LAN switch released from reset and its SoC port forced up over MDIO | none: the link is `fixed-link`, and the kernel does not talk to the switch | a kernel started by stock loader A or by kexec relies on whichever loader ran first |
+| The LAN switch released from reset and its SoC port forced up over MDIO | none: the link is `fixed-link`, and the kernel does not talk to the switch | a kernel started by kexec relies on the loader that ran first |
 | The panel lit with B's picture at brightness 159 of 248 (the tree's default, and stock's), and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | shown on the unit with B's hand-over build (below). B as committed in xz-uboot (`f16f9081`) still blanks the panel and stops the IPU before the jump, and then the kernel finds nothing running and starts the display as before |
 | `/chosen/u-boot,bootconf` | none; user space reads it | |
 | `/bootstage`: B's boot-stage records, below | none: no driver binds it, and it stays readable under `/proc/device-tree`. The kernel must not reset the SNVS low-power counter the records are joined to: `RTC_CLASS` is off, so no driver touches it | a clock driver (`kernel.cmdline`'s gap) has to keep the counter running |
@@ -279,7 +266,7 @@ only what a tree cannot know:
 B leaves the panel showing its picture: IPU1's interface 0 scanning out through the LDB's
 channel 0, the LVDS clock from the video PLL at 210 MHz, the backlight on. The kernel keeps
 that picture until the program's first mode set. Every step below acts only on what it finds
-running, so a kernel started with the display off (stock loader A, the emulator, B as it was)
+running, so a kernel started with the display off (the emulator placing the kernel itself, a loader that blanks it)
 behaves as before.
 
 | When | What | Where |
@@ -339,25 +326,11 @@ is not understood, and anything that is to change the brightness has to deal wit
 (`kernel.backlight`). The kernel's own clock
 starts 2.5 s after B's jump: the `zImage` unpacking itself and the earliest boot.
 
-### What stock loader A still costs
-
-A power-on enters stock loader A (U-Boot 2009.08); loader B is reached only by a warm restart
-from recovery. While that holds, the kernel keeps what A needs, and all of it goes together
-when A is no longer the power-on path (`kernel.stock-loader-removal`):
-
-| Kept for loader A | Where |
-|---|---|
-| Tags, the appended tree, and the tags' memory, root image and command line merged into it | `xz-stock-loader.config`, in `release` and `recovery-stock` |
-| The whole `recovery-stock` variant | `xz/build.sh` |
-| `MTD_CMDLINE_PARTS` off, so A's `mtdparts=` cannot replace the tree's partitions | `xz-common.config` |
-| The duplicate `isolcpus=` warning on every start by A | [The command line](#the-command-line) |
-| The 7 MiB read limit on a release package | xzii-services' packager |
-
 ## Behaviour
 
 | Topic | What the kernel does |
 |---|---|
-| Boot on the unit | by loader B from a FIT: the tree in `r2`, [what B hands over](#what-loader-b-hands-over). By stock loader A from a legacy image: the tree appended, the memory size and the root image's place from A's tags, and [the command line](#the-command-line) the tree's words followed by A's. By kexec from a running kernel of ours |
+| Boot on the unit | by the loader from a FIT: the tree in `r2`, [what B hands over](#what-loader-b-hands-over). By kexec from a running kernel of ours |
 | NAND | detected and partitioned; bad blocks found by scanning, no table written |
 | Modules | none exists: every driver is built in and nothing is loaded |
 | Deferred devices | a device whose supplier never appears stays unbound; nothing times out into a fallback |
@@ -385,13 +358,10 @@ the emulator's whole check; it is not in either variant.
 
 | Limit | Value | From |
 |---|---|---|
-| Image stock loader A loads from a NAND slot | 7 MiB read of a 10 MiB slot | the stock environment's `nand read` length ([boot and storage](../../../../../xzii/docs/boards/xdj-xz/boot-and-storage.md)) |
-| Release slot image | the release kernel, its tree and the release root image together within the 7 MiB the stock environment reads of a bank | the factory boot path reads that much ([boot and storage](../../../../../xzii/docs/boards/xdj-xz/boot-and-storage.md)) |
 | Release kernel | 2,465,528 bytes (`zImage`, xz) without module support (2,743,768 with it, on key `7c90ab82b7b8`) | a build of this branch, not yet a key |
 | Utility kernel | 3,750,056 bytes (the probing) | the same build |
 | Recovery kernel | 1,649,696 bytes (`recovery`) | the same build |
 | A NAND kernel slot | 10 MiB, and that is the stock NAND kernel partitions' size only: loader B's TFTP route takes a FIT to about 35 MB unchanged (uboot, 2026-11-21), so the size binds only when a kernel is kept in NAND, and repartitioning then is the owner's decision. The utility FIT on key `af718bc9b3ab` was 10,404,696 bytes (the kernel 3,750,056, xzii's utility root 6,606,315, the tree and the FIT's own), 81 KB under; on key `781726468ef7` the utility kernel is 3,616,664 bytes (no FAT, HFS+, FUSE, loopback card or virtio display driver) and the FIT, with `fsck.exfat` in its root, is 83,268 bytes under (the Orchestrator's figure): less than one 128 KiB erase block, so no room for a bad block. Where the utility kernel has slack, measured on that key (utility zImage 3,616,664 bytes; release 2,374,784): without the function tracer and dynamic ftrace 3,263,160 (353,504 less); also without all symbols in kallsyms and the embedded configuration 3,111,224 (505,440 less). Neither is removed: the tracing positions decide when the size binds. The recovery FIT is 6.27 MB. A utility or release image kept in NAND needs a smaller root, larger slots with a reserve, or both; a faster-unpacking kernel (LZ4, about 1.3 MB larger) makes it worse | xz-uboot's suites, 2026-11-20 |
-| Release slot image size | about 3.9 MB of the 7 MiB: no padding needed | xzii-services' legacy package of the release variant |
 | Full build, release and utility | about 5 minutes on 8 cores with a warm compiler cache | observed |
 
 What the choices cost, each measured on the release kernel by changing that one thing (on an
@@ -419,7 +389,6 @@ The fully pre-emptible kernel costs 4 KB over the pre-emptible one.
 | `xz/pads.py --check` | all 182 pads of the XZ table and the 15 NAND pads are in the tree: 48 with the stock table's value, 2 with the unit's where it differs, and 147 that the stock table leaves to the boot loader stated |
 | xzii's `unit_capture/registers/compare_dts.py`, with the registers read off a unit | the built tree's mux mode, input select and pad value equal the unit's on all 189 pins of enabled devices; none is left alone |
 | xzii's `tests/e2e/emulator/check.py`, the whole check a kernel change passes before xzii's `kernel.lock` takes its key | the utility image and the emulator tree boot on the XZ machine: console, PMIC driver, ECSPI controllers, the microcontroller nodes bound to mculink, GPIO interrupts |
-| xzii-services' `tests/unit/xs/test_legacy.py` | the legacy image's header and checksums as `bootm` checks them, the two parts and their padding, the root image kept clear of the `zImage`, an image longer than U-Boot reads refused |
 | On the unit, by probes run from RAM | SDMA on its ROM scripts (the SDMA and SPI changes): no warning or error line; SDMA holds transmit and receive for each SSI and no ECSPI holds a channel; both DSP links take silence, alone and together from two real-time threads, with no underrun and one SDMA interrupt a period. Every enabled device has its driver, with no deferred device. The log is not free of lines at warning level or above, as an earlier reading with a `dmesg` option this busybox lacks had it: twelve were read on key `a897c633fe69` (`kernel.log-warnings`). With the tree's policy words, core 3 is isolated and without a tick and every device interrupt is on cores 0 and 1. The twelve key LEDs are the keys the tree names. The touch controller reports raw X, Y and pressure 0 to 4095, X running right to left and Y top to bottom, about every 7 ms while touched, matching the stock program's reads. The TUSB4020B driver releases the USB-A hub at start, and the hub and a stick behind it appear with nothing run. The vblank change: the flip event's sequence rises by one a flip, and a refresh is 16.24 ms with the LVDS clock from the video PLL |
 
 Not covered anywhere: the release kernel (it is built, and nothing boots it: the emulator
@@ -453,7 +422,7 @@ Those that apply across the system are in
 |---|---|
 | The release kernel has never booted: the emulator needs the utility fragment, and the unit runs the utility variant. Unpack time with xz on the Cortex-A9, and whether `-Os` costs anything that matters, are **to measure** there | |
 | The logical volume manager (device mapper) was considered and is undecided; it is not in the configuration | |
-| On the unit, by xz-uboot's record (its `docs/status.md`): the recovery FIT has started through loader B, and the recovery kernel through stock loader A as a legacy image. The `utility` and `release` variants have not started through B as a FIT | `kernel.loader-handoff` |
+| On the unit, by xz-uboot's record: the recovery FIT starts through the loader by TFTP and from kernel slot B (`ebf48928`); the `utility` FIT starts by TFTP. The `release` variant has not started as a FIT | `kernel.loader-handoff` |
 | `ASSUMED` in the tree: the glass size, the backlight enable pulse (`kernel.backlight`), `PNL_REQ` polarity (it read low throughout on the unit and was never seen asserted), PMIC rail use. The touch plate's values are stock's, and the raw readings match stock's ([How it is checked](#how-it-is-checked)) | `kernel.dts-assumptions` |
 | The sound card's gaps (the codec driver unseen on the unit, what the DSP receives, the links' clocking, first sound, the wake from the device, a stopped clock) are in [audio](../../audio/spec/README.md#gaps) | its `status.toml` |
 | The SDMA interrupt lands on core 0 on the unit (343 of 343); stock keeps its audio SDMA interrupt on core 3, the audio core here too. No affinity is stated for it | `supervisor.rt-policy` |

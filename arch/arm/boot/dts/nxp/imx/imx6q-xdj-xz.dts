@@ -20,11 +20,8 @@
  * the program's choice (the deck writes only the settings volume). No flash bad-block table is
  * requested.
  *
- * Two loaders start this tree. Loader B (U-Boot 2026.10) passes it in r2 and fixes up only what
- * a tree cannot know (xz/docs/kernel/spec/README.md, What loader B hands over). Stock loader A
- * (U-Boot 2009.08) passes tags, not a tree: the variants it starts append this to the zImage
- * (xz-stock-loader.config). The stock command line carries mtdparts=, which would replace the
- * partitions below if CONFIG_MTD_CMDLINE_PARTS were on; it is off.
+ * The loader (U-Boot 2026.10, both copies) passes this tree in r2 and fixes up only what a tree
+ * cannot know (xz/docs/kernel/spec/README.md, What loader B hands over).
  */
 /dts-v1/;
 
@@ -44,8 +41,8 @@
 		ranges;
 
 		stdout-path = &uart1;	/* stock: console=ttymxc0,115200 */
-		/* the whole command line: loader B adds only xzii.source=; stock loader A's words
-		 * follow these (docs/components/kernel/spec/README.md#the-command-line) */
+		/* the whole command line: the loader adds only xzii.source=
+		 * (xz/docs/kernel/spec/README.md#the-command-line) */
 #ifdef XZ_UTILITY
 		/* the utility image: the supervisor's development plan, with SSH
 		 * (docs/components/supervisor/spec/README.md#arguments) */

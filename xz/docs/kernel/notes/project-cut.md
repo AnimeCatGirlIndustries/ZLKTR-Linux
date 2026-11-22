@@ -16,7 +16,7 @@ is proved when it builds the same bytes from the same inputs.
 |---|---|
 | `third_party/linux` at v7.3.4 | the fork's base |
 | `kernel/patches/` | six commits on the branch, their descriptions kept; `apply-patches.sh` goes |
-| `kernel/configs/` | `arch/arm/configs/xz-*.config`: `xz-common`, `xz-stock-loader`, `xz`, `xz-utility`, `xz-recovery`, `xz-recovery-fit` |
+| `kernel/configs/` | `arch/arm/configs/xz-*.config`: `xz-common`, `xz`, `xz-utility`, `xz-recovery`, `xz-recovery-fit` |
 | `kernel/dts/` | the trees under `arch/arm/boot/dts/nxp/imx/`; `drivers.py` (each enabled device has a driver, writing `drivers.json` per variant) and `pads.py` under `xz/` |
 | `drivers/mculink/` | `drivers/misc/mculink/` with Kconfig and Makefile entries, built in (`=y` in the fragments); `link.zig`'s host tests with it |
 | `kernel/build_arm.sh`, `toolchain/kbuild-arm.Dockerfile` | `xz/build.sh` and `xz/kbuild.Dockerfile`, the image pinned by digest |
@@ -49,10 +49,9 @@ driver built in, a root carries no module of ours, and xs packages the image and
 
 | Variant | Fragments | Started by |
 |---|---|---|
-| `release` | common, stock-loader, xz | either loader |
+| `release` | common, xz | the loader |
 | `utility` | common, xz, utility | loader B only |
 | `recovery` | common, recovery, recovery-fit | loader B |
-| `recovery-stock` | common, stock-loader, recovery | stock loader A, the fallback |
 
 ## The interfaces across the seam
 

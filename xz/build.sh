@@ -3,7 +3,7 @@
 # The XDJ-XZ's kernels from this tree, in xz/kbuild.Dockerfile's container, as `xzk build` runs it:
 #
 #   docker run --rm -v <tree>:/src:ro -v <tmp>:/out -v <tree>/build/kobj:/kobj \
-#     -e VARIANTS="utility release recovery recovery-stock" -e OUT=/out -e KOBJ=/kobj \
+#     -e VARIANTS="utility release recovery" -e OUT=/out -e KOBJ=/kobj \
 #     <image> sh /src/xz/build.sh
 #
 # The source is read-only: objects go to $KOBJ/arm-<variant>. Each
@@ -14,10 +14,9 @@
 # imx6q-xdj-xz-recovery-diagnostic.dtb and imx6q-xdj-xz-emu-recovery-diagnostic.dtb. Every driver is built in; no kernel has module support.
 # $OUT/toolchain.txt is the compiler's version line, the same in every variant's config or the
 # build fails. Nothing else is written. The variants (xz/README.md):
-#   release         xz-common, xz-stock-loader, xz        either loader
-#   utility         xz-common, xz, xz-utility             loader B only
-#   recovery        xz-common, xz-recovery, xz-recovery-fit   loader B
-#   recovery-stock  xz-common, xz-stock-loader, xz-recovery   stock loader A
+#   release         xz-common, xz
+#   utility         xz-common, xz, xz-utility
+#   recovery        xz-common, xz-recovery, xz-recovery-fit
 set -eu
 : "${VARIANTS:?name the variants}" "${OUT:?name the output directory}" "${KOBJ:?name the object directory}"
 SRC=$(cd "$(dirname "$0")/.." && pwd)
@@ -34,10 +33,9 @@ cd "$SRC"
 zig test drivers/misc/mculink/link.zig --cache-dir "$KOBJ/zig-test" --global-cache-dir "$KOBJ/zig-test"
 for variant in $VARIANTS; do
   case "$variant" in
-    release)        fragments="xz-common xz-stock-loader xz" ;;
+    release)        fragments="xz-common xz" ;;
     utility)        fragments="xz-common xz xz-utility" ;;
     recovery)       fragments="xz-common xz-recovery xz-recovery-fit" ;;
-    recovery-stock) fragments="xz-common xz-stock-loader xz-recovery" ;;
     *) echo "unknown kernel variant: $variant" >&2; exit 2 ;;
   esac
   export KBUILD_OUTPUT=$KOBJ/arm-$variant
@@ -74,7 +72,7 @@ for variant in $VARIANTS; do
   define=""
   if [ "$variant" = utility ]; then define="-DXZ_UTILITY"; fi
   suffix=""
-  case "$variant" in recovery|recovery-stock) suffix="-recovery" ;; esac
+  case "$variant" in recovery) suffix="-recovery" ;; esac
   for dts in imx6q-xdj-xz imx6q-xdj-xz-emu; do
     "${CROSS_COMPILE}gcc" -E -P -nostdinc -undef -D__DTS__ $define -x assembler-with-cpp \
       -I "$SRC/include" -I "$TREES" -I "$SRC/scripts/dtc/include-prefixes" \

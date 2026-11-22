@@ -263,10 +263,9 @@ estimate = 3
 
 [[task]]
 id = "kernel.stock-loader-removal"
-title = "What is kept for stock loader A goes together: xz-stock-loader.config (tags, the appended tree), the recovery-stock variant, MTD_CMDLINE_PARTS=n's reason and the duplicate isolcpus warning"
-state = "blocked"
+title = "What was kept for stock loader A went together: xz-stock-loader.config (tags, the appended tree) out of release and deleted, the recovery-stock variant, MTD_CMDLINE_PARTS=n's old reason and the duplicate isolcpus warning. Both loader copies on the unit are the modern loader since 2026-11-22 (xz-uboot ebf48928: FIT only, tree in r2, no tags); xzii stopped building legacy packages and recovery-stock first (xzii 80dd9195). Store entries keep their recovery-stock files (key af718bc9's for uboot's emulator bootstrap until it moves)"
+state = "done"
 phase = "instrument"
-blocked_by = "a power-on still enters stock loader A (xzii-services' plan: loader A on the modern loader, and a kernel-slot installer)"
 estimate = 1
 
 [[task]]

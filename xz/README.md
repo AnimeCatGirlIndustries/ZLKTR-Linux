@@ -17,10 +17,9 @@ this directory the build and the tools around it.
 
 | Variant | Fragments | Started by |
 |---|---|---|
-| `release` | `xz-common`, `xz-stock-loader`, `xz` | either loader |
-| `utility` | `xz-common`, `xz`, `xz-utility` | loader B only |
-| `recovery` | `xz-common`, `xz-recovery`, `xz-recovery-fit` | loader B |
-| `recovery-stock` | `xz-common`, `xz-stock-loader`, `xz-recovery` | stock loader A |
+| `release` | `xz-common`, `xz` | the loader |
+| `utility` | `xz-common`, `xz`, `xz-utility` | the loader |
+| `recovery` | `xz-common`, `xz-recovery`, `xz-recovery-fit` | the loader |
 
 Each tree's `/chosen/bootargs` is the whole command line. Its words `dev`, `emu` and
 `recovery` are the plan words of the deck's supervisor, and `rdinit=/init` names its init:
@@ -39,7 +38,7 @@ image, and `LOCALVERSION` is set, empty, so the release stays `7.3.4` past the t
 store and gives consumers its files only after checking them.
 
 ```sh
-uv run --project xz xzk build [--variants release utility recovery recovery-stock]
+uv run --project xz xzk build [--variants release utility recovery]
 uv run --project xz xzk key [COMMIT]                         # the key a build would have; builds nothing
 uv run --project xz xzk path KEY|COMMIT VARIANT              # the variant's directory, after the checks
 uv run --project xz xzk require KEY|COMMIT VARIANT [FILE ...]  # the checks alone: exit 0, or 1 and why
