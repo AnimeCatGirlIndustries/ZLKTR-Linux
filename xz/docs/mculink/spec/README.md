@@ -73,7 +73,7 @@ tested on the host); the numbers and the reasons are in
 | A device's reply is queued only when it differs from the last one queued | and once after every open and after the device was not answering, so a reader always starts with the present reply and is not woken by a device at rest |
 | Received frames queue, 64 deep per device | when full, the oldest is dropped and `seq` shows the gap |
 | The power switch | read from every good `power` reply; a change is logged, shown in the node's `switch` attribute, and switching off is one press of `KEY_POWER` on the driver's input device (`xdj-xz power switch`) |
-| The kernel's power-off | the driver is a power-off handler: it sends the last frame on every transfer and waits up to 3 s for the supply to go, then lets the power-off go on and says so |
+| The kernel's power-off | the driver is a power-off handler: it sends the last frame on every transfer and waits up to 3 s for the supply to go, then lets the power-off go on and says so. Its console line `power-off: the last frame is going to the power controller` is read by zlktr-xz's emulator suite (`tools/emu_test.zig`) as the sign the machine powered off, since nothing after it reaches the console there: its wording changes only with that side, until the suite keys on the machine's own shutdown instead |
 
 The driver never invents or repeats a received frame. Beyond the check and the switch byte
 it does not interpret one.
