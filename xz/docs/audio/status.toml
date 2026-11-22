@@ -44,9 +44,8 @@ estimate = 3
 
 [[task]]
 id = "audio.clock-stopped"
-title = "A link whose clock has stopped is told to the program (audio spec, A link whose clock has stopped; why it is this signal: notes/clock-stopped.md, agreed with xzii's Audio/Deck): the codec driver watches each running stream's pointer, makes the stream SUSPENDED after eight periods without a period interrupt, its caller is told ESTRPIPE and PREPARE brings it back. In the emulator (2026-11-20, key 69cd70ed3166): both decks' playback and the record capture, the retries, the way back, one log line an event, an underrun still EPIPE. xzii's program takes the signal since its main 7b2724ff (kernel key 781726468ef7) and no longer infers a stopped clock. Left: the run on the unit (the audio mux's port pointed away and back, in RAM)"
-state = "active"
-session = "linux-audio"
+title = "A link whose clock has stopped is told to the program (audio spec, A link whose clock has stopped; why it is this signal: notes/clock-stopped.md, agreed with xzii's Audio/Deck): the codec driver watches each running stream's pointer, makes the stream SUSPENDED after eight periods without a period interrupt, its caller is told ESTRPIPE and PREPARE brings it back. In the emulator (2026-11-20, key 69cd70ed3166): both decks' playback and the record capture, the retries, the way back, one log line an event, an underrun still EPIPE. xzii's program takes the signal since its main 7b2724ff (kernel key 781726468ef7) and no longer infers a stopped clock. On the unit (2026-11-22, key 781726468ef7, xzii's main 883a6465): each deck's link stopped by an audio mux write and given back, the kernel's line and the program's, its retries and its return, a blocked capture reader told ESTRPIPE, no underrun"
+state = "done"
 phase = "instrument"
 needs = ["audio.ssi-model"]
 estimate = 3

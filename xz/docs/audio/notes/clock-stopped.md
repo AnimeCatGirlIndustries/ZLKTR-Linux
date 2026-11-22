@@ -46,7 +46,7 @@ and stops.
 
 | Where | How |
 |---|---|
-| The unit, not run | the DSP's clock cannot be stopped from the SoC, but its way in can: the audio mux's port for the SSI is pointed away by one register write while a stream runs, and back. The stream must go `SUSPENDED` within twelve periods, the waiter wake, the write say `ESTRPIPE`, and `PREPARE` bring it back once the port is restored. A register write on the unit, in RAM, under the unit lease |
+| The unit | the DSP's clock cannot be stopped from the SoC, but its way in can: the audio mux's port for the SSI is given its clocks from a port that carries none while a stream runs, and back, one register write each way, in RAM: run, [spec](../spec/README.md#how-it-is-checked) |
 | The emulator | the model holds a link's clock and lets it go by a property of the machine: run, [spec](../spec/README.md#how-it-is-checked) |
 
 ## What Audio/Deck settled
