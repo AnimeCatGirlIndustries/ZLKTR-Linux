@@ -97,51 +97,19 @@ the watchdog, the shim finds it off, nothing resets the unit, and the way out is
 
 ### The sitting at the panel
 
-xzii-services owns the sitting at the unit, schedules it with the owner and drives it (zlktr-xz's
-coordinator, 2026-11-22). zlktr-xz's prototype plan has its own list for the same sitting
-(`docs/components/deck/notes/prototype-plan.md`, "The sitting", P0: PLAY, CUE, the jogs' touch and
-counter, LOAD, the browse encoder, a tempo slider, each take twice). Merging the two into one list
-is xzii-services'; the windows below are this plan's part of it.
+One kexec load with the owner at the panel. Its one list, how each row is taken and in what order,
+is xzii-services' `docs/stock-capture.md`, "The sitting" (on its branch `sitting`, landing right
+after its stack): A, zlktr-xz's control map, each take twice; B, the stock program's states for
+the rows above (Timing's T6, the Mixer, the output map, Audio/Deck's jog modes and key lock, the
+audio reads); C, the Mixer's two loads that end the program or the run. xzii-services drives it
+under the unit lease and schedules it with the owner.
 
 What comes first, by zlktr-xz's coordinator (2026-11-22), if a sitting is cut short: the control
-surface's uncharted bytes (P0's takes, which replace window 12 and the play press of window 13),
-then each link's first frames from a cold start (the Mixer's; for zlktr-xz's links), then the
-rest; Timing's T6 and the output map have no consumer in zlktr-xz yet. What goes to zlktr-xz is
-the finding (which byte, which bit, what value means what, how it was established and how sure),
-never the captured bytes: the records stay with xzii-services. Results go to zlktr-xz's
-coordinator, which hands them on.
-
-One load by kexec, the stock program running as shipped and idle at the start, a stick with two
-tracks of constant tempo (120.00 and 128.00 beats a minute as stock analyses them). Every bus
-traced, the ioctl and GPIO hooks on, no filter; each window a `take LABEL --seconds 10 --note`,
-the owner noting what the screen shows. A capture's header gives each core's drops: the first
-window says whether the buffer holds 10 s of every bus.
-
-Throughout, not traced: each playback stream's `hw_params`, `sw_params` and `status` from
-`/proc/asound` (Audio/Deck: stock's buffer against ours; `status` at a few moments while a deck
-plays), and each stream's pointer and state once a second against the SoC's clock (the kernel
-audio session: whether the links' clocks ever stop; one line a state). Plain reads over SSH; the
-stock program is the only holder of the PCMs.
-
-Order: 11a before anything is set, so before window 2 and before window 8's hot cue; 11d before
-11e; 11j while a deck plays; 11k last. Nothing else depends on order.
-
-| # | Window | For |
-|---|---|---|
-| 1 | both decks stopped | Timing |
-| 2 | deck 1 playing the 120 track at tempo 0 | Timing |
-| 3 | deck 1's tempo slider swept slowly to one end and back | Timing, Mixer |
-| 4 | deck 1 held at a fixed offset | Timing |
-| 5 | deck 2 playing the 128 track beside it; deck 2's SYNC on; MASTER from deck 1 to deck 2 | Timing |
-| 6 | the mixer's AUTO against TAP, a few taps | Mixer |
-| 7 | each beat effect on and off and its beat length changed; its tempo by tap if it has one | Timing, Mixer |
-| 8 | DECK QUANTIZE on, a hot cue pressed while playing; off, the same | Timing, Mixer |
-| 9 | a channel fader bottom to top; the crossfader end to end | Mixer |
-| 10 | deck 1 stopped while deck 2 plays | Timing |
-| 11 | each output state, one window a state, the screen grabbed in each, deck 1 then deck 2 where it applies: (a) a track loaded and stopped, PLAY and CUE as they sit, the pads in hot cue mode with none set; (b) CUE held at the cue point and let go, PLAY while paused; (c) playing; (d) hot cues A to H set one by one, each pad's colour; (e) each pad mode in turn; (f) a loop: IN, OUT, RELOOP or EXIT, back in; (g) SYNC on, MASTER moved (may share window 5); (h) MASTER TEMPO, SLIP, REVERSE on and off; (i) SHIFT held; (j) each channel's CUE, BEAT FX ON, the SOUND COLOR FX buttons, the level meters loud then quiet with a deck playing; (k) the LED brightness and the screen backlight settings in stock's utility menu, least to most, put back as found | UI/Interaction; (k) also `kernel.backlight`: the PWM's duty register read through `/dev/mem` at each backlight step |
-| 12 | the jog links, deck 1 then deck 2, each a few seconds said aloud: the platter still; a hand resting on top; a slow forward turn on top; a fast spin let go; a nudge on the rim forwards and back; vinyl mode off and the same turn | Audio/Deck (`deck.jog-path`) |
-| 13 | a track stopped and started on a deck, to see whether stock writes to the mixer or the power link at a play press | Audio/Deck |
-| 14 | not traced: the same track at +6 % with MASTER TEMPO off, on, off, a minute each, per-thread CPU and each thread's core and policy sampled before and after each minute (whether stock resynthesises on the SoC) | Audio/Deck, for the Resynthesis position |
+surface's uncharted bytes (A), then each link's first frames from a cold start (the Mixer's; for
+zlktr-xz's links), then the rest; Timing's T6 and the output map have no consumer in zlktr-xz yet.
+What goes to zlktr-xz is the finding (which byte, which bit, what value means what, how it was
+established and how sure), never the captured bytes: the records stay with xzii-services. Results
+go to zlktr-xz's coordinator, which hands them on.
 
 ## Steps
 
