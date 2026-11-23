@@ -49,7 +49,7 @@ stock kernel ran with from NAND, less `fec_mac=` and `mtdparts=`, and `xzii.prof
 
 | Left by | What | Dealt with |
 |---|---|---|
-| The loader, and our kernel at a kexec | WDOG1 running and unstoppable: started 60 s before the loader's jump (after the transfer and the hash), or 128 s from our kernel's shutdown when it had the device open. The 3.0 driver services it only once its device is open; nothing in the stock software opens it | the shim reads the control register and says on the command line when it runs; on that word the root's first line starts BusyBox's `watchdog` on the device (the build refuses a root without the applet). The 60 s after the loader has to cover the kernel unpacking itself and a 30 MB root before `/init`: measured on the emulator in step 4 and stated here. If it is not well under 60 s the answer is a shorter way to the first step; the timeout is the loader's |
+| The loader, and our kernel at a kexec | WDOG1 running and unstoppable: started 60 s before the loader's jump (after the transfer and the hash), or 128 s from our kernel's shutdown when it had the device open. The 3.0 driver services it only once its device is open; nothing in the stock software opens it | the shim reads the control register and says on the command line when it runs; on that word the root's first line starts BusyBox's `watchdog` on the device (the build refuses a root without the applet). The 60 s after the loader has to cover the kernel unpacking itself and a 30 MB root before `/init`: at most 19.4 s on the emulator (step 4); the unit's figure is to read at its first start |
 | The loader | the panel lit and the IPU, LDB and PWM scanning out the loader's frame from RAM no tree reserves, the backlight on | harmless: the IPU only reads, so the panel shows what lands there until stock's driver takes the IPU. If a clean picture matters, the MEM tag is shortened by the frame's range |
 | The loader | the pads it sets (the console, NAND, display, Ethernet and its 50 MHz reference, the LAN hub's reset released) and those its device-tree pin control applies; the LAN hub's Ext0 forced to RMII 100/full. Stock loader A's are not these, and the stock pad table leaves 147 pads' electrical settings to whichever loader ran | the register comparison (step 6); a table of writes in the shim only for a difference that matters |
 | Our kernel at a kexec | the display scanning out, our clock gates and parents, both core rails at 1.375 V, SDMA on ROM scripts, the secondary cores taken down, the microcontrollers as our program left them | the 3.0 clock start sets parents and rates itself (read from its source; not run). The rest by the register comparison |
@@ -136,9 +136,13 @@ the capture root's early step ran, the watchdog was fed (no reset in 150 s), and
 started. The network did not: the 3.0 FEC driver attaches a PHY when the interface is brought up,
 and the machine's switch model presents no PHY identity at MDIO address 0, where the unit under
 stock showed a generic PHY (its stock boot log: `1:00`, BMSR 0x7805), so the bring-up failed with
-"No such device". That is the machine's; emu has what the model needs. Not yet measured, waiting on
-the rerun: the time SSH answers (for `xs load`'s wait) and the time from the loader starting the
-watchdog to the root's first line (uboot stamping its console with host time).
+"No such device". That is the machine's; emu has what the model needs. A rerun with the console stamped by the
+host's clock (`fit-20261123-144728`, host load about 16) put the root's watchdog feeder, the first
+line of `/init`, no later than 19.4 s after the loader started the watchdog (between the kernel's
+last line at 18.3 s and the factory init's first at 24.2 s, the watchdog started at 4.8 s): a margin
+of at least 40 s of the 60, in emulator time. The capture early step with SSH followed at 41.6 s
+and the stock program at 43.1 s. Not yet measured, waiting on emu's switch model and a rerun on a
+quiet host: the time SSH answers, for `xs load`'s wait.
 
 Then xzii-services adds the image to its catalog, and step 5 is on the owner's word. The way back
 from the stock image onto ours is the selection changed and the watchdog feeder stopped: the stock
