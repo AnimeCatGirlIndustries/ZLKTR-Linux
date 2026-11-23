@@ -104,10 +104,9 @@ the rows above (Timing's T6, the Mixer, the output map, Audio/Deck's jog modes a
 audio reads); C, the Mixer's two loads that end the program or the run. xzii-services drives it
 under the unit lease and schedules it with the owner.
 
-What comes first, by zlktr-xz's coordinator (2026-11-22), if a sitting is cut short: the control
-surface's uncharted bytes (A), then each link's first frames from a cold start (the Mixer's; for
-zlktr-xz's links), then the rest; Timing's T6 and the output map have no consumer in zlktr-xz yet.
-What goes to zlktr-xz is the finding (which byte, which bit, what value means what, how it was
+What comes first if a sitting is cut short is in that list too (zlktr-xz's coordinator's ranking,
+2026-11-22: the control map, then each link's cold-start frames, then the rest; Timing's T6 and
+the output map have no consumer in zlktr-xz yet). What goes to zlktr-xz is the finding (which byte, which bit, what value means what, how it was
 established and how sure), never the captured bytes: the records stay with xzii-services. Results
 go to zlktr-xz's coordinator, which hands them on.
 
