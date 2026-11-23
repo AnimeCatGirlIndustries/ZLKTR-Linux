@@ -85,7 +85,7 @@ the watchdog, the shim finds it off, nothing resets the unit, and the way out is
 
 | For | What | Route |
 |---|---|---|
-| Mixer, Timing (T6), UI/Interaction | one sitting at the panel, below | any: a kexec |
+| zlktr-xz (P0), Mixer, Timing (T6), UI/Interaction, Audio/Deck | one sitting at the panel, below | any: a kexec |
 | Mixer | what stock's driver sends the power controller and the mixer once its program is stopped (`SIGSTOP`), then killed, with the test sound playing and the owner listening for the mute | any, a load of its own: it ends the program |
 | Mixer | shutdown by the power switch, stock running: the power link to the last transfer (a second record of its wound-down sequence), and the mixer's link too if the stream keeps up with both; the panel and jogs are not needed. Nothing survives the supply (no pstore in the 3.0 configuration), so the tail is what reaches the host over SSH; the tool's stream mode carries the power link and the GPIO writes today | any, a load of its own: it ends the unit's run |
 | mculink (`mculink.power-running`, `.on-unit`, `.standby`) | when stock's first whole frame goes out and what it waited for (reply byte 7; about 10.97 s of kernel time under the factory start); the mixer's byte 0 and the jogs' first exchange from cold; the second key and stock's switch-off sequence with the power link traced | power cycle; the key: any |
@@ -102,6 +102,14 @@ coordinator, 2026-11-22). zlktr-xz's prototype plan has its own list for the sam
 (`docs/components/deck/notes/prototype-plan.md`, "The sitting", P0: PLAY, CUE, the jogs' touch and
 counter, LOAD, the browse encoder, a tempo slider, each take twice). Merging the two into one list
 is xzii-services'; the windows below are this plan's part of it.
+
+What comes first, by zlktr-xz's coordinator (2026-11-22), if a sitting is cut short: the control
+surface's uncharted bytes (P0's takes, which replace window 12 and the play press of window 13),
+then each link's first frames from a cold start (the Mixer's; for zlktr-xz's links), then the
+rest; Timing's T6 and the output map have no consumer in zlktr-xz yet. What goes to zlktr-xz is
+the finding (which byte, which bit, what value means what, how it was established and how sure),
+never the captured bytes: the records stay with xzii-services. Results go to zlktr-xz's
+coordinator, which hands them on.
 
 One load by kexec, the stock program running as shipped and idle at the start, a stick with two
 tracks of constant tempo (120.00 and 128.00 beats a minute as stock analyses them). Every bus
