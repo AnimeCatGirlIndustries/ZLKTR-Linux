@@ -317,3 +317,10 @@ state = "todo"
 session = "linux"
 phase = "bring-up"
 estimate = 8
+
+[[task]]
+id = "kernel.flip-early"
+title = "A page flip's event can go out one refresh before the IPU takes the new buffer: for a plane without the PRE, ipu_plane_atomic_update_pending always reports nothing pending (upstream's comment accepts the race), and under PREEMPT_RT the end-of-frame handler is a thread, so a frame's end that falls during the plane update's register writes can have its event armed by the commit before the handler runs. Seen on the emulator by zlktr-xz's screen session (1 flip in 150: event 427 us after the flip, the panel's count two on instead of three). Fix: report the update pending while the selected buffer's IDMAC buffer-ready bit is still set. Not urgent: zlktr-xz's driver uses three buffers in turn"
+state = "todo"
+phase = "bring-up"
+estimate = 2
