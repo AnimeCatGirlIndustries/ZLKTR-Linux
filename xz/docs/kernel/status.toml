@@ -309,3 +309,11 @@ title = "The stock 3.0.101 kernel started by the modern loader's FIT at power-on
 state = "todo"
 phase = "instrument"
 estimate = 3
+
+[[task]]
+id = "kernel.emu-cases"
+title = "The kernel's own emulator cases, granular, one property each, run on every key before it is handed to zlktr-xz (the owner's decision, 2026-11-22): the harness in xz/tests/emu (outside the key), a test initramfs of our own, the far ends driven by the case; the breakdown and the order in notes/emu-cases.md. Replaces the kernel's part of xzii's frozen whole check"
+state = "todo"
+session = "linux"
+phase = "bring-up"
+estimate = 8

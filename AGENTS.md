@@ -1,16 +1,21 @@
-# xz-linux: instructions for a session working here
+# xz-linux: instructions for every session working here
 
 The Linux kernel of the Pioneer DJ XDJ-XZ: this fork, branch `xdj-xz/7.3`, is upstream v7.3.4
 with each change of ours as a commit, the deck's device trees, configuration fragments and the
 microcontroller link driver. What it is and how it is built: [xz/README.md](xz/README.md); the
-specs, notes and tasks: [xz/docs/](xz/docs/kernel/README.md). The session here is the kernel
-position, named `linux`.
+specs, notes and tasks: [xz/docs/](xz/docs/kernel/README.md).
+
+This file is first for the kernel position, the session named `linux` in the main checkout,
+which owns this branch, its builds and what it hands over. Any other session working in this
+repository (in a worktree, for a part of the kernel or its documents) follows it too. Another
+session may add to this file after agreeing the addition with `linux`; it is not changed
+around it.
 
 ## The stack, to confirm before acting
 
 | Question | Claim | How to confirm |
 |---|---|---|
-| Who am I, who else runs | `linux`; the other projects' sessions are `xzii - Orchestrator` and xzii's positions, `uboot`, `emu`, `xzii-services` | `ListAgents` |
+| Who am I, who else runs | the kernel position is `linux`. The other projects' sessions: `zlktr-xz` (the coordinator of zlktr-xz, the kernel's consumer) and its streams; `uboot` (xz-uboot), `emu` (xz-emu), `xzii-services`; sessions working in a worktree of this repository for a part of the kernel. Names can change across a restart: confirm them | `ListAgents` |
 | Repository and checkout | `/Volumes/PMD/Projects/xz-linux`, the main checkout, on `xdj-xz/7.3`; `origin` is upstream stable and is never pushed to | `git rev-parse --show-toplevel --abbrev-ref HEAD` |
 | Python | uv only | `uv run --project xz ...` |
 | A build | one at a time, in the container, into the store `/Volumes/PMD/build/kernel` | `uv run --project xz xzk build`; it takes the `kernel-build` lease itself |
@@ -20,12 +25,12 @@ position, named `linux`.
 
 Leases are xzii-services' (`/Volumes/PMD/Projects/xzii-services/AGENTS.md`, "Resources only one
 holder can have"). `XS=/Volumes/PMD/Projects/xzii-services/.venv/bin/xs`, called directly, with
-`XZII_HOLDER=linux`.
+`XZII_HOLDER` set to the session's own name (`linux` for the kernel position).
 
 | Resource | Lease | Covers |
 |---|---|---|
 | A kernel build | `kernel-build` | taken by `xzk build` |
-| The emulator | `emulator` | any emulated machine, the whole check included |
+| The emulator | `emulator` | any emulated machine |
 | The unit | `unit` | anything that changes it or runs on it; reading it over SSH needs none |
 
 Held by another: exit status 75 and the holder's name. Wait or do something else; never work
@@ -40,16 +45,23 @@ A lease is not a permission. These need Colin's word for that action: any write 
 storage or boot environment; a load or boot of something unstable that may need a reset;
 anything lasting on a router.
 
-## Who consumes the kernel, and what each seam is
+## Who sets the kernel's requirements, and who consumes it
+
+zlktr-xz states what the kernel must provide: its programs' requirements of the kernel, and the
+system's general technical requirements, are zlktr-xz's documents (its `AGENTS.md` and `docs/`).
+A requirement reaches this repository as a message from zlktr-xz's coordinator, and lands as a
+task here (`xz/docs/*/status.toml`) before any code. xzii is archived (its main is final at
+`bfd982e7`): its documents stay as the read-only record of what was measured there, and are
+cited as such, but it asks nothing of the kernel.
 
 Files and commands only; nothing is imported. A change to a seam is agreed with the other side
 first and lands on both sides together.
 
-| Consumer | Seam |
+| Party | Seam |
 |---|---|
-| xzii (supervisor, deck program, roots) | one build pinned by key in its `kernel.lock`; the command line's plan words `dev`, `emu`, `recovery` and `rdinit=/init`; the `/dev/mcu-*` record format |
-| xz-uboot (loader B, U-Boot 2026.10) | what the loader hands over: the kernel spec's "What loader B hands over" |
-| xzii-services (packaging, delivery, the store's `xzk`) | a variant's files by key; `xz/src/xzk/` is its code |
+| zlktr-xz (the deck's programs, the supervisor, roots; the requirements) | one build pinned by key and commit in its `kernel.lock`, read through `xzk path`; the command line's plan words `dev`, `emu`, `recovery` and `rdinit=/init`; the `/dev/mcu-*` record format and ioctls, the power switch's attribute and key (the mculink spec); `CONFIG_IO_URING` and `CONFIG_SIGNALFD` in every variant |
+| xz-uboot (the loader, U-Boot 2026.10, both copies on the unit) | what the loader hands over: the kernel spec's "What loader B hands over" |
+| xzii-services (packaging, delivery, leases, the store's `xzk`) | a variant's files by key; `xz/src/xzk/` is its code |
 | xz-emu (the machine) | the emulator trees and the devices they enable |
 
 When two of them ask for things that pull against each other, say so to both and to Colin, with a
@@ -57,23 +69,28 @@ proposal that meets each requirement and the system's.
 
 ## How a kernel change lands
 
-1. Commit here. The tree is clean before a build: `xzk build` refuses changes.
-2. `xzk build`: a new key in the store, unless only `xz/docs/`, this tool's files or
-   `xz/README.md` changed (those keep the key).
-3. In a worktree of xzii, a branch that sets `kernel.lock` to the new key and commit; one
-   passing whole emulator check on that head, run by this session under the emulator lease.
-4. Hand the branch to `xzii - Orchestrator` by message: what it holds, what ran with counts and
-   exit statuses, what did not run, what is unproven on the unit. One kernel change, one key,
-   one lock bump.
+1. Commit on `xdj-xz/7.3` (the kernel position) or hand a range to `linux` from a worktree:
+   `linux` alone moves the branch. The tree is clean before a build: `xzk build` refuses
+   changes.
+2. `xzk build`: a new key in the store, unless only `xz/docs/`, this tool's files,
+   `xz/README.md` or this file changed (those keep the key). A key in the store is not yet
+   handed over: trial keys live there too.
+3. The kernel's own emulator cases on the new key, under the emulator lease
+   ([notes/emu-cases.md](xz/docs/kernel/notes/emu-cases.md); being built, `kernel.emu-cases`:
+   until a group exists, say in the hand-over that its properties were not run).
+4. Hand the key to zlktr-xz's coordinator by message: key and commit, what it holds, what ran
+   with counts and exit statuses, what did not run, what is unproven on the unit. zlktr-xz
+   moves its `kernel.lock` only to a key handed over this way, with its own `test-deck` passing
+   on it. One kernel change, one key, one hand-over.
 
 Never write into another checkout's working tree, and read another project's committed state
 (`git show HEAD:path`), not its uncommitted files. Never `git stash pop`; stage by path.
 
 ## Never in a commit or a message
 
-The unit's Ethernet address or serial number, or any host's address. Anything taken from a
-deck's own software or storage. A model's name. Nothing is hidden from Colin: show him the
-actual values when he has to decide about them.
+The unit's Ethernet address or serial number, any chip's serial read off the unit, or any host's
+address. Anything taken from a deck's own software or storage. A model's name. Nothing is hidden
+from Colin: show him the actual values when he has to decide about them.
 
 ## How work is done here
 
