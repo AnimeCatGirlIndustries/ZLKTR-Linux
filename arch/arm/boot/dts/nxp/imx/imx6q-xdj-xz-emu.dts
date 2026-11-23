@@ -5,7 +5,7 @@
  *
  *   - blocks with no model are turned off, so their drivers neither wait for hardware
  *     that will not answer nor register half-working devices: the vector graphics core,
- *     the second IPU, the VPU and the USB-A hub;
+ *     the second IPU and the VPU;
  *   - eight virtio-mmio transports stand in for the network. They are not on the deck.
  *
  * The display path is the deck's: IPU1, the LDB, the panel and its backlight. The machine
@@ -99,12 +99,6 @@
 		interrupt-parent = <&intc>;
 		interrupts = <GIC_SPI 116 IRQ_TYPE_LEVEL_HIGH>;
 	};
-};
-
-/* the USB-A hub: the machine has no such hub (the stick is on the root port) and nothing at
- * its address on I2C1 */
-&usb_a_hub {
-	status = "disabled";
 };
 
 &gpu_vg {

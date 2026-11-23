@@ -143,7 +143,7 @@ What the XZ tree describes, and the binding each part uses:
 | Storage | `&gpmi` with fixed partitions | the stock table's fourteen partitions, writable as on the stock kernel; no `nand-on-flash-bbt` |
 | Ethernet | `&fec` | RMII, `fixed-link` at 100 Mbit full duplex, the 50 MHz reference clock from the SoC |
 | PMIC | `pmic@8` under `&i2c2` | `fsl,pfuze100`; every rail `regulator-always-on` |
-| USB | `&usbh1` host, `&usbotg` peripheral; two GPIO hogs hold the hub and redriver resets high; the USB-A hub is a node at 0x44 on `&i2c1` (`ti,tusb4020b`), released onto host 1 by the TUSB4020B driver (above). The emulator's tree disables that node: the machine has no such hub | |
+| USB | `&usbh1` host, `&usbotg` peripheral; two GPIO hogs hold the hub and redriver resets high; the USB-A hub is a node at 0x44 on `&i2c1` (`ti,tusb4020b`), released onto host 1 by the TUSB4020B driver (above). The emulator's tree has it too: the machine models the hub, held off the port until the driver's write, with the unit's descriptors (xz-emu `b47d73f`) | |
 | LEDs | `leds` (`gpio-leds`) | twelve key LEDs and two debug LEDs, `xz:<name>`, off at boot |
 | Pins | `&iomuxc` | generated from the stock pad table (below) |
 | SD | `&usdhc3` | disabled: the board has no socket |
