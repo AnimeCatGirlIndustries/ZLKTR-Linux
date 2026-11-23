@@ -123,16 +123,15 @@ go to zlktr-xz's coordinator, which hands them on.
 | 7 | The measurements above, each by its route | each position's documents | each row has a result or a reason |
 | 8 | The documents: services' stock README, this note removed, the kernel spec's line on who starts what, `kernel.stock-image` done | each project | |
 
-Where it stands (2026-11-22): steps 1 to 3 are on xzii-services' main, but for the one-root change
-on its branch. When that lands, the next move is a rebuild: `stock.build` on xzii-services' main
-under the `kernel-build` lease, with the input paths xzii-services holds (they are the deck's own
-captures, in ignored directories), then `xs package` of the `package.toml` it writes; the kernel,
-shim and carrier come out the same bytes, the root is new. Its directory and hashes go to uboot,
-which replaces its `build/inputs/stock-0e7ca7c7afd6` (built with the observation root, now gone)
-and runs its stock case (step 4). What that run returns goes on: the root's first-step time and
-the time SSH answered to xzii-services for `xs load`'s wait; `void.log`, the console and the
-switch's counters to emu; the pad dump to this note's register comparison. Then step 5, on the
-owner's word.
+Where it stands (2026-11-23): steps 1 to 3 are on xzii-services' main. The capture-root image is
+built from it (`stock.build` at `be8e176`; the kernel, shim and carrier the same bytes as before)
+and published outside any session's scratch at `/Volumes/PMD/build/stock/c0ebf032faf5/`: the FIT
+(image `c0ebf032faf5`, 33,099,160 bytes) and the whole build. uboot has its inputs for its stock
+case (step 4). What that run returns goes on: the root's first-step time and the time SSH answered
+to xzii-services for `xs load`'s wait; `void.log`, the console and the switch's counters to emu;
+the pad dump to the register comparison. Then xzii-services adds the image to its catalog, and
+step 5 is on the owner's word. The way back from the stock image onto ours is the selection
+changed and the watchdog feeder stopped: the stock root has no kexec binary.
 
 Step 4 needs the emulator lease; 5 to 7 the unit lease and the owner's word for each load,
 since a 3.0 kernel started these ways may need a power cycle. Nothing writes the unit's storage
