@@ -124,14 +124,25 @@ go to zlktr-xz's coordinator, which hands them on.
 | 8 | The documents: services' stock README, this note removed, the kernel spec's line on who starts what, `kernel.stock-image` done | each project | |
 
 Where it stands (2026-11-23): steps 1 to 3 are on xzii-services' main. The capture-root image is
-built from it (`stock.build` at `be8e176`; the kernel, shim and carrier the same bytes as before)
-and published outside any session's scratch at `/Volumes/PMD/build/stock/c0ebf032faf5/`: the FIT
-(image `c0ebf032faf5`, 33,099,160 bytes) and the whole build. uboot has its inputs for its stock
-case (step 4). What that run returns goes on: the root's first-step time and the time SSH answered
-to xzii-services for `xs load`'s wait; `void.log`, the console and the switch's counters to emu;
-the pad dump to the register comparison. Then xzii-services adds the image to its catalog, and
-step 5 is on the owner's word. The way back from the stock image onto ours is the selection
-changed and the watchdog feeder stopped: the stock root has no kexec binary.
+built from it (`stock.build` at `be8e176`) and published outside any session's scratch at
+`/Volumes/PMD/build/stock/c0ebf032faf5/`: the FIT (image `c0ebf032faf5`, 33,099,160 bytes) and the
+whole build.
+
+Step 4 ran once (uboot, `xz-uboot/build/test/fit-20261123-144129`): the unit's path on the machine,
+the modern loader fetching the FIT by its own TFTP. At the zImage's first instruction `r0` was 0,
+`r1` 3980, `r2` 0x10000100, and the list there was loader A's: CORE, REVISION 0x63715, MEM 1 GiB at
+0x10000000, CMDLINE ending `fec_mac=` and `xzii.watchdog=1`. The 3.0 kernel unpacked and started,
+the capture root's early step ran, the watchdog was fed (no reset in 150 s), and the stock program
+started. The network did not: the 3.0 FEC driver attaches a PHY when the interface is brought up,
+and the machine's switch model presents no PHY identity at MDIO address 0, where the unit under
+stock showed a generic PHY (its stock boot log: `1:00`, BMSR 0x7805), so the bring-up failed with
+"No such device". That is the machine's; emu has what the model needs. Not yet measured, waiting on
+the rerun: the time SSH answers (for `xs load`'s wait) and the time from the loader starting the
+watchdog to the root's first line (uboot stamping its console with host time).
+
+Then xzii-services adds the image to its catalog, and step 5 is on the owner's word. The way back
+from the stock image onto ours is the selection changed and the watchdog feeder stopped: the stock
+root has no kexec binary.
 
 Step 4 needs the emulator lease; 5 to 7 the unit lease and the owner's word for each load,
 since a 3.0 kernel started these ways may need a power cycle. Nothing writes the unit's storage
