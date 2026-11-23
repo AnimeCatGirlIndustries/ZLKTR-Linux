@@ -16,10 +16,9 @@ reworked for the new loader with uboot on 2026-11-22.
 
 | Piece | Where | State |
 |---|---|---|
-| The rebuilt kernel, three profiles: capture (ftrace, kprobes, usbmon, the `xz_bus`, `xz_config` and `xz_gpio` hooks, kexec, `/proc/atags`), base, and the unit's own shipped kernel binary. None has the NAND driver; the root refuses any MTD device | xzii-services `stock/` | the capture kernel ran on the unit through stock loader A (2026-11-17); a whole build on xzii-services' main reproduces its kernel bit for bit |
+| The capture kernel (ftrace, kprobes, usbmon, the `xz_bus`, `xz_config` and `xz_gpio` hooks, kexec, `/proc/atags`; no NAND driver) and one root, the capture root: SSH and the hooks' tracing before the factory application, the start drained to `/dev/shm/capture` until 120 s, read by `tools/stock_capture.py`. The base kernel and the shipped binary's root went with the multi-image (xzii-services branches `no-stock-a`, `one-stock-root`, landing after uboot's campaign) | xzii-services `stock/` | the capture kernel ran on the unit through stock loader A (2026-11-17); a whole build on xzii-services' main reproduces its kernel bit for bit |
 | The shim, the carrier tree, the `stock` profile in `xs package`, the root's watchdog step | xzii-services main `9e810f4` | built and packaged: a FIT of 33,098,536 bytes, its root ending 0x3a7d41 under the loader's 32 MiB window. Not yet started on the emulator or the unit |
 | `xs load` admitting a stock image on either device | xzii-services branch `stock-load` | written; lands after uboot's current campaign. Its wait stays 180 s until a start through the shim is timed |
-| The legacy multi-image for stock loader A | `stock/tftp*.py` | no loader on the unit takes it. Whether it goes, or stays for emulator fixtures that boot the captured stock loader, is xzii-services' |
 
 ## The design
 
@@ -142,6 +141,17 @@ Order: 11a before anything is set, so before window 2 and before window 8's hot 
 | 6 | The register comparison: pads, clocks, the analogue block, the PMIC, the switch, read under the stock kernel started by the loader, against the captures taken under the factory system before 2026-11-22; by a reader that does not depend on the kernel it runs on, so linux runs it on our kernel in the same sitting (`kernel.loader-handoff`) | xzii's `unit_capture/registers`; results in the board's hardware reference | the differences listed; the shim gains writes only for those that matter |
 | 7 | The measurements above, each by its route | each position's documents | each row has a result or a reason |
 | 8 | The documents: services' stock README, this note removed, the kernel spec's line on who starts what, `kernel.stock-image` done | each project | |
+
+Where it stands (2026-11-22): steps 1 to 3 are on xzii-services' main, but for the one-root change
+on its branch. When that lands, the next move is a rebuild: `stock.build` on xzii-services' main
+under the `kernel-build` lease, with the input paths xzii-services holds (they are the deck's own
+captures, in ignored directories), then `xs package` of the `package.toml` it writes; the kernel,
+shim and carrier come out the same bytes, the root is new. Its directory and hashes go to uboot,
+which replaces its `build/inputs/stock-0e7ca7c7afd6` (built with the observation root, now gone)
+and runs its stock case (step 4). What that run returns goes on: the root's first-step time and
+the time SSH answered to xzii-services for `xs load`'s wait; `void.log`, the console and the
+switch's counters to emu; the pad dump to this note's register comparison. Then step 5, on the
+owner's word.
 
 Step 4 needs the emulator lease; 5 to 7 the unit lease and the owner's word for each load,
 since a 3.0 kernel started these ways may need a power cycle. Nothing writes the unit's storage
