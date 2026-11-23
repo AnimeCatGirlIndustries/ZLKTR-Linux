@@ -101,6 +101,7 @@ struct mculink_dev {
 	struct gpio_desc *line;		/* the ready line; NULL on a polled device */
 	int irq;
 	struct input_dev *key;		/* the power switch; NULL but on the power controller */
+	bool supply_stayed;		/* power-off: the supply was still on after the wait */
 	u32 index;
 	bool live;			/* bound; false from the start of remove */
 	u32 generation;			/* grows each time the slot is bound */
@@ -541,8 +542,9 @@ ATTRIBUTE_GROUPS(mculink_power);
 /*
  * The kernel is powering off: from here the power controller is sent the frame after which
  * it removes the supply, on every transfer, and this waits for the supply to go. The work
- * item and its timer carry the transfers as before. If the supply is still there after the
- * wait the power-off goes on to whatever the machine does next.
+ * item and its timer carry the transfers as before. The power controller keeps the supply
+ * while its switch is on, so a supply still there after the wait means the switch was put
+ * back on: the machine cannot stay off, and the power-off step below restarts it.
  */
 static int mculink_power_off_prepare(struct sys_off_data *data)
 {
@@ -554,14 +556,25 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 	dev_info(&d->spi->dev, "power-off: the last frame is going to the power controller\n");
 	queue_work(mculink_wq, &d->work);
 	msleep(MCULINK_POWER_OFF_WAIT_MS);
-	dev_err(&d->spi->dev, "power-off: the supply is still on after %d ms\n", MCULINK_POWER_OFF_WAIT_MS);
+	dev_err(&d->spi->dev, "power-off: the supply is still on after %d ms: the switch is on: restarting\n",
+		MCULINK_POWER_OFF_WAIT_MS);
+	d->supply_stayed = true;
+	/* the restart below runs with interrupts off: let the line reach the console first */
+	pr_flush(1000, true);
 	return NOTIFY_DONE;
 }
 
 /* With a power-off handler registered the kernel powers off and does not merely halt; the
- * work is done in the prepare step above, which may sleep. */
+ * work is done in the prepare step above, which may sleep. Reached only if the supply did
+ * not go: without this the power-off call would return to init, which would then exit, and
+ * the kernel would panic ("attempted to kill init") and restart by the panic timeout. The
+ * restart is the same end, at once and on purpose. */
 static int mculink_power_off(struct sys_off_data *data)
 {
+	struct mculink_dev *d = data->cb_data;
+
+	if (d->supply_stayed)
+		emergency_restart();
 	return NOTIFY_DONE;
 }
 
