@@ -129,7 +129,7 @@ published outside any session's scratch at `/Volumes/PMD/build/stock/9d49ec8dab9
 bytes) and the whole build. Its root is the capture root with a DHCP rescue: the stock program asks DHCP
 once and falls to a link-local address for good, and the vendor FEC driver can lose the offers in a race
 at link-up (below), so the root then asks DHCP itself and adds the lease beside the stock program's
-address. The image before it, `c0ebf032faf5`, without the rescue, goes once this one's emulator run passes.
+address. It is in xzii-services' catalog as `stock-capture-9d49ec8dab9a`, its check the emulator run below, unselected.
 
 Step 4 ran once (uboot, `xz-uboot/build/test/fit-20261123-144129`): the unit's path on the machine,
 the modern loader fetching the FIT by its own TFTP. At the zImage's first instruction `r0` was 0,
@@ -158,7 +158,7 @@ registers 2, 3 and 1 at address 0 as the machine's stand-in gives them (0x001c, 
 the first sitting makes on the unit is rehearsed. No watchdog reset. Not yet run on the machine: the kexec
 route, which waits on xzii-services' `stock-load` change to `xs load`.
 
-Then xzii-services adds the image to its catalog, and step 5 is on the owner's word. The way back
+Step 5 is on the owner's word. The way back
 from the stock image onto ours is the selection changed and the watchdog feeder stopped: the stock
 root has no kexec binary.
 
