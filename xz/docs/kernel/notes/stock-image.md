@@ -123,10 +123,13 @@ go to zlktr-xz's coordinator, which hands them on.
 | 7 | The measurements above, each by its route | each position's documents | each row has a result or a reason |
 | 8 | The documents: services' stock README, this note removed, the kernel spec's line on who starts what, `kernel.stock-image` done | each project | |
 
-Where it stands (2026-11-23): steps 1 to 3 are on xzii-services' main. The capture-root image is
-built from it (`stock.build` at `be8e176`) and published outside any session's scratch at
-`/Volumes/PMD/build/stock/c0ebf032faf5/`: the FIT (image `c0ebf032faf5`, 33,099,160 bytes) and the
-whole build.
+Where it stands (2026-11-24): steps 1 to 3 are on xzii-services' main. The image is built from it
+(`stock.build` at `1d249e1`; the kernel, shim and carrier the same bytes as every build before) and
+published outside any session's scratch at `/Volumes/PMD/build/stock/9d49ec8dab9a/`: the FIT (33,101,184
+bytes) and the whole build. Its root is the capture root with a DHCP rescue: the stock program asks DHCP
+once and falls to a link-local address for good, and the vendor FEC driver can lose the offers in a race
+at link-up (below), so the root then asks DHCP itself and adds the lease beside the stock program's
+address. The image before it, `c0ebf032faf5`, without the rescue, goes once this one's emulator run passes.
 
 Step 4 ran once (uboot, `xz-uboot/build/test/fit-20261123-144129`): the unit's path on the machine,
 the modern loader fetching the FIT by its own TFTP. At the zImage's first instruction `r0` was 0,
@@ -139,8 +142,13 @@ stock showed a generic PHY (its stock boot log: `1:00`, BMSR 0x7805), so the bri
 "No such device". That is the machine's; emu has what the model needs. A rerun with the console stamped by the
 host's clock (`fit-20261123-144728`) measured the watchdog margin: the figures are in
 xzii-services' `stock/README.md`, its watchdog paragraph, at least 40 s of the 60 left in emulator
-time. Not yet measured, waiting on emu's switch model and a rerun on a
-quiet host: the time SSH answers, for `xs load`'s wait.
+time. With emu's switch model presenting the PHY, eth0 came up and
+transmitted, but the stock program's one DHCP attempt failed: the vendor FEC driver's receive poll and its
+restart share no lock, so with two of the four cores a poll can write back a stale ring position at
+link-up and the offers land where the driver does not look (the ring's offset measured at 46; a burst of
+frames brought it back). The machine was right. The rescue in the root is the answer, on the emulator and
+for a unit that ever loses the same race. Not yet measured, waiting on uboot's run of the rescued image:
+the time SSH answers, for `xs load`'s wait, and the switch PHY's registers read with `mii-read`.
 
 Then xzii-services adds the image to its catalog, and step 5 is on the owner's word. The way back
 from the stock image onto ours is the selection changed and the watchdog feeder stopped: the stock
