@@ -158,7 +158,14 @@ registers 2, 3 and 1 at address 0 as the machine's stand-in gives them (0x001c, 
 the first sitting makes on the unit is rehearsed. No watchdog reset. Not yet run on the machine: the kexec
 route, which waits on xzii-services' `stock-load` change to `xs load`.
 
-Step 5 is on the owner's word. The way back
+Step 5, first on the unit, 2026-11-24 (xzii-services, on the owner's power cycle): the image selected
+for the loader's TFTP, 33,101,184 bytes in 248 s; the 3.0 kernel up, the stock program's own DHCP got
+its lease (the rescue not needed), SSH answering by 24.8 s of uptime, no watchdog reset. The cold start
+was captured whole (`take start --drained`, 0 overruns, in xzii-services' `.tmp/stock-capture-20261124/`):
+each link's first frames from a cold start of the microcontrollers, through the modern loader. `mii-read`
+gave the switch PHY's own identity, 0x001c and 0xc860, and BMSR 0x782d (sent to emu). The sitting's
+windows wait on the owner at the panel. Not yet run anywhere: the kexec route, which waits on
+xzii-services' `stock-load`. The way back
 from the stock image onto ours is the selection changed and the watchdog feeder stopped: the stock
 root has no kexec binary.
 
