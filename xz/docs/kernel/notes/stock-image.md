@@ -146,9 +146,17 @@ time. With emu's switch model presenting the PHY, eth0 came up and
 transmitted, but the stock program's one DHCP attempt failed: the vendor FEC driver's receive poll and its
 restart share no lock, so with two of the four cores a poll can write back a stale ring position at
 link-up and the offers land where the driver does not look (the ring's offset measured at 46; a burst of
-frames brought it back). The machine was right. The rescue in the root is the answer, on the emulator and
-for a unit that ever loses the same race. Not yet measured, waiting on uboot's run of the rescued image:
-the time SSH answers, for `xs load`'s wait, and the switch PHY's registers read with `mii-read`.
+frames brought it back). The race is the driver's; the rescue in the root answers it, on the emulator and
+for a unit that ever loses it. A total stall in some runs was the machine's (its controller model queued
+frames that arrived before the driver enabled receive, where the part drops them), fixed by emu in QEMU
+`9ca394e35345`.
+
+Step 4 passed on 2026-11-24 with image `9d49ec8dab9a` (uboot, `fit-20261124-095135`): the stock program's
+own DHCP got its lease (the rescue said it was not needed), SSH answered 26.5 s after the kernel's start in
+emulator time, and `mii-read` (xzii-services' `tools/mii_read`, staged to `/tmp`) read the switch PHY's
+registers 2, 3 and 1 at address 0 as the machine's stand-in gives them (0x001c, 0x0000, 0x7805), so the read
+the first sitting makes on the unit is rehearsed. No watchdog reset. Not yet run on the machine: the kexec
+route, which waits on xzii-services' `stock-load` change to `xs load`.
 
 Then xzii-services adds the image to its catalog, and step 5 is on the owner's word. The way back
 from the stock image onto ours is the selection changed and the watchdog feeder stopped: the stock
