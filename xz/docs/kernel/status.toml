@@ -324,3 +324,11 @@ title = "A page flip's event can go out one refresh before the IPU takes the new
 state = "todo"
 phase = "bring-up"
 estimate = 2
+
+[[task]]
+id = "kernel.register-reader"
+title = "The register reader for the hand-over comparison (kernel.loader-handoff, notes/stock-image.md step 6): xzii's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; tried under our kernel first, then put on xzii-services' sitting list to run under stock and under ours started by the loader"
+state = "todo"
+session = "linux"
+phase = "instrument"
+estimate = 2
