@@ -8,8 +8,14 @@
  * interrupt of the DSP's, so nothing here touches hardware. What the driver does first is
  * say what the links are, so that a request they cannot carry is refused when it is made:
  *
- *   - the DSP runs at 44,100 Hz and gives each link its bit and frame clocks;
- *   - a frame is two slots of 32 bit clocks, a 24-bit sample at the head of each: I2S;
+ *   - the DSP runs at 44,100 Hz and gives each link its bit and frame clocks: 64 bit
+ *     clocks a frame (2.8224 MHz), which is all a frame can carry on a link's data line;
+ *   - as the DSP runs today a frame is two slots of 32 bit clocks, a 24-bit sample at the
+ *     head of each: I2S, S24_LE, two channels, and nothing else is accepted. A card may
+ *     instead state a TDM frame (DSP_A or DSP_B, slots and their width in the link's tree
+ *     nodes), for trying another frame with the DSP: two to eight slots whose bits fit the
+ *     64, the channels at most the slots, and S16_LE, S24_LE or S32_LE where a sample's
+ *     word fits a slot. Nothing here can make the DSP read such a frame;
  *   - link 0 (deck 1) is played into only; link 1 (deck 2) is played into and carries
  *     the record output the other way.
  *
@@ -27,6 +33,7 @@
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/bitops.h>
 #include <linux/math64.h>
 #include <linux/workqueue.h>
 #include <sound/pcm.h>
@@ -34,7 +41,14 @@
 #include <sound/soc.h>
 
 #define D810_RATES	SNDRV_PCM_RATE_44100
-#define D810_FORMATS	SNDRV_PCM_FMTBIT_S24_LE
+#define D810_FORMATS	(SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S24_LE | SNDRV_PCM_FMTBIT_S32_LE)
+
+/* Bit clocks the DSP gives a frame on each link: 2.8224 MHz at 44,100 Hz. */
+#define D810_FRAME_BITS		64
+/* An I2S frame: two slots of half the frame each. */
+#define D810_I2S_SLOTS		2
+#define D810_I2S_WIDTH		(D810_FRAME_BITS / D810_I2S_SLOTS)
+#define D810_SLOTS_MAX		8
 
 /* Periods a running stream's pointer may stand still before its link's clock is taken as stopped. */
 #define D810_CLOCK_PERIODS	8
@@ -61,23 +75,109 @@ struct d810_watch {
 	bool said;				/* the stop is in the log; cleared when the pointer moves */
 };
 
-struct d810 {
-	struct d810_watch watch[D810_LINKS][SNDRV_PCM_STREAM_LAST + 1];
+/* A link's frame as the card states it: no slots is I2S, two slots of 32 bits. */
+struct d810_frame {
+	unsigned int slots;
+	unsigned int width;
 };
 
-/* The clocks are the DSP's and their shape is fixed: a card that says otherwise is wrong. */
+struct d810 {
+	struct d810_watch watch[D810_LINKS][SNDRV_PCM_STREAM_LAST + 1];
+	struct d810_frame frame[D810_LINKS];
+};
+
+/* A DAI's id is its link: 0 for the first registered, 1 by its driver's .id. */
+static struct d810_frame *d810_frame_of(struct snd_soc_dai *dai)
+{
+	struct d810 *d810 = dev_get_drvdata(dai->dev);
+
+	return &d810->frame[dai->id % D810_LINKS];
+}
+
+static unsigned int d810_slots(const struct d810_frame *f)
+{
+	return f->slots ? f->slots : D810_I2S_SLOTS;
+}
+
+static unsigned int d810_width(const struct d810_frame *f)
+{
+	return f->slots ? f->width : D810_I2S_WIDTH;
+}
+
+/* The clocks are the DSP's: a card that says the SoC gives them, or inverts them, is wrong. */
 static int d810_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 {
-	if ((fmt & SND_SOC_DAIFMT_FORMAT_MASK) != SND_SOC_DAIFMT_I2S ||
+	unsigned int format = fmt & SND_SOC_DAIFMT_FORMAT_MASK;
+
+	if ((format != SND_SOC_DAIFMT_I2S && format != SND_SOC_DAIFMT_DSP_A &&
+	     format != SND_SOC_DAIFMT_DSP_B) ||
 	    (fmt & SND_SOC_DAIFMT_INV_MASK) != SND_SOC_DAIFMT_NB_NF ||
 	    (fmt & SND_SOC_DAIFMT_CLOCK_PROVIDER_MASK) != SND_SOC_DAIFMT_CBP_CFP) {
 		dev_err(dai->dev,
-			"%s: the link is I2S with the DSP giving both clocks, not format 0x%x\n",
+			"%s: the link is I2S, DSP_A or DSP_B with the DSP giving both clocks, not format 0x%x\n",
 			dai->name, fmt);
 		return -EINVAL;
 	}
 
 	return 0;
+}
+
+/* A TDM frame the card states: it has to fit the DSP's 64 bit clocks. No slots is I2S again. */
+static int d810_set_tdm_slot(struct snd_soc_dai *dai, unsigned int tx_mask, unsigned int rx_mask,
+			     int slots, int slot_width)
+{
+	struct d810_frame *f = d810_frame_of(dai);
+
+	if (!slots) {
+		f->slots = 0;
+		f->width = 0;
+		return 0;
+	}
+	if (slots < 2 || slots > D810_SLOTS_MAX || slot_width < 8 || slot_width > 32 ||
+	    slot_width % 8 || slots * slot_width > D810_FRAME_BITS) {
+		dev_err(dai->dev,
+			"%s: %d slots of %d bits are not a frame of the DSP's %d bit clocks\n",
+			dai->name, slots, slot_width, D810_FRAME_BITS);
+		return -EINVAL;
+	}
+	f->slots = slots;
+	f->width = slot_width;
+
+	return 0;
+}
+
+/* The channels a stream may have: no more than the slots, or than its direction's mask has. */
+static unsigned int d810_channels_max(struct snd_pcm_substream *substream, struct snd_soc_dai *dai)
+{
+	unsigned int slots = d810_slots(d810_frame_of(dai));
+	unsigned int mask = snd_soc_dai_tdm_mask_get(dai, substream->stream);
+
+	return mask ? min_t(unsigned int, slots, hweight32(mask)) : slots;
+}
+
+/* The formats a link's frame takes: I2S as the DSP runs it takes its one format. */
+static u64 d810_formats(const struct d810_frame *f)
+{
+	return f->slots ? D810_FORMATS : SNDRV_PCM_FMTBIT_S24_LE;
+}
+
+/* A stream opened on a link is held to its frame: channels to the slots, a sample to a slot. */
+static int d810_startup(struct snd_pcm_substream *substream, struct snd_soc_dai *dai)
+{
+	struct snd_pcm_runtime *runtime = substream->runtime;
+	int ret;
+
+	ret = snd_pcm_hw_constraint_mask64(runtime, SNDRV_PCM_HW_PARAM_FORMAT,
+					   d810_formats(d810_frame_of(dai)));
+	if (ret < 0)
+		return ret;
+	ret = snd_pcm_hw_constraint_minmax(runtime, SNDRV_PCM_HW_PARAM_CHANNELS, 2,
+					   d810_channels_max(substream, dai));
+	if (ret < 0)
+		return ret;
+
+	return snd_pcm_hw_constraint_minmax(runtime, SNDRV_PCM_HW_PARAM_SAMPLE_BITS, 16,
+					    d810_width(d810_frame_of(dai)));
 }
 
 /*
@@ -89,16 +189,26 @@ static int d810_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 static int d810_hw_params(struct snd_pcm_substream *substream, struct snd_pcm_hw_params *params,
 			  struct snd_soc_dai *dai)
 {
+	const struct d810_frame *f = d810_frame_of(dai);
 	unsigned int rate = params_rate(params);
 	u64 watch = div_u64((u64)params_period_size(params) * D810_CLOCK_WAIT * 1000 + rate - 1, rate);
 	u64 alsa = max(100ULL, div_u64((u64)params_buffer_size(params) * 1100, rate));
+
+	/* the frame again: a card may state its slots per stream, after the stream was opened */
+	if (params_channels(params) > d810_channels_max(substream, dai) ||
+	    params_physical_width(params) > d810_width(f) ||
+	    !(d810_formats(f) & pcm_format_to_bits(params_format(params)))) {
+		dev_err(dai->dev, "%s: %u channels of %u bits do not fit %u slots of %u bits\n",
+			dai->name, params_channels(params), params_physical_width(params),
+			d810_slots(f), d810_width(f));
+		return -EINVAL;
+	}
 
 	substream->wait_time = min_t(u64, max(watch, alsa), LONG_MAX);
 
 	return 0;
 }
 
-/* A DAI's id is its link: 0 for the first registered, 1 by its driver's .id. */
 static struct d810_watch *d810_watch_of(struct snd_pcm_substream *substream, struct snd_soc_dai *dai)
 {
 	struct d810 *d810 = dev_get_drvdata(dai->dev);
@@ -187,6 +297,8 @@ static void d810_shutdown(struct snd_pcm_substream *substream, struct snd_soc_da
 
 static const struct snd_soc_dai_ops d810_dai_ops = {
 	.set_fmt = d810_set_fmt,
+	.set_tdm_slot = d810_set_tdm_slot,
+	.startup = d810_startup,
 	.hw_params = d810_hw_params,
 	.trigger = d810_trigger,
 	.shutdown = d810_shutdown,
@@ -199,7 +311,7 @@ static struct snd_soc_dai_driver d810_dais[] = {
 		.playback = {
 			.stream_name = "Deck 1 Playback",
 			.channels_min = 2,
-			.channels_max = 2,
+			.channels_max = D810_SLOTS_MAX,
 			.rates = D810_RATES,
 			.formats = D810_FORMATS,
 		},
@@ -211,14 +323,14 @@ static struct snd_soc_dai_driver d810_dais[] = {
 		.playback = {
 			.stream_name = "Deck 2 Playback",
 			.channels_min = 2,
-			.channels_max = 2,
+			.channels_max = D810_SLOTS_MAX,
 			.rates = D810_RATES,
 			.formats = D810_FORMATS,
 		},
 		.capture = {
 			.stream_name = "Record Capture",
 			.channels_min = 2,
-			.channels_max = 2,
+			.channels_max = D810_SLOTS_MAX,
 			.rates = D810_RATES,
 			.formats = D810_FORMATS,
 		},
