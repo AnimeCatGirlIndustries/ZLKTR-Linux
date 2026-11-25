@@ -332,3 +332,10 @@ state = "todo"
 session = "linux"
 phase = "instrument"
 estimate = 2
+
+[[task]]
+id = "kernel.restart-wording"
+title = "The link driver's line at a power-off whose supply stays says 'the switch is on', which is the driver's inference, not an acknowledgement from the power controller (zlktr-xz's power-controller review, 2026-11-24): reword it to what is known ('the supply is still on after 3000 ms: restarting'), with the spec row, in the next key that carries a real change"
+state = "todo"
+phase = "bring-up"
+estimate = 1
