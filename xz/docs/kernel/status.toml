@@ -339,3 +339,11 @@ title = "The link driver's line at a power-off whose supply stays says 'the swit
 state = "todo"
 phase = "bring-up"
 estimate = 1
+
+[[task]]
+id = "kernel.tdm"
+title = "The deck's links in TDM, for a later migration (Colin, 2026-11-25: two lanes of 24-bit are enough for now; TDM is wanted later, not needed now). Parked on branch trial/tdm: the codec driver able to take a stated TDM frame inside the DSP's 64 clocks (the audio session's commit) and two trial trees (DSP_A and DSP_B, 4 x 16), key 847ae381c855 in the store, never run. Limits found: the DSP drives 64 bit clocks a frame, so more lanes need the DSP to clock or frame differently; the SSI's slot outside I2S is at most 24 bits"
+state = "blocked"
+phase = "bring-up"
+blocked_by = "parked by the owner until a migration to TDM is wanted"
+estimate = 3
