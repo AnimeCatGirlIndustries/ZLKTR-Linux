@@ -35,8 +35,6 @@
 
 #define D810_RATES	SNDRV_PCM_RATE_44100
 #define D810_FORMATS	SNDRV_PCM_FMTBIT_S24_LE
-/* TRIAL (TDM): deck 1's link also takes 16-bit samples, up to four a frame */
-#define D810_FORMATS_TDM	(SNDRV_PCM_FMTBIT_S24_LE | SNDRV_PCM_FMTBIT_S16_LE)
 
 /* Periods a running stream's pointer may stand still before its link's clock is taken as stopped. */
 #define D810_CLOCK_PERIODS	8
@@ -67,20 +65,14 @@ struct d810 {
 	struct d810_watch watch[D810_LINKS][SNDRV_PCM_STREAM_LAST + 1];
 };
 
-/*
- * The clocks are the DSP's: a card that says otherwise is wrong. TRIAL (TDM): the frame may
- * be I2S, DSP_A or DSP_B, to see what the DSP does with a TDM frame inside its 64 clocks.
- */
+/* The clocks are the DSP's and their shape is fixed: a card that says otherwise is wrong. */
 static int d810_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 {
-	unsigned int format = fmt & SND_SOC_DAIFMT_FORMAT_MASK;
-
-	if ((format != SND_SOC_DAIFMT_I2S && format != SND_SOC_DAIFMT_DSP_A &&
-	     format != SND_SOC_DAIFMT_DSP_B) ||
+	if ((fmt & SND_SOC_DAIFMT_FORMAT_MASK) != SND_SOC_DAIFMT_I2S ||
 	    (fmt & SND_SOC_DAIFMT_INV_MASK) != SND_SOC_DAIFMT_NB_NF ||
 	    (fmt & SND_SOC_DAIFMT_CLOCK_PROVIDER_MASK) != SND_SOC_DAIFMT_CBP_CFP) {
 		dev_err(dai->dev,
-			"%s: the link is I2S, DSP_A or DSP_B with the DSP giving both clocks, not format 0x%x\n",
+			"%s: the link is I2S with the DSP giving both clocks, not format 0x%x\n",
 			dai->name, fmt);
 		return -EINVAL;
 	}
@@ -193,16 +185,8 @@ static void d810_shutdown(struct snd_pcm_substream *substream, struct snd_soc_da
 	w->said = false;
 }
 
-/* TRIAL (TDM): the slots are the SoC side's to lay out; the DSP's frame is what it is. */
-static int d810_set_tdm_slot(struct snd_soc_dai *dai, unsigned int tx_mask, unsigned int rx_mask,
-			     int slots, int slot_width)
-{
-	return 0;
-}
-
 static const struct snd_soc_dai_ops d810_dai_ops = {
 	.set_fmt = d810_set_fmt,
-	.set_tdm_slot = d810_set_tdm_slot,
 	.hw_params = d810_hw_params,
 	.trigger = d810_trigger,
 	.shutdown = d810_shutdown,
@@ -215,9 +199,9 @@ static struct snd_soc_dai_driver d810_dais[] = {
 		.playback = {
 			.stream_name = "Deck 1 Playback",
 			.channels_min = 2,
-			.channels_max = 4,
+			.channels_max = 2,
 			.rates = D810_RATES,
-			.formats = D810_FORMATS_TDM,
+			.formats = D810_FORMATS,
 		},
 		.ops = &d810_dai_ops,
 	},
