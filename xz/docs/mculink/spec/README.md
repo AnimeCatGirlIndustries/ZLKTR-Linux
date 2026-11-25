@@ -275,6 +275,36 @@ debugging options (lock checking, KASAN) on.
 | Payload-only writes, a 16-byte header on reads | a write has nothing to say but the frame; a read needs the time and the sequence |
 | No mock in the driver | a fake device belongs to the emulator, where it exercises the real interrupt and transfer path |
 
+### The power controller's settings against the findings
+
+The driver's settings and frames for `power`, set against zlktr-xz's power-controller review
+(2026-11-24: the stock host program read statically, the service manual) and the unit's
+records. Offsets are the normalized wire order of this driver.
+
+| Setting | The driver | The finding |
+|---|---|---|
+| Bus | ECSPI4, chip select 0, 1.5 MHz, mode 1, 8-bit words | the same; the far end is a clock-synchronous UART on the M16C, not an SPI peripheral, so its bit count does not restart at the chip select: hence the realignment of a slipped frame |
+| Pace | a transfer every 2 ms, from binding | stock's period; not a protocol deadline |
+| Length | 116 bytes clocked, the reply in the first 36 | the same |
+| Checks | sent: CRC-16/X-25 over 0 to 111 at 112 to 113; reply: over 0 to 31 at 32 to 33 | the same |
+
+| Sent bytes | `power_running` | `power_wound_down` | last frame | The finding |
+|---|---|---|---|---|
+| 0 to 51, 52 to 103 | stock's pattern | zeros, `01` in every fourth byte | zeros | the host's two 52-byte deck LED and control blocks |
+| 49 and 101 (offset 49 of each block) | `08`, `48` | `00` | `00` | not named; with 51, the only bytes outside the blocks' LED pattern that differ between the two frames |
+| 51 (offset 51 of the first block) | `01` | `00` | `00` | not named; stock's cold start writes `00`, toggles it about every quarter second from 12.1 s, holds `01` from 17.1 s |
+| 105 | `80` | `80` | `00` | not named |
+| 109 | `01` | `01` | `01` | the host's mute-off field, set to 1 once its engine is up |
+| 111 | `00` | `00` | `53` | the standby request: with it the supply goes |
+
+So byte 109 is `01` in the wound-down frame too, the frame with which the outputs were heard
+to go quiet: the mute is not byte 109 alone. Bytes 49, 51 and 101 are where the two frames
+differ outside the LED pattern, and byte 51 is the one stock moves at its start; which of
+them is the mute is not shown. The service manual's start chart has the main computer
+request the unmute, then a two-second wait. In the reply the driver reads byte 27 (the
+switch); the host turns bytes 24 and 25 into key events on change, which reach a reader of
+the node in its records and nothing else.
+
 ### The outputs call
 
 On `/dev/mcu-power` only (any other node: `ENOTTY`), two `ioctl`s whose argument points at a
