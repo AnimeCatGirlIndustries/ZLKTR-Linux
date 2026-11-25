@@ -94,7 +94,8 @@ int mculink_link_write(u32 index, const u8 *frame, u32 len, u64 now);
 bool mculink_link_writable(u32 index);
 int mculink_link_read(u32 index, u8 *out, u32 cap);
 bool mculink_link_readable(u32 index);
-void mculink_link_counters(u32 index, u64 out[4]);
+void mculink_link_counters(u32 index, u64 out[5]);
+void mculink_link_realigned(u32 index, bool ok, u64 after);
 
 struct mculink_dev {
 	struct spi_device *spi;		/* NULL: the slot is free */
@@ -236,6 +237,28 @@ static void mculink_work(struct work_struct *work)
 			if (queued)
 				wake_up_interruptible(&d->readers);
 			break;
+		}
+
+		if (len < 0) {
+			/*
+			 * The device has slipped by -len bits (its replies pass once moved by that
+			 * many): one word of that many bits, zeros out, brings its frame back onto
+			 * ours. The reply is not a frame.
+			 */
+			u8 zero = 0, scratch;
+
+			t.tx_buf = &zero;
+			t.rx_buf = &scratch;
+			t.len = 1;
+			t.bits_per_word = -len;
+			ret = spi_sync_transfer(d->spi, &t, 1);
+			after = ktime_get_ns();
+			mutex_lock(&d->lock);
+			mculink_link_realigned(d->index, ret == 0, after);
+			mutex_unlock(&d->lock);
+			dev_warn(&d->spi->dev, "its frame had slipped %d bits: %d bits clocked to bring it back%s\n",
+				 -len, -len, ret ? " (the transfer failed)" : "");
+			continue;
 		}
 
 		/* one full-duplex transfer, 8-bit words: wire order both ways */
@@ -507,12 +530,13 @@ static const struct file_operations mculink_fops = {
 static int mculink_counters_show(struct seq_file *m, void *v)
 {
 	struct mculink_dev *d = m->private;
-	u64 c[4];
+	u64 c[5];
 
 	mutex_lock(&d->lock);
 	mculink_link_counters(d->index, c);
 	mutex_unlock(&d->lock);
-	seq_printf(m, "transfers %llu errors %llu dropped %llu bad-check %llu\n", c[0], c[1], c[2], c[3]);
+	seq_printf(m, "transfers %llu errors %llu dropped %llu bad-check %llu realigned %llu\n",
+		   c[0], c[1], c[2], c[3], c[4]);
 	return 0;
 }
 DEFINE_SHOW_ATTRIBUTE(mculink_counters);

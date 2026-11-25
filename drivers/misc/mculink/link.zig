@@ -112,6 +112,31 @@ pub fn checkPasses(frame: []const u8, covered: usize) bool {
     const c = crc16(frame[0..covered]);
     return frame[covered] == @as(u8, @truncate(c >> 8)) and frame[covered + 1] == @as(u8, @truncate(c));
 }
+/// A polled device whose replies all fail their check, but pass once moved a few bits, has
+/// slipped: its serial port counts bits from its own power-up, not from the chip select,
+/// and keeps the slip across our boots (it is on the standby rail). This many replies in a
+/// row with the same slip are taken as one, and the next transfer clocks that many bits
+/// alone, which brings its frame back onto ours.
+pub const slip_replies = 3;
+/// Not more often than this: a reply that only seems to pass at a slip does not make the
+/// driver clock partial words without end.
+pub const realign_gap_ns: u64 = 100_000_000;
+
+/// The slip, in bits (1 to 7), at which `reply` passes its check, or 0 if none does: the
+/// reply moved toward its start by that many bits, the bits that come in from its end zero.
+pub fn slipOf(reply: []const u8, covered: usize) u8 {
+    var moved: [max_frame]u8 = undefined;
+    var k: u8 = 1;
+    while (k < 8) : (k += 1) {
+        for (reply, 0..) |b, i| {
+            const next: u8 = if (i + 1 < reply.len) reply[i + 1] else 0;
+            moved[i] = (b << @intCast(k)) | (next >> @intCast(8 - k));
+        }
+        if (checkPasses(moved[0..reply.len], covered)) return k;
+    }
+    return 0;
+}
+
 /// A device that has left a frame waiting this long for its ready line is not answering.
 pub const ready_timeout_ns: u64 = 500_000_000;
 
@@ -288,6 +313,14 @@ pub const Link = struct {
     errors: u64 = 0,
     dropped: u64 = 0,
     bad_check: u64 = 0,
+    /// A slip seen on the replies just before (`slip`, how many in a row), the partial
+    /// transfer it asks for (`realign`, bits; 0 for none), when the last one went out, and
+    /// how many have.
+    slip: u8 = 0,
+    slip_run: u8 = 0,
+    realign: u8 = 0,
+    realigned_ns: u64 = 0,
+    realigns: u64 = 0,
 
     pub fn init(l: *Link, kind: Kind, now: u64) void {
         l.* = .{
@@ -333,6 +366,9 @@ pub const Link = struct {
     pub const Step = union(enum) {
         /// Transfer this many bytes now; `tx_out` holds what to send.
         transfer: usize,
+        /// Clock this many bits alone (one word of 1 to 7 bits, zeros out, the reply thrown
+        /// away), then call `realigned`: a slipped device's frame comes back onto ours.
+        realign: u8,
         /// Run again at this time, or only on an event.
         idle: ?u64,
     };
@@ -346,6 +382,11 @@ pub const Link = struct {
         l.pace.line_asserted = line;
         switch (l.pace.decide(now)) {
             .transfer => {
+                if (l.realign != 0 and !l.powering_off) {
+                    const k = l.realign;
+                    l.realign = 0;
+                    return .{ .realign = k };
+                }
                 if (l.powering_off) {
                     @memset(tx_out[0..l.write_len], 0);
                     tx_out[last_frame_one_at] = 1;
@@ -400,8 +441,20 @@ pub const Link = struct {
         if (!checkPasses(reply, l.check_len)) {
             // the first exchange after binding is lost on some links: not a fault
             if (l.transfers > 1) l.bad_check += 1;
+            // a polled device that passes at the same slip, replies in a row: realign it
+            if (l.pace.period_ns != 0) {
+                const k = slipOf(reply, l.check_len);
+                l.slip_run = if (k != 0 and k == l.slip) l.slip_run +| 1 else @intFromBool(k != 0);
+                l.slip = k;
+                if (l.slip_run >= slip_replies and (l.realigns == 0 or after -| l.realigned_ns >= realign_gap_ns)) {
+                    l.realign = k;
+                    l.slip_run = 0;
+                }
+            }
             return .{};
         }
+        l.slip = 0;
+        l.slip_run = 0;
         var result: Done = .{};
         if (l.power) {
             const on = reply[switch_at] != 0;
@@ -415,6 +468,18 @@ pub const Link = struct {
         const t_ns = if (edge != 0 and edge <= start) edge else start;
         if (l.queue.push(t_ns, reply)) l.dropped += 1;
         return result;
+    }
+
+    /// The partial transfer `step` asked for went out (or failed: then it is asked for again
+    /// by the next slipped replies).
+    pub fn realigned(l: *Link, ok: bool, after: u64) void {
+        l.pace.transferred(after, false);
+        if (!ok) {
+            l.errors += 1;
+            return;
+        }
+        l.realigns += 1;
+        l.realigned_ns = after;
     }
 
     pub const Write = enum { taken, wrong_length, busy };
@@ -514,13 +579,15 @@ export fn mculink_link_remove(index: u32) void {
     l.used = false;
 }
 
-/// More than 0: transfer that many bytes now, from `tx_out`. 0: do not; `wake_ns` is how
-/// long until this wants to be called again without an event, or -1.
+/// More than 0: transfer that many bytes now, from `tx_out`. Less than 0: clock that many
+/// bits alone (one word, zeros out), then call `mculink_link_realigned`. 0: do not;
+/// `wake_ns` is how long until this wants to be called again without an event, or -1.
 export fn mculink_link_step(index: u32, now: u64, line: bool, tx_out: [*]u8, wake_ns: *i64) c_int {
     wake_ns.* = -1;
     const l = slot(index) orelse return 0;
     switch (l.step(now, line, tx_out[0..max_frame])) {
         .transfer => |n| return @intCast(n),
+        .realign => |k| return -@as(c_int, k),
         .idle => |wake| {
             if (wake) |at| wake_ns.* = @intCast(@max(at -| now, 1));
             return 0;
@@ -532,6 +599,12 @@ export fn mculink_link_step(index: u32, now: u64, line: bool, tx_out: [*]u8, wak
 export fn mculink_link_done(index: u32, ok: bool, rx: [*]const u8, start: u64, edge: u64, after: u64) c_int {
     const l = slot(index) orelse return 0;
     return @intFromBool(l.done(ok, rx[0..max_frame], start, edge, after).switch_changed);
+}
+
+/// The partial transfer asked for by a negative `mculink_link_step` ended.
+export fn mculink_link_realigned(index: u32, ok: bool, after: u64) void {
+    const l = slot(index) orelse return;
+    l.realigned(ok, after);
 }
 
 /// The power switch as last read: 1 on, 0 off, -1 not read yet (or not the power controller).
@@ -594,11 +667,11 @@ export fn mculink_link_readable(index: u32) bool {
     return l.readable();
 }
 
-/// transfers, errors, dropped, replies whose check failed.
-export fn mculink_link_counters(index: u32, out: *[4]u64) void {
-    out.* = .{ 0, 0, 0, 0 };
+/// transfers, errors, dropped, replies whose check failed, realignments of a slipped device.
+export fn mculink_link_counters(index: u32, out: *[5]u64) void {
+    out.* = .{ 0, 0, 0, 0, 0 };
     const l = slot(index) orelse return;
-    out.* = .{ l.transfers, l.errors, l.dropped, l.bad_check };
+    out.* = .{ l.transfers, l.errors, l.dropped, l.bad_check, l.realigns };
 }
 
 // ---- tests ----------------------------------------------------------------------------------
@@ -871,6 +944,56 @@ test "a reply is queued only when it differs from the last queued, and one after
     try testing.expect(!m.readable());
 }
 
+test "a polled device whose frame slipped some bits is realigned by a partial transfer" {
+    var l: Link = .{};
+    l.init(power, 0);
+    var tx: [max_frame]u8 = undefined;
+    // the unit's power controller on 2026-11-24: every reply its frame moved 6 bits late
+    var good = replyOf(power, 0);
+    good[switch_at] = 1;
+    const c = crc16(good[0..32]);
+    good[32] = @truncate(c >> 8);
+    good[33] = @truncate(c);
+    var slipped: [max_frame]u8 = @splat(0);
+    for (0..36) |i| {
+        const prev: u8 = if (i > 0) good[i - 1] else 0;
+        slipped[i] = (good[i] >> 6) | (prev << 2);
+    }
+    try testing.expectEqual(@as(u8, 6), slipOf(slipped[0..36], 32));
+    try testing.expectEqual(@as(u8, 0), slipOf(good[0..36], 32));
+    try testing.expectEqual(@as(u8, 0), slipOf(&(@as([36]u8, @splat(0))), 32));
+    // two slipped replies: not yet; the third asks for the realignment
+    var t: u64 = 0;
+    for (0..3) |i| {
+        try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(t, false, &tx));
+        _ = l.done(true, &slipped, t, 0, t + 1);
+        t += 3 * ms;
+        if (i < 2) try testing.expectEqual(@as(u8, 0), l.realign);
+    }
+    try testing.expectEqual(@as(?bool, null), l.switch_on);
+    try testing.expectEqual(Link.Step{ .realign = 6 }, l.step(t, false, &tx));
+    l.realigned(true, t + 1);
+    try testing.expectEqual(@as(u64, 1), l.realigns);
+    // then a whole frame again, and the reply passes
+    t += 3 * ms;
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(t, false, &tx));
+    try testing.expect(l.done(true, &good, t, 0, t + 1).switch_changed);
+    try testing.expectEqual(@as(?bool, true), l.switch_on);
+    // slipped again at once: three more, but not realigned again inside the gap
+    for (0..3) |_| {
+        t += 3 * ms;
+        _ = l.step(t, false, &tx);
+        _ = l.done(true, &slipped, t, 0, t + 1);
+    }
+    try testing.expectEqual(@as(u8, 0), l.realign);
+    // replies that fail at no slip never ask for one
+    var m: Link = .{};
+    m.init(panel, 0);
+    const junk: [max_frame]u8 = @splat(0x5a);
+    for (0..10) |i| _ = m.done(true, &junk, i * 2 * ms, 0, i * 2 * ms + 1);
+    try testing.expectEqual(@as(u8, 0), m.realign);
+}
+
 test "the power switch: read from the reply, reported when first read and when it moves" {
     var l: Link = .{};
     l.init(power, 0);
@@ -904,11 +1027,11 @@ test "not answering: a ready line that never comes, a failed transfer; answering
     // held for the ready line, then not answering
     switch (l.step(1 * ms, false, &tx)) {
         .idle => |wake| try testing.expectEqual(@as(?u64, 500 * ms), wake),
-        .transfer => return error.TestUnexpectedResult,
+        .transfer, .realign => return error.TestUnexpectedResult,
     }
     switch (l.step(500 * ms, false, &tx)) {
         .idle => try testing.expectEqual(@as(?Reason, .ready_timeout), l.reason),
-        .transfer => return error.TestUnexpectedResult,
+        .transfer, .realign => return error.TestUnexpectedResult,
     }
     // ready at last: the frame goes, and a transfer that fails changes the reason
     try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(600 * ms, true, &tx));
