@@ -83,7 +83,7 @@ for variant in $VARIANTS; do
   # changed: the diagnostic pair (a shell for init) and the emulator's with the display path on
   more=""
   case "$variant" in
-    utility)  more="imx6q-xdj-xz-diagnostic imx6q-xdj-xz-emu-diagnostic" ;;
+    utility)  more="imx6q-xdj-xz-diagnostic imx6q-xdj-xz-emu-diagnostic imx6q-xdj-xz-tdm-t2 imx6q-xdj-xz-tdm-t3" ;;
     # the recovery variant loader B starts has the recovery trees with a shell for init
     recovery) more="imx6q-xdj-xz-recovery-diagnostic imx6q-xdj-xz-emu-recovery-diagnostic" ;;
   esac

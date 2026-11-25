@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * TRIAL, not for a lock: the deck's tree with deck 1's link (SSI1) framed DSP_A, four 16-bit
+ * slots in the DSP's 64 clocks (zlktr-xz's trial T2: four channels of S16_LE a stream). The
+ * DSP's own framing is unchanged; this shows what it does with the frame. Deck 2's link is I2S.
+ */
+#include "imx6q-xdj-xz.dts"
+
+/ {
+	sound {
+		simple-audio-card,dai-link@0 {
+			format = "dsp_a";
+
+			cpu {
+				dai-tdm-slot-num = <4>;
+				dai-tdm-slot-width = <16>;
+			};
+		};
+	};
+};
