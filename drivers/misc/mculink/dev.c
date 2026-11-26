@@ -580,7 +580,7 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 	dev_info(&d->spi->dev, "power-off: the last frame is going to the power controller\n");
 	queue_work(mculink_wq, &d->work);
 	msleep(MCULINK_POWER_OFF_WAIT_MS);
-	dev_err(&d->spi->dev, "power-off: the supply is still on after %d ms: the switch is on: restarting\n",
+	dev_err(&d->spi->dev, "power-off: the supply is still on after %d ms: restarting\n",
 		MCULINK_POWER_OFF_WAIT_MS);
 	d->supply_stayed = true;
 	/* the restart below runs with interrupts off: let the line reach the console first */
@@ -790,6 +790,27 @@ static void mculink_remove(struct spi_device *spi)
 	mutex_unlock(&devs_lock);
 }
 
+/*
+ * The system is going down (a restart, a kexec, a halt or a power-off): the link stops at a
+ * frame's end, so no transfer is cut part way by the reset or the next kernel. A cut frame
+ * leaves the microcontroller's serial port that many bits out of step, and it keeps the slip
+ * until its standby supply goes (seen on the unit: the power controller 6 bits and the panel
+ * 3 bits out after restarts). The power controller's link keeps running at a power-off: the
+ * last frame is sent on it after this.
+ */
+static void mculink_shutdown(struct spi_device *spi)
+{
+	struct mculink_dev *d = spi_get_drvdata(spi);
+
+	if (d->key && system_state == SYSTEM_POWER_OFF)
+		return;
+	d->live = false;
+	hrtimer_cancel(&d->timer);
+	/* waits for a transfer on the bus to end: the work runs it whole */
+	cancel_work_sync(&d->work);
+	hrtimer_cancel(&d->timer);
+}
+
 static const struct of_device_id mculink_of_match[] = {
 	{ .compatible = "pioneerdj,xdj-xz-power-mcu", .data = &kind_power },
 	{ .compatible = "pioneerdj,xdj-xz-panel-mcu", .data = &kind_panel },
@@ -816,6 +837,7 @@ static struct spi_driver mculink_spi_driver = {
 	.id_table = mculink_spi_ids,
 	.probe = mculink_probe,
 	.remove = mculink_remove,
+	.shutdown = mculink_shutdown,
 };
 
 static int __init mculink_init(void)
