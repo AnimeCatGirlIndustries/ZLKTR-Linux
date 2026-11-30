@@ -108,6 +108,13 @@ blocks' two header pages on the unit is to be measured). The emulator's timing i
 the attach took 0.78 s on a quiet host and 5.2 s on a busy one. The supervisor in that root predates
 its flash-root mounts, so `config` and `data` were not mounted: that is zlktr-xz's next root.
 
+A unit's partition is not blank: stock's settings, program and display volumes are in it, two of
+them UBI. The frozen check showed what an attach does to that (2026-11-30): with stock's settings
+volume left at 55 MiB, UBI attached the partition, took the old volume for its own and had no
+blocks left to make a new one. Laying a unit out therefore starts by erasing the whole partition
+(ubiformat, which keeps the erase counters it can read), never by an attach alone as `ubi-lay`
+does on the emulator's blank chip.
+
 ## Boot, with the root on flash
 
 1. The loader starts the FIT from `kernel_a` (or TFTP), as today, with the tree in r2.
