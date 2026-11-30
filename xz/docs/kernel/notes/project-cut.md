@@ -1,4 +1,10 @@
-# The kernel project: what moves out of xzii
+# The kernel project: what moved out of xzii
+
+The record of the cut, as it was planned and made while xzii was the deck's project. xzii is
+archived (its main is final at `bfd982e7`) and zlktr-xz is the kernel's consumer: the seams as
+they are now are in this repository's `AGENTS.md` ("Who sets the kernel's requirements, and who
+consumes it"), and the kernel's own emulator cases in [emu-cases.md](emu-cases.md). Below, the
+plan as written.
 
 The kernel leaves xzii for a fork of Linux, `/Volumes/PMD/Projects/xz-linux`, branch
 `xdj-xz/7.3`: v7.3.4 with our patches as commits, and the trees, the fragments and the link
