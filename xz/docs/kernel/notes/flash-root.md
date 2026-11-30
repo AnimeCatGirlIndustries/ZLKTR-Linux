@@ -65,6 +65,8 @@ wear-levels across the whole partition):
 | `config` | 8 MiB | `/var/lib/config`, with `/etc` overrides | what a deck keeps: settings, the configuration that changes without a rebuild |
 | `data` | the rest, about 150 MiB | `/var/lib/data` | the library cache and anything the program keeps |
 
+Sizes against what the root holds today (zlktr-xz's utility root, 2026-11-30): 16 files, 3,610,757 bytes unpacked (the deck program 1.3 MB, busybox 0.7 MB, the musl loader 0.5 MB, the supervisor 0.4 MB); fonts and the library's SQLite are still to come. UBI leaves about 217 MiB for volumes on the 230 MiB partition (126,976 bytes a logical block; about 40 blocks kept for bad blocks, 6 for UBI's own tables), so `system` at 64 MiB holds over fifteen times today's root; not below 32 MiB on present numbers.
+
 A second `system` volume (A/B) for updates fits in the same partition when updates are designed;
 not proposed now.
 
