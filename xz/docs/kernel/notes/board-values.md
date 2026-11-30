@@ -1,13 +1,13 @@
 # Board values: what U-Boot, the kernel and the emulator have to agree on
 
-Working notes for `build.board-data`, written for the board description that every
-configuration is to be generated from. Branch: **`emulator-boot-fuses-power`**. One row per
-value: its name (dotted by block), the value with its unit, where it comes from, who
+Working notes begun in xzii for its `build.board-data` (a board description that every
+configuration was to be generated from; xzii's branch `emulator-boot-fuses-power`), kept here
+for the values. One row per value: its name (dotted by block), the value with its unit, where it comes from, who
 consumes it, and whether ours differs from the stock system's and why. Blocks are in the
 order of the memory map.
 
 "unit" as a source means the registers read off the running unit on 2026-11-14, stock
-firmware 1.25, kept outside the tree in `unit/bench/unit-registers-04/`
+firmware 1.25, kept in the vault in `sittings/2026-11-xzii-bench/unit-registers-04/`
 ([how they were read](#how-they-were-read)).
 Nothing that identifies the unit is here: no Ethernet address, serial number, unique ID or
 key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock one leaves),
@@ -64,7 +64,7 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 
 | Name | Value | Source | Consumers | Ours |
 |---|---|---|---|---|
-| `pads.*` (189 pins of the devices the tree enables) | mux mode and input select: the tree equals the unit on every one | unit, compared with the built tree by `unit_capture/registers/compare_dts.py` | dts, tests | same |
+| `pads.*` (189 pins of the devices the tree enables) | mux mode and input select: the tree equals the unit on every one | unit, compared with the built tree by xzii's `unit_capture/registers/compare_dts.py` (archived; `kernel.register-reader` brings it here) | dts, tests | same |
 | `pads.i2c3_scl`, `pads.i2c3_sda` | pad control 0x1f8b1 on both, with the input path forced on | unit. The stock table says 0x1b8b1 for SCL and leaves SDA to the boot loader | dts | the tree follows the unit and states both |
 | `pads.stated` | the stock table gives no pad control for 147 of its 182 pads (145 of them among the 189 in use) and leaves them as the boot loader set them. The unit has: `0x1b0b0` on 95, `0xb0b1` on 31, `0x1b030` on 8, `0x13030` on 4, `0x30` on 4 (`DISP0_DAT14` to `DISP0_DAT17`), `0x130b0` on 3, `0x100b1` on 1, `0x88` on 1 | unit | uboot, dts | same: the tree states each one, so it does not depend on which boot loader ran (the owner's decision, 2026-11-14) |
 | `gpio.outputs` | bank 1: 2. Bank 3: 20, 27, 31. Bank 4: 16, 18, 19, 20, 29, 31. Bank 5: 19, 21, 30, 31. Bank 6: 0 to 5. No others | unit (`GDIR`) | dts, emulator | same |
@@ -107,7 +107,7 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 | `display.refresh_hz` | 61.576 (30 MHz / 928 / 525), the rate measured on the panel | derived | program, emulator | same. The emulator's stand-in runs at 75 (`emulator.display`) |
 | `display.lvds` | channel 0 from IPU1's interface 0, 18-bit, SPWG mapping, vertical sync active low. `GPR2` 0x201, `GPR3` 0 | unit | dts, emulator | same |
 | `gpu.cores` | 3D at `0x00130000` (interrupt 41 in the stock numbering), 2D at `0x00134000` (42), vector at `0x02204000` (43); core clock 156 MHz | unit (Galcore's parameters) | dts, emulator | same addresses; the vector core is off in ours |
-| `gpu.identity` | 3D: GC2000 revision `0x5108`. 2D: GC320 revision `0x5007`. Vector: GC355 revision `0x1215`. Feature words as `emulator/machine/vivante.c` declares them | unit, as the kernel's etnaviv driver reads them there; the stock driver records the same at its start, and the etnaviv project's record of the i.MX6 Quad says the same, word for word | emulator, program | the 2D stand-in reports the 2D core's words. Not read: the raw limit registers, the chip date and time, the idle and control registers (`kernel.unit-controller-registers`). Until the board description generates them (`build.board-data`) the GC320's words are declared in two places: `emulator/machine/vivante.c` and `tests/e2e/emulator/cases/gfx_probe.py` |
+| `gpu.identity` | 3D: GC2000 revision `0x5108`. 2D: GC320 revision `0x5007`. Vector: GC355 revision `0x1215`. Feature words as xz-emu's `machine/vivante.c` declares them | unit, as the kernel's etnaviv driver reads them there; the stock driver records the same at its start, and the etnaviv project's record of the i.MX6 Quad says the same, word for word | emulator, program | the 2D stand-in reports the 2D core's words. Not read: the raw limit registers, the chip date and time, the idle and control registers (`kernel.unit-controller-registers`). The GC320's words are declared in xz-emu's `machine/vivante.c`; xzii's archived `tests/e2e/emulator/cases/gfx_probe.py` declared them a second time |
 | `display.stock_presentation_hz` | 30.9: the stock program presents on every second refresh | unit (the IPU sync interrupt's rate) | program | ours targets every refresh |
 
 ### Ethernet and USB
@@ -116,7 +116,7 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 |---|---|---|---|---|
 | `enet.link` | RMII, 100 Mbit, full duplex, frames to 1518 bytes. `RCR` 0x05ee0124, `TCR` 0x4, `ECR` 0xf0000102 | unit | uboot, dts, emulator | same: a fixed link |
 | `enet.mdc_hz` | about 2,360,000 (`MSCR` 0x11a) | unit | uboot, dts | same |
-| `enet.address` | not fused; the stock system takes it from the U-Boot environment | unit | uboot, config, program | ours takes it from the same place ([supervisor](../../../../../xzii/docs/components/supervisor/spec/README.md#identity)) |
+| `enet.address` | not fused; the stock system takes it from the U-Boot environment | unit | uboot, config, program | ours takes it from the same place (zlktr-xz's [supervisor, The identity](../../../../../zlktr-xz/docs/components/supervisor/spec/README.md#the-identity): `ethaddr` from the `env` partition) |
 | `usb.otg.mode`, `usb.host1.mode` | device; host. Both ports high speed and connected. `USBMODE` 0x1a and 0x13 | unit | dts, emulator | same |
 
 ### Memory
@@ -144,8 +144,10 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 
 Done on with the stock firmware 1.25 running, read-only throughout: 1058
 registers in 30 blocks, the non-secret fuse words, and the boot ROM. The values are kept
-outside the tree in `unit/bench/unit-registers-04/`; what they say, value by value, is in
-this file.
+in the vault in `sittings/2026-11-xzii-bench/unit-registers-04/`; what they say, value by
+value, is in this file. The tools below are xzii's, in its `unit_capture/registers/` as
+archived at `bfd982e7` (the record; `kernel.register-reader` brings them here), and the paths
+are relative to that tree.
 
 | Step | What |
 |---|---|
