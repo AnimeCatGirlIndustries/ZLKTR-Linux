@@ -51,7 +51,7 @@
 #else
 		/* the release image: no RAM root; the kernel attaches UBI, mounts the system
 		 * volume read-only and runs the supervisor on it as init */
-		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 ubi.mtd=ubi ubi.fm_autoconvert=1 root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor";
+		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor";
 #endif
 
 		/*
