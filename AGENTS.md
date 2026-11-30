@@ -76,8 +76,11 @@ proposal that meets each requirement and the system's.
    `xz/README.md` or this file changed (those keep the key). A key in the store is not yet
    handed over: trial keys live there too.
 3. The kernel's own emulator cases on the new key, under the emulator lease
-   ([notes/emu-cases.md](xz/docs/kernel/notes/emu-cases.md); being built, `kernel.emu-cases`:
-   until a group exists, say in the hand-over that its properties were not run).
+   ([notes/emu-cases.md](xz/docs/kernel/notes/emu-cases.md); being built, `kernel.emu-cases`).
+   Until they exist, xzii's whole check, frozen at its final commit and copied here, stands in
+   (the owner's decision, 2026-11-30): `uv run --project xz xz/tests/emu/frozen/check.py KEY`,
+   its known failures listed in [its README](xz/tests/emu/frozen/README.md); a failure not on
+   that list is reported in the hand-over. Nothing runs from xzii's checkout.
 4. Hand the key to zlktr-xz's coordinator by message: key and commit, what it holds, what ran
    with counts and exit statuses, what did not run, what is unproven on the unit. zlktr-xz
    moves its `kernel.lock` only to a key handed over this way, with its own `test-deck` passing

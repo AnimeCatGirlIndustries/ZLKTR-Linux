@@ -6,6 +6,14 @@ properties were checked inside xzii's whole check (frozen with xzii at `bfd982e7
 the deck program's; zlktr-xz's `test-deck` checks what its programs need of the kernel, not the
 kernel itself. This note is the breakdown; the task is `kernel.emu-cases`.
 
+
+Until these cases exist, xzii's whole check stands in, by the owner's decision of 2026-11-30: copied
+here as it was at `bfd982e7` (`xz/tests/emu/frozen/`), booting a key's kernel from the store with
+xzii's last roots and program from a frozen store outside the repository. On 2026-11-30 it passed
+384 and failed 16 on `8088cc78`, and passed 363 and failed 14 on `510055db`; each failure is
+explained in [its README](../../../tests/emu/frozen/README.md) (the kernel changed on purpose, the
+frozen program is older than the case, or the host's load), none a kernel regression. Each case
+here retires the frozen cases it replaces.
 ## The shape
 
 | Piece | What it is |
