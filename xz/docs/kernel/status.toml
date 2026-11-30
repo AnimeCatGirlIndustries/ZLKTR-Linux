@@ -347,3 +347,11 @@ state = "blocked"
 phase = "bring-up"
 blocked_by = "parked by the owner until a migration to TDM is wanted"
 estimate = 3
+
+[[task]]
+id = "kernel.flash-root"
+title = "The root on the deck's own NAND (the owner's ask, 2026-11-30; notes/flash-root.md): UBI over the 230 MiB stock's software holds (F2FS cannot run on raw NAND), the first four partitions unchanged for the loader, volumes system (read-only root), config and data; the release kernel mounting ubi0:system and running the supervisor as init; RAM for /run, /tmp, /var/log. Stock kept in the vault (unit/xz-1/flash/20261130-stock-reconstruction). Agree the layout with zlktr-xz, xzii-services and uboot, then the emulator, then the unit on the owner's word"
+state = "todo"
+session = "linux"
+phase = "before-unit"
+estimate = 5

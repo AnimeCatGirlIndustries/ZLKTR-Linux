@@ -1,0 +1,129 @@
+# The root on the deck's own flash (Proposed)
+
+The owner's ask, 2026-11-30: the space stock's software holds in NAND becomes our filesystem;
+`/usr`, `/etc`, `/var` and the rest live there, so configuration and the program change without
+a new kernel; the supervisor starts once that filesystem is mounted; what stays in RAM and what
+stays in the kernel image is decided, and the image pared down. Everything here is a proposal;
+nothing is written to the unit's NAND without the owner's word for that write, and it runs on the
+emulator's NAND model first.
+
+## Why UBIFS, not F2FS
+
+F2FS needs a block device whose controller does wear levelling and bad-block handling (eMMC,
+SD, SSD). The deck has raw NAND on the SoC's GPMI controller (2 KiB pages, 128 KiB erase blocks,
+BCH 8 over 512 bytes): no such controller. On raw NAND Linux's answer is UBI (wear levelling,
+bad blocks, volumes) with UBIFS on it. The kernel already builds both in every variant: UBI with
+fastmap (`MTD_UBI_FASTMAP`, a fast attach), its bad-block reserve limit 20 per 1024 blocks, UBIFS
+with zstd, LZO and zlib. F2FS is not built and would not help.
+
+## The map today
+
+The tree's partitions are stock's table (`imx6q-xdj-xz.dts`), 256 MiB:
+
+| # | Name | Offset | Size | Holds now (snapshot 2026-11-30) |
+|---|---|---|---|---|
+| 0 | `boot` | 0 | 3 MiB | both loader copies, the modern U-Boot (the boot ROM's FCB and DBBT in its own ECC layout) |
+| 1 | `bb1` | 3 MiB | 1 MiB | stock's bad-block reserve, empty |
+| 2 | `env` | 4 MiB | 1 MiB | the loader's environment: the unit's Ethernet address and serial live here |
+| 3 | `kernel_a` | 5 MiB | 10 MiB | stock's uImage (nothing boots it) |
+| 4 | `kernel_b` | 15 MiB | 10 MiB | our recovery FIT, the loader's NAND fallback |
+| 5 | `rootfs` | 25 MiB | 30 MiB | stock's cramfs root |
+| 6 | `settings` | 55 MiB | 10 MiB | stock's settings, UBI |
+| 7 | `pdj` | 65 MiB | 8 MiB | stock's program, a gzip'd tar |
+| 8 | `bb2` | 73 MiB | 5 MiB | stock's bad-block reserve |
+| 9 | `core` | 78 MiB | 30 MiB | stock data, a gzip'd tar |
+| 10 | `gui` | 108 MiB | 40 MiB | stock's display resources, UBI |
+| 11 | `quickboot` | 148 MiB | 102 MiB | erased (one bad block) |
+| 12 | `bb2` | 250 MiB | 5 MiB | stock's bad-block reserve |
+| 13 | `bbt` | 255 MiB | 1 MiB | the last megabyte; no bad-block table is written by our kernel |
+
+Stock in full is kept in the vault: `../xz-vault/unit/xz-1/flash/20261130-stock-reconstruction/`
+(the one to restore from) and the current state in `.../20261130-full-nand-snapshot/`.
+
+## The proposed map
+
+The first four partitions keep their offsets and sizes: the loader reads `boot`, `env` and the
+two kernel slots where they are, and nothing about the loader changes. Everything from 25 MiB to
+255 MiB becomes one UBI partition; the last megabyte stays as it is.
+
+| # | Name | Offset | Size | Holds |
+|---|---|---|---|---|
+| 0 | `boot` | 0 | 3 MiB | the loaders (unchanged) |
+| 1 | `bb1` | 3 MiB | 1 MiB | unchanged |
+| 2 | `env` | 4 MiB | 1 MiB | the loader's environment (unchanged) |
+| 3 | `kernel_a` | 5 MiB | 10 MiB | the release kernel's FIT (kernel and tree; the root is no longer inside it) |
+| 4 | `kernel_b` | 15 MiB | 10 MiB | the recovery FIT (unchanged) |
+| 5 | `ubi` | 25 MiB | 230 MiB | UBI: the volumes below |
+| 6 | `bbt` | 255 MiB | 1 MiB | unchanged |
+
+UBI's volumes (sizes a first proposal; UBI keeps its bad-block reserve, 20 per 1024 blocks, and
+wear-levels across the whole partition):
+
+| Volume | Size | Mounted at | Holds |
+|---|---|---|---|
+| `system` | 64 MiB | `/` (read-only) | the root: `/usr` (the supervisor, the deck program, libraries), `/etc` defaults, the directory skeleton |
+| `config` | 8 MiB | `/var/lib/config`, with `/etc` overrides | what a deck keeps: settings, the configuration that changes without a rebuild |
+| `data` | the rest, about 150 MiB | `/var/lib/data` | the library cache and anything the program keeps |
+
+A second `system` volume (A/B) for updates fits in the same partition when updates are designed;
+not proposed now.
+
+## Boot, with the root on flash
+
+1. The loader starts the FIT from `kernel_a` (or TFTP), as today, with the tree in r2.
+2. The kernel attaches UBI and mounts the root itself, from the tree's command line:
+   `ubi.mtd=ubi ubi.fm_autoconvert=1 root=ubi0:system rootfstype=ubifs ro rootwait`, plus the
+   plan words; no initramfs in the release image.
+3. The kernel runs the supervisor as init (`init=/sbin/supervisor`, in place of today's
+   `rdinit=/init`): it mounts devtmpfs, proc, sysfs, the tmpfs mounts and the two writable volumes,
+   and starts the program. The supervisor starting on the mount of the root is this: it is the
+   first program on it.
+4. The utility image keeps today's way as well (the root in RAM by TFTP), so development never
+   needs a NAND write; the recovery image keeps its own RAM root and can repair the UBI partition.
+
+## What stays in RAM
+
+| Where | Why |
+|---|---|
+| `/run`, `/tmp` | runtime state, never worth a flash write |
+| `/var/log` | logs to RAM: flash wear and a full disk are worse than a lost log; a crash log goes to the `data` volume only when the supervisor decides to keep it |
+| `/dev` | devtmpfs |
+| the program's working memory | locked in RAM by the program as today |
+
+## What stays in the kernel image, pared down
+
+To decide one by one with zlktr-xz (the requirements' owner); the candidates once the root is on
+flash:
+
+| Keep | Why |
+|---|---|
+| the drivers the board needs, built in (no modules, as now) | the deck's devices, the link driver, the display, sound, USB, NAND, UBI, UBIFS |
+| tmpfs, devtmpfs, proc, sysfs | the RAM mounts above |
+| initramfs support | the utility and recovery images still use a RAM root |
+
+| Candidates to remove from release | Why they can go |
+|---|---|
+| the utility fragment's diagnostics never reach release already | (no change) |
+| the zlib and LZO UBIFS compressors | if every volume is made with zstd |
+| exFAT's and FAT's tables beyond what sticks need | already exFAT only |
+
+The release kernel's size stops mattering against the 10 MiB slot once its root is not inside
+the FIT: today's release zImage is 2.4 MB.
+
+## What the kernel side has to do
+
+- The tree's partition table: the proposed map (one commit, with the loader's side agreed, since
+  xz-uboot names the partitions by offset and declared bytes).
+- The command line: the UBI attach, the root, `init=` in place of `rdinit=` for the release tree
+  (a seam with zlktr-xz's supervisor: its plan words and its being init on a mounted root).
+- UBI's bad-block reserve stated (`kernel.ubi-reserve`).
+- The emulator first: emu's NAND model already runs UBI and UBIFS (xzii's nand cases).
+
+## Who writes what
+
+| Part | Owner |
+|---|---|
+| the layout, the tree's table, the command line, the kernel's options | the kernel position |
+| the supervisor as init on a mounted root, what lives in which volume, the RAM mounts | zlktr-xz |
+| the image that fills the volumes (mkfs.ubifs, ubinize) and the script that lays the partition out on a unit (ubiformat, ubimkvol, the volumes' images) | xzii-services, as delivery |
+| booting it through the loader | uboot |
