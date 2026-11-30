@@ -15,8 +15,7 @@ user's settings stay on the stick, where the application reads them (D63 stands)
 F2FS needs a block device whose controller does wear levelling and bad-block handling (eMMC,
 SD, SSD). The deck has raw NAND on the SoC's GPMI controller (2 KiB pages, 128 KiB erase blocks,
 BCH 8 over 512 bytes): no such controller. On raw NAND Linux's answer is UBI (wear levelling,
-bad blocks, volumes) with UBIFS on it. The kernel already builds both in every variant: UBI with
-fastmap (`MTD_UBI_FASTMAP`, a fast attach), its bad-block reserve limit 20 per 1024 blocks, UBIFS
+bad blocks, volumes) with UBIFS on it. The kernel already builds both in every variant: UBI, its bad-block reserve limit 20 per 1024 blocks, UBIFS
 with zstd, LZO and zlib. F2FS is not built and would not help.
 
 ## The map today
@@ -90,11 +89,29 @@ a program stuck in a driver call keeps it busy. The release kernel does not moun
 not mount ends in a panic before init and a restart 10 s later, again and again: falling back to
 the recovery kernel after repeated failures is the loader's (a boot count), not the kernel's.
 
+## On the emulator, 2026-11-30
+
+Branch `trial/flash-root`, key `1149a99e…` (the table and the release line, still with fastmap):
+
+| Step | What ran | Result |
+|---|---|---|
+| The table | the utility image on a blank NAND file | seven partitions; `ubi` is mtd5, 0x1900000 to 0xff00000 |
+| The layout | `xz/tests/emu/ubi-lay` in the utility image (the kernel's own ioctls: attach, three volumes, the system image) | the blank partition attached and formatted: 1840 good blocks, 40 kept for bad blocks, 6 for UBI's own, 1794 for volumes; `system` 64 MiB written from a 3,936,256-byte UBIFS image (zlktr-xz's published utility root `eb8fb1ac…`, with the mount points and `/dev/console` added, zstd), `config` 8 MiB, `data` the rest (152,117,248 bytes) |
+| The release image from that NAND | no RAM root (emu needs an initrd: an archive holding one empty directory) | UBI attached by a scan, `system` mounted read-only, `/sbin/supervisor` run as init, which started the program |
+| Again, after QEMU was quit (a power cut, for the flash) | the same | the same; the read-only root needs no recovery |
+
+What it showed: `ubi.fm_autoconvert=1` never wrote a fastmap, since UBI writes one on a write or a
+detach and a read-only root with no detach at power-off does neither, so every attach scanned
+anyway. Fastmap is dropped from the line and the configuration (fewer writes; the scan of 1840
+blocks' two header pages on the unit is to be measured). The emulator's timing is not the unit's:
+the attach took 0.78 s on a quiet host and 5.2 s on a busy one. The supervisor in that root predates
+its flash-root mounts, so `config` and `data` were not mounted: that is zlktr-xz's next root.
+
 ## Boot, with the root on flash
 
 1. The loader starts the FIT from `kernel_a` (or TFTP), as today, with the tree in r2.
 2. The kernel attaches UBI and mounts the root itself, from the tree's command line:
-   `ubi.mtd=ubi ubi.fm_autoconvert=1 root=ubi0:system rootfstype=ubifs ro rootwait`, plus the
+   `ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait`, plus the
    plan words; no initramfs in the release image.
 3. The kernel runs the supervisor as init (`init=/sbin/supervisor`, in place of today's
    `rdinit=/init`): it mounts devtmpfs, proc, sysfs, the tmpfs mounts and the two writable volumes,

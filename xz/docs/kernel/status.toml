@@ -358,7 +358,7 @@ estimate = 5
 
 [[task]]
 id = "kernel.ipv6"
-title = "IPv6 in every variant (the owner, 2026-11-30: with the root off the FIT the kernel's size no longer holds it back; zlktr-core to support it too). CONFIG_IPV6 and what zlktr-xz's network side asks for beyond the base, agreed with it first"
+title = "IPv6 for the deck (the owner, 2026-11-30; zlktr-core supports it too). CONFIG_IPV6=y was already built into release and utility (recovery: off); zlktr-xz's network line asks nothing beyond the base (SLAAC, no privacy addresses, no DHCPv6; its net.md). Measured on the emulator: a stable EUI-64 link-local and a SLAAC address under QEMU's user network. Left: the link-local's leaving tentative against the program's start, ff02::fb across two machines on a wire, then the unit's fec"
 state = "todo"
 session = "linux"
 phase = "before-unit"
