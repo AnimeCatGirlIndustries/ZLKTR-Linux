@@ -75,6 +75,16 @@ decision (D63), so a `config` volume would be a second home for them, which is h
 the supervisor's stop unmounts what is under /run/stick/ and syncs, and would have to unmount the
 writable UBI volumes too.
 
+From the jog line's reading of the supervisor (2026-11-30): its plan words come from
+/proc/cmdline's bare words, so `init=` in place of `rdinit=` changes nothing there; its mounts
+create their target directories first, which fails on a read-only root, so `system` must ship
+every mount point (/dev, /proc, /sys, /run, /tmp, /mnt/cache, /var/log, /var/lib/config,
+/var/lib/data); its stop should unmount a list of writable mounts, and remount one read-only when
+a program stuck in a driver call keeps it busy. The release kernel does not mount devtmpfs itself
+(`DEVTMPFS_MOUNT` off), so the supervisor's own mount of /dev stays. A `system` volume that will
+not mount ends in a panic before init and a restart 10 s later, again and again: falling back to
+the recovery kernel after repeated failures is the loader's (a boot count), not the kernel's.
+
 ## Boot, with the root on flash
 
 1. The loader starts the FIT from `kernel_a` (or TFTP), as today, with the tree in r2.
