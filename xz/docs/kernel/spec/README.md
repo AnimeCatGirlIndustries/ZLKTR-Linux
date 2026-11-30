@@ -6,8 +6,9 @@ The Linux kernel the deck runs: this fork of Linux, branch `xdj-xz/7.3`, which i
 release v7.3.4 with each change of ours as a commit, the XZ's device trees, the configuration
 fragments, and the microcontroller link driver ([mculink](../../mculink/README.md)) built in.
 It produces, for each variant, the kernel image and the device tree blobs, kept by key in the
-kernel store ([xz/README.md](../../../README.md)). Its consumers are the deck's project (xzii),
-which pins one build in its `kernel.lock`; the packager and delivery (xzii-services); the
+kernel store ([xz/README.md](../../../README.md)). Its consumers are the deck's project
+(zlktr-xz: the supervisor, the deck program and their roots), which pins one build in its
+`kernel.lock`; the packager and delivery (xzii-services); the
 loaders (xz-uboot); and the emulator (xz-emu). They take files from the store by key; nothing
 is imported.
 
@@ -26,7 +27,7 @@ is imported.
 | `drm/imx: ldb: select DRM_DISPLAY_HELPER` | one `select` line in the LVDS option's Kconfig entry | upstream gap: a configuration with the LVDS output and no other display output does not link (`drm_bridge_connector_init` undefined). The i.MX defconfig hides it by enabling other outputs |
 | `dmaengine: imx-sdma: ... the ROM scripts, without a warning` | the SDMA probe's line for a node that names no RAM script becomes an information line | the deck uses SDMA for the two SSIs only, on the i.MX6Q ROM scripts, and loads no SDMA firmware (`FW_LOADER` is off): the tree deletes `fsl,sdma-ram-script-name`, and upstream warns at every boot for that. The ECSPIs take no SDMA channel in the tree: on this SoC their transmit script is a RAM script, without which the SPI driver tries DMA and falls back at run time; their frames are 20 to 148 bytes and run by interrupt |
 | `spi: imx: a node that names no DMA channel is not asked for one` | the SPI driver's DMA set-up returns before asking for a channel when the node has no `dmas` | the four ECSPIs name no channel (row above); upstream asks anyway and prints "can't get the TX DMA channel!" at error level on each bus at every boot before going on by interrupt. The driver is left as the failed request left it |
-| `drm/imx: ipuv3-crtc: turn vblank on only at the enabling commit` | the display controller's driver switches vblanks on in the commit that enables the CRTC, not in every commit | upstream calls `drm_crtc_vblank_on` at every commit, and each call adds one to the vblank count: with a flip a frame the flip event's sequence rose by two a frame on the unit (924 flips, 1846 counts, the interrupt once a frame), so a gap in it no longer meant a frame shown again, which is what the deck program reads from it ([deck display spec](../../../../../xzii/docs/components/deck/spec/display.md)). The emulator's display is another driver and never showed it. With the change the sequence rises by one a flip on the unit ([how it is checked](#how-it-is-checked)) |
+| `drm/imx: ipuv3-crtc: turn vblank on only at the enabling commit` | the display controller's driver switches vblanks on in the commit that enables the CRTC, not in every commit | upstream calls `drm_crtc_vblank_on` at every commit, and each call adds one to the vblank count: with a flip a frame the flip event's sequence rose by two a frame on the unit (924 flips, 1846 counts, the interrupt once a frame), so a gap in it no longer meant a frame shown again, which is what the deck program reads from it (zlktr-xz's [screen spec](../../../../../zlktr-xz/docs/components/deck/spec/screen.md#the-units-display): refreshes skipped between two flips are counted in `repeated`). The emulator's display is another driver and never showed it. With the change the sequence rises by one a flip on the unit ([how it is checked](#how-it-is-checked)) |
 | `usb: misc: a driver that releases a TUSB4020B hub configured over SMBus` | a new small I2C driver, `USB_HUB_TUSB4020_SMBUS`, matching `ti,tusb4020b`: at probe and on resume it writes 1 to the hub's Device Status and Command register (0xf8), which clears `cfgActive` | the deck's USB-A hub is strapped for configuration over I2C1 and, by its data sheet, does not connect on its upstream port while `cfgActive` is set; stock clears it from a start-up script, upstream has no driver that does. The hub's reset defaults are kept: the six other registers stock writes are not needed for it to appear |
 | `usb: hub: no autosuspend for the TI TUSB4020B (0451:8027)` | the deck's USB-A hub joins TI's TUSB8041 in the hub driver's `HUB_QUIRK_DISABLE_AUTOSUSPEND` list: it stays active with its ports empty | upstream autosuspends an empty hub at once (delay 0) and relies on it signalling remote wakeup for a connect; whether this part does is not shown, and on the emulator's model a stick plugged within 50 ms of the other port's being pulled was never seen. Its TI sibling is already listed for the same reason; the deck runs from the mains, so an idle hub's few milliwatts are nothing to save. Checked by zlktr-xz's test-deck on key `9f68b230790d`: the hub reads `active` with both ports empty, and a stick plugged tens of milliseconds after the other's pull is seen every time (both failed on the key before); not shown on the unit |
 | `drm/etnaviv: skip the hang check when the hardware finished the job` | the GPU driver's job-timeout handler bails out, before reading any register, when the job's hardware fence is signalled | a job's runtime PM reference is dropped at its completion interrupt, before the scheduler's worker signals the job's own fence; a worker late by more than the 200 ms autosuspend let the handler read the front end of a core whose power domain was off. The evidence is the emulator model's log of two such reads, from `etnaviv_sched_timedout_job`, and the source; no check forces the race (`emulator.gpu-power-order`). On a deck such a read is an access to an unpowered block |
@@ -41,7 +42,7 @@ option that does not reach the final configuration stops the build.
 |---|---|---|---|
 | `release` | `xz-common`, `xz` | the loader | the deck in use |
 | `utility` | `xz-common`, `xz`, `xz-utility` | the loader | the development image: the emulator, and the unit in development. Its trees also carry the supervisor's `dev` word (`XZ_UTILITY` when they are compiled), so the image runs the development plan with SSH |
-| `recovery` | `xz-common`, `xz-recovery`, `xz-recovery-fit` | loader B | minimal recovery and debugging, with the console of the boot before kept in the trees' ramoops region (`PSTORE_RAM`) and an early console; the region is fixed at 0x4d000000, 1 MiB, the same in both recovery trees and reserved in loader B's own tree too, about 23 MiB below what B occupies (its page table, framebuffer, code, heap and stack, from about 0x4e700000 up, rewritten every boot) and above where B places a Linux payload (below 0x20000000), so a loader run between a crash and the read leaves it whole. Whether RAM keeps it across the warm and watchdog resets is measured by the first read on the unit; see the [build profile](../../../../../xzii/docs/components/build/spec/README.md#recovery-profile-and-delivery) |
+| `recovery` | `xz-common`, `xz-recovery`, `xz-recovery-fit` | loader B | minimal recovery and debugging, with the console of the boot before kept in the trees' ramoops region (`PSTORE_RAM`) and an early console; the region is fixed at 0x4d000000, 1 MiB, the same in both recovery trees and reserved in loader B's own tree too, about 23 MiB below what B occupies (its page table, framebuffer, code, heap and stack, from about 0x4e700000 up, rewritten every boot) and above where B places a Linux payload (below 0x20000000), so a loader run between a crash and the read leaves it whole. Whether RAM keeps it across the warm and watchdog resets is measured by the first read on the unit. The recovery root was built by xzii (its [build profile](../../../../../xzii/docs/components/build/spec/README.md#recovery-profile-and-delivery), the record); zlktr-xz has its recovery plan as data and builds no recovery image yet (its `docs/board.md`, Supervisor) |
 
 Both loader copies on the unit are the same U-Boot 2026.10 build (xz-uboot `ebf48928`, 2026-11-22): it starts a FIT and passes its tree in `r2`, with no tags, no legacy image and no appended tree, so `xz-common.config` turns the tag support off (`ATAGS`, `ARM_APPENDED_DTB`, `ARM_ATAG_DTB_COMPAT` as `=n`). Stock loader A, which passed tags, is no longer on the unit (its bytes are kept in xz-uboot's captures for a restore); what was kept for it left with `kernel.stock-loader-removal`. Every variant
 resets 10 s after a panic or an oops, and keeps a watchdog the loader started alive until init
@@ -49,7 +50,7 @@ opens it, for at most 30 s (`WATCHDOG_HANDLE_BOOT_ENABLED`, `WATCHDOG_OPEN_TIMEO
 starts it before it jumps, so a boot that hangs before the supervisor's open is reset and
 comes back to the loader.
 
-The utility variant has kexec, for [starting the next kernel from a running one](../../../../../xzii/docs/components/bench/spec/utility-image.md#the-next-kernel-by-kexec). On an SMP ARM kernel Kconfig allows kexec only with suspend support (`SUSPEND`, which brings `PM_SLEEP_SMP` and `HOTPLUG_CPU`), so the utility variant builds with it only as kexec's dependency. Nothing uses it: the deck does not suspend ([the supervisor's Switching off](../../../../../xzii/docs/components/supervisor/spec/README.md#switching-off): with the power switch off the SoC has no supply).
+The utility variant has kexec, for starting the next kernel from a running one (xzii-services' `xs load`: [packaging.md](../../../../../xzii-services/docs/packaging.md#clean-handoff)). A kexec is not a power-on: the boot ROM and the loader do not run, and the devices are handed over as the previous kernel left them. On an SMP ARM kernel Kconfig allows kexec only with suspend support (`SUSPEND`, which brings `PM_SLEEP_SMP` and `HOTPLUG_CPU`), so the utility variant builds with it only as kexec's dependency. Nothing uses it: the deck does not suspend (zlktr-xz's [supervisor, How a run ends](../../../../../zlktr-xz/docs/components/supervisor/spec/README.md#how-a-run-ends): with the power switch off the power controller takes the supply).
 
 The two cannot drift apart: the utility image is the release image plus the utility fragment,
 and the utility fragment adds drivers and inspection only.
@@ -61,7 +62,7 @@ What the release fragment holds, by purpose:
 | The image | `THUMB2_KERNEL`, `CC_OPTIMIZE_FOR_SIZE`, `KERNEL_XZ`, `LD_DEAD_CODE_DATA_ELIMINATION`; `ATAGS`, `ARM_APPENDED_DTB` and `ARM_ATAG_DTB_COMPAT` off (the loader passes the tree) |
 | The SoC | `ARCH_MXC`, `SOC_IMX6Q`, `SMP` with 4 CPUs, `VFP`, `NEON`, `HIGHMEM` (1 GB), the L2 cache and the Cortex-A9 errata, the GPT and TWD timers, CPU frequency (performance governor), thermal, OCOTP, power domains, pin control, GPIO, the UART console, I2C, the PF0100 and the SoC's own regulators, the watchdog, SDMA and the APBH DMA, PWM, the panel's LEDs on GPIO |
 | What user space runs on | `ARM_THUMB` (user programs are Thumb-2), `COMPAT_32BIT_TIME` (Zig's standard library and older musl binaries make the 32-bit time calls), `FUTEX`, `EPOLL`, `SIGNALFD`, `TIMERFD`, `EVENTFD`, `SHMEM`, `INOTIFY_USER`, `IO_URING` (in every variant: the supervisor's loop is one ring wherever it is PID 1, recovery included; and the program's ring), ELF and script loaders, an initramfs (gzip), devtmpfs, tmpfs, proc, sysfs |
-| Real time and isolation | `PREEMPT_RT` (fully pre-emptible), `HZ_1000`, `HIGH_RES_TIMERS`, `NO_HZ_FULL`, `RCU_NOCB_CPU`, `CPU_ISOLATION`, cgroups: memory, cpusets, CPU, I/O, pids, freezer. `RT_GROUP_SCHED` stays off, and CPU hotplug is off in the release variant: the program's real-time thread and its pinned cores rely on that ([supervisor](../../../../../xzii/docs/components/supervisor/spec/README.md)). The utility variant carries hotplug as kexec's dependency (above); nothing takes a core offline, and a run with a core offline is not a valid check |
+| Real time and isolation | `PREEMPT_RT` (fully pre-emptible), `HZ_1000`, `HIGH_RES_TIMERS`, `NO_HZ_FULL`, `RCU_NOCB_CPU`, `CPU_ISOLATION`, cgroups: memory, cpusets, CPU, I/O, pids, freezer. `RT_GROUP_SCHED` stays off, and CPU hotplug is off in the release variant: the program's real-time threads and its pinned cores rely on that (zlktr-xz's [supervisor, The cgroups and the cores](../../../../../zlktr-xz/docs/components/supervisor/spec/README.md#the-cgroups-and-the-cores)). The utility variant carries hotplug as kexec's dependency (above); nothing takes a core offline, and a run with a core offline is not a valid check |
 | Modules | none: `MODULES` is off in every variant (`xz-common.config`), and the build checks it stayed off. Every driver, the link driver included, is built in |
 | Display | `DRM`, `DRM_IMX` with the IPUv3 core, `DRM_IMX_LDB`, `DRM_PANEL_LVDS`, the PWM backlight, built-in `DRM_ETNAVIV` (Vivante, including the GC2000 3D core), 64 MB of CMA. The hardware tree exposes all three cores; the emulator tree disables 3D and vector graphics because those models are absent. No HDMI, TV encoder, parallel display, DSI, frame-buffer emulation or media subsystem |
 | Touch | `INPUT_EVDEV`, `TOUCHSCREEN_TSC2007` |
@@ -173,7 +174,7 @@ stock table is in the `.dts` with the same macro and:
 | The stock table | The tree |
 |---|---|
 | gives a value | has the same value, unless the pad is in the tool's `FROM_UNIT` table, where the tree has that value |
-| gives none | states a value, with the forced-input bit as the stock table has it. The value is the unit's register, which xzii's `unit_capture/registers/compare_dts.py` holds the built tree against ([board values](../notes/board-values.md#pads-and-gpio)) |
+| gives none | states a value, with the forced-input bit as the stock table has it. The value is the unit's register, which xzii's archived `unit_capture/registers/compare_dts.py` held the built tree against (to come here with its reader: `kernel.register-reader`) ([board values](../notes/board-values.md#pads-and-gpio)) |
 
 A pad the tree names that is in no stock table also has to state a value.
 
@@ -196,7 +197,7 @@ booted before the unit.
 ### Packages
 
 This project packs nothing. xzii-services' `xs package` makes both envelopes from a variant's
-files in the store and a root from xzii, and its `docs/packaging.md` owns the formats, the
+files in the store and a root from zlktr-xz (its `zig build root-publish`), and its `docs/packaging.md` owns the formats, the
 memory layout and the identity rules: a FIT (the kernel, the tree and the root, each hashed).
 
 ### Recovery device tree
@@ -255,8 +256,8 @@ only what a tree cannot know:
 | `/bootstage`: B's boot-stage records, below | none: no driver binds it, and it stays readable under `/proc/device-tree`. The kernel must not reset the SNVS low-power counter the records are joined to: `RTC_CLASS` is off, so no driver touches it | a clock driver (`kernel.cmdline`'s gap) has to keep the counter running |
 | `SRC_GPR10` bit 30 cleared early in B | the recovery trees' `reboot-mode` sets it for a named `secondary` restart | |
 
-`/bootstage`, as xz-uboot states it (read by xzii's boot-time probe, which joins the counter to
-`CLOCK_MONOTONIC`):
+`/bootstage`, as xz-uboot states it (xzii's boot-time probe, archived, read it and joined the
+counter to `CLOCK_MONOTONIC`; zlktr-xz has no reader of it):
 
 | Property | Is |
 |---|---|
@@ -290,7 +291,7 @@ On the emulator the display path is the deck's too: the emulator's tree leaves I
 the panel and the backlight on, and xz-emu's machine holds their registers, answers the IPU's
 resets, raises the display channel's end of frame, takes page flips and shows the picture.
 Placed directly, with no loader, the kernel finds nothing running and starts the display from
-nothing: the path xzii's check takes. Started through loader B, which lights its display, the
+nothing: the path zlktr-xz's `test-deck` takes. Started through loader B, which lights its display, the
 kernel takes the steps above: xz-uboot's standing case asserts them in order (the PLL kept,
 simpledrm on B's framebuffer, the IPU kept at probe with no reset, imx-drm bound and
 simpledrm's card gone, exactly one reset at the program's first mode set, frames counted
@@ -323,8 +324,8 @@ The backlight, as found on the way: pwm-backlight's probe applied a duty of zero
 found running before applying the level (changed: a PWM found enabled keeps its duty through
 the probe). And a change of level while lit, 159 to 200, written by xzii's supervisor about a
 second into the boot, left the panel dimmer than at either level, with the PWM's registers
-exactly as set, until the backlight had been switched fully off and on again; the supervisor's
-write is gone, and nothing changes the level now. What the LED driver does with a step of duty
+exactly as set, until the backlight had been switched fully off and on again; that write went
+with xzii, and nothing in zlktr-xz's supervisor, program or root touches the backlight. What the LED driver does with a step of duty
 is not understood, and anything that is to change the brightness has to deal with it
 (`kernel.backlight`). The kernel's own clock
 starts 2.5 s after B's jump: the `zImage` unpacking itself and the earliest boot.
@@ -390,7 +391,7 @@ The fully pre-emptible kernel costs 4 KB over the pre-emptible one.
 | The build's own report | every fragment option is in the final configuration, or the build stops; `link.zig`'s host tests pass |
 | `xz/drivers.py --check`, run by the emulator check's `bound` case (xzii) | the release kernel holds a driver for each of the 100 devices the deck's tree enables, or the device is listed with why it needs none |
 | `xz/pads.py --check` | all 182 pads of the XZ table and the 15 NAND pads are in the tree: 48 with the stock table's value, 2 with the unit's where it differs, and 147 that the stock table leaves to the boot loader stated |
-| xzii's `unit_capture/registers/compare_dts.py`, with the registers read off a unit | the built tree's mux mode, input select and pad value equal the unit's on all 189 pins of enabled devices; none is left alone |
+| xzii's archived `unit_capture/registers/compare_dts.py`, with the registers read off a unit (to come here: `kernel.register-reader`) | the built tree's mux mode, input select and pad value equal the unit's on all 189 pins of enabled devices; none is left alone |
 | xzii's `tests/e2e/emulator/check.py`, the whole check a kernel change passes before xzii's `kernel.lock` takes its key | the utility image and the emulator tree boot on the XZ machine: console, PMIC driver, ECSPI controllers, the microcontroller nodes bound to mculink, GPIO interrupts |
 | On the unit, by probes run from RAM | SDMA on its ROM scripts (the SDMA and SPI changes): no warning or error line; SDMA holds transmit and receive for each SSI and no ECSPI holds a channel; both DSP links take silence, alone and together from two real-time threads, with no underrun and one SDMA interrupt a period. Every enabled device has its driver, with no deferred device. The log is not free of lines at warning level or above, as an earlier reading with a `dmesg` option this busybox lacks had it: twelve were read on key `a897c633fe69` (`kernel.log-warnings`). With the tree's policy words, core 3 is isolated and without a tick and every device interrupt is on cores 0 and 1. The twelve key LEDs are the keys the tree names. The touch controller reports raw X, Y and pressure 0 to 4095, X running right to left and Y top to bottom, about every 7 ms while touched, matching the stock program's reads. The TUSB4020B driver releases the USB-A hub at start, and the hub and a stick behind it appear with nothing run. The vblank change: the flip event's sequence rises by one a flip, and a refresh is 16.24 ms with the LVDS clock from the video PLL |
 
@@ -401,8 +402,8 @@ unit's row above.
 
 ## Decisions
 
-Those that apply across the system are in
-[decisions.md](../../../../../xzii/docs/design/decisions.md): the kernel as its own project, the appended tree, the NAND table, the PMIC on the first boot. Specific to this component:
+Those taken across the system while the deck's project was xzii are in its
+[decisions.md](../../../../../xzii/docs/design/decisions.md), the record: the kernel as its own project, the appended tree, the NAND table, the PMIC on the first boot. Specific to this component:
 
 | Decision | Because |
 |---|---|
