@@ -82,8 +82,9 @@ it does not interpret one.
 
 ### What the microcontrollers require
 
-From the stock program's traffic and our transfers on the unit; the frames' contents are
-in the [panel protocol reference](../../../../../xzii/docs/boards/xdj-xz/panel-protocol.md).
+From the stock program's traffic and our transfers on the unit; the frames' contents, as the
+program uses them, are in zlktr-xz's [links spec](../../../../../zlktr-xz/docs/components/deck/spec/links.md), and the stock
+protocol as read off the unit in xzii's [panel protocol reference](../../../../../xzii/docs/boards/xdj-xz/panel-protocol.md) (the record).
 
 | Requirement | Why it is so |
 |---|---|
@@ -195,7 +196,10 @@ bounds, which the code enforces:
 | Queue | 64 records; a 65th drops the oldest and is counted | `Queue.push` |
 | Memory | none allocated; 272 bytes of stack in `write`, 308 in `read`, under 40 in the Zig functions | static state |
 
-Where it departs from [the real-time rules](../../../../../xzii/docs/design/design-guide.md#real-time-code),
+Where it departs from the real-time rules its path keeps (the path from a device's interrupt to the
+record a reader takes: work bounded by a stated count, nothing allocated after the device binds,
+no lock and no wait, what differs between kinds a table of data; as xzii's
+[design guide](../../../../../xzii/docs/design/design-guide.md#real-time-code) stated them),
 with the task that removes each departure:
 
 | Departure | Why it is there | Task |
@@ -257,7 +261,7 @@ Linux 7.3.4 for 32-bit ARM with Zig 0.17.1:
 | Stack | the Zig functions use at most 36 bytes of frame; the largest frames are in `dev.c`, 308 bytes in read and 272 in write (a record or a frame on the stack), against the kernel's 8 KiB |
 | Memory | no allocation in Zig: the state of all eight possible devices is static, about 142 KiB of `.bss` |
 | Unwind tables | the object still carries a small `.ARM.exidx` section despite `-fno-unwind-tables`; the kernel is built with `ARM_UNWIND` and accepts it |
-| Runs | built in, binds to the five microcontrollers and transfers in the emulator (xzii's whole check on the build its `kernel.lock` names) |
+| Runs | built in, binds to the five microcontrollers and transfers in the emulator (zlktr-xz's `test-deck` on the key its `kernel.lock` names; xzii's whole check before it) |
 
 Not verified: the driver on a unit; behaviour under memory pressure or with the kernel's
 debugging options (lock checking, KASAN) on.
@@ -347,7 +351,7 @@ power controller's and the panel's, polled every 2 ms, about thirty-three.
 | The outputs call runs on the unit and in xzii's whole check (key `a6b8afad8f40`, xzii `f3f5e150`): the program opens the outputs at deck ready and takes them down at a requested stop, and writes the power controller no frame itself. At the kernel's power-off the driver still sends the last frame, which removes the supply, with whatever the program left standing before it; that the program's down comes first is the program's. Which bytes of either frame the power controller looks at is not known (against the settled frame the wound-down one differs, beyond the lights, in bytes 49 and 97) | `mculink.power-running` |
 | The mixer's reply holds byte 0 = `08` while it takes the host for present: `08` under stock from its first frame; on our kernel dropped by one transfer of zeros and back about a second (694 transfers) after the program's frames begin. Read from one warm start; what the mixer and the DSP do from a cold power-on is not recorded | `mculink.on-unit` |
 | The release of the analogue mute on the unit (2026-11-20): by stock's settled frame written by hand, clean; sent by a driver default from binding (key `d02e8f4d5340`, 0.7 s) and two seconds after it (key `ef19b3434062`, 2.697 s), a transient that clips; ten seconds after it (key `b8c59330478a`), clean, the tone heard with nothing written by hand; on a settled system with no stream open, the faintest tick. At the two-second release the mixer's reply had held byte 0 = `08` for 0.45 s and the program's streams were not running; by the program's call at deck ready, 4.937 s up (key `a6b8afad8f40`), a mild click on channel 1; a requested stop and the next start on a machine minutes up, clean. In that boot's records the power controller's reply holds byte 7 = `80` from its second exchange (0.695 s) to 2.621 s and `00` after (under stock, whose first exchange is about 10.97 s after its kernel starts, byte 7 is `00` in every reply of both traced starts: the stretch is the controller's own time since the restart, not set off by the link), the mixer's byte 0 is back at `08` from 2.172 s, and no reply's status changes after 2.621 s: the links were still for 2.3 s at the mild click and for 8.1 s at the clean release, so what settles is not a state the links carry. The display was taken over 33 ms before that release (4.903 s), which is not ruled out as its cause. What the clean release needs is not known; the driver has no default and the wait, if any, is the program's. Heard again on 2026-11-28 at 1.3 s after the kernel's start (zlktr-xz); its program now waits 10 s from the kernel's start (`config.control.outputs_after_ms`), heard clean by the owner. Stock's own time for its first whole frame: 11.07 s and about 11.27 s after its kernel starts. A stock cold start captured on the unit (2026-11-24, xzii-services' stock-capture, read out by zlktr-xz): the program writes the power controller from 11.00 s; byte 51 is `00` to 12.14 s, turns over about every quarter second, and holds `01` from 17.08 s, from when the frame is exactly `power_running`. Whether byte 51 is the mute or a light (a quarter-second blink is a light's rhythm) is not known; if it is the mute, stock opens the outputs about 6 s after its first frame Which bytes of the settled frame matter, and whether zeros put the mute back, are not known | `mculink.power-running` |
-| What each frame holds is the program's, not this driver's; the fields found so far are in the [panel protocol reference](../../../../../xzii/docs/boards/xdj-xz/panel-protocol.md) | `mculink.frame-layouts` |
+| What each frame holds is the program's, not this driver's; the fields found so far are in zlktr-xz's [links spec](../../../../../zlktr-xz/docs/components/deck/spec/links.md) and [jog display spec](../../../../../zlktr-xz/docs/components/deck/spec/jog-display.md) | `mculink.frame-layouts` |
 | On all five links the transfer on the wire is as the driver assumes ([what the microcontrollers require](#what-the-microcontrollers-require)). The clock and the wire itself have not been looked at with an instrument | `mculink.on-unit` |
 | The first exchange after boot is lost on the jog links (7 bits out of step) and on `power` (the reply all ones); `mixer` and `panel` answered from the first. The cause is not established, and the driver does not count it; that it stays the only one is to see with the driver on the unit | `mculink.on-unit` |
 | The power switch and the last frame are built and shown on the emulator; on the unit they are shown only through spidev ([hardware](../../../../../xzii/docs/boards/xdj-xz/hardware.md#power-reset-and-the-power-switch)). To see with the driver there: the key on a press, the supply going at a power-off, zeros held for longer than stock's fraction of a second. Unmeasured on the unit: a last frame sent with the switch on (the emulator's controller ignores it, a guess), which of the last frame's bytes matter, a time limit beyond 93 s | `kernel.power-controller-driver` |

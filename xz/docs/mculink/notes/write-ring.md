@@ -1,10 +1,11 @@
 # The written side of a node: the driver's counter and check, and a mapped ring
 
 A change to the node's contract with the deck's program, agreed with xzii's Mixer and
-Audio/Deck positions and asked for by Colin (2026-11-19). Not built: the
-[spec](../spec/README.md) says what the driver does today. Tasks: `mculink.tx-fields`,
-`mculink.tx-ring`. It lands with xzii's side in one change: the program stops stamping the
-counter and the check, and stops counting transfers.
+Audio/Deck positions while xzii was the deck's project, and asked for by Colin (2026-11-19).
+Not built: the [spec](../spec/README.md) says what the driver does today. Tasks:
+`mculink.tx-fields`, `mculink.tx-ring`. It lands with zlktr-xz's side in one change (its
+program stamps both today: its links spec, Open): the program stops stamping the counter and
+the check, and stops counting transfers.
 
 ## Why
 
