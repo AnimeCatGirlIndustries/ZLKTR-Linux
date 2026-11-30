@@ -97,8 +97,9 @@ Branch `trial/flash-root`, key `1149a99e…` (the table and the release line, st
 |---|---|---|
 | The table | the utility image on a blank NAND file | seven partitions; `ubi` is mtd5, 0x1900000 to 0xff00000 |
 | The layout | `xz/tests/emu/ubi-lay` in the utility image (the kernel's own ioctls: attach, three volumes, the system image) | the blank partition attached and formatted: 1840 good blocks, 40 kept for bad blocks, 6 for UBI's own, 1794 for volumes; `system` 64 MiB written from a 3,936,256-byte UBIFS image (zlktr-xz's published utility root `eb8fb1ac…`, with the mount points and `/dev/console` added, zstd), `config` 8 MiB, `data` the rest (152,117,248 bytes) |
-| The release image from that NAND | no RAM root (emu needs an initrd: an archive holding one empty directory) | UBI attached by a scan, `system` mounted read-only, `/sbin/supervisor` run as init, which started the program |
+| The release image from that NAND | no RAM root (emu then needed an initrd: an archive holding one empty directory) | UBI attached by a scan, `system` mounted read-only, `/sbin/supervisor` run as init, which started the program |
 | Again, after QEMU was quit (a power cut, for the flash) | the same | the same; the read-only root needs no recovery |
+| Key `510055db…` (no fastmap), with no initrd at all (xz-emu `eb68899` made `direct --initrd` optional) | the release image and its tree, as the unit boots it | the same: attached by a scan, `system` mounted read-only, the supervisor run as init |
 
 What it showed: `ubi.fm_autoconvert=1` never wrote a fastmap, since UBI writes one on a write or a
 detach and a read-only root with no detach at power-off does neither, so every attach scanned
