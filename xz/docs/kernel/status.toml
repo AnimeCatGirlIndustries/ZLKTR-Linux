@@ -358,7 +358,7 @@ estimate = 5
 
 [[task]]
 id = "kernel.ipv6"
-title = "IPv6 for the deck (the owner, 2026-11-30; zlktr-core supports it too). CONFIG_IPV6=y was already built into release and utility (recovery: off); zlktr-xz's network line asks nothing beyond the base (SLAAC, no privacy addresses, no DHCPv6; its net.md). Measured on the emulator: a stable EUI-64 link-local and a SLAAC address under QEMU's user network. Left: the link-local's leaving tentative against the program's start, ff02::fb across two machines on a wire, then the unit's fec"
+title = "IPv6 for the deck (the owner, 2026-11-30; zlktr-core supports it too). CONFIG_IPV6=y was already built into release and utility (recovery: off); zlktr-xz's network line asks nothing beyond the base (SLAAC, no privacy addresses, no DHCPv6; its net.md). Measured on the emulator: a stable EUI-64 link-local and a SLAAC address under QEMU's user network. The owner's decision, 2026-11-30: RFC 7217 stable-privacy addresses (addr_gen_mode 2), the supervisor writing the interface's stable_secret before it brings it up; no kernel change. To measure once written: no Ethernet address in the interface id, the same address over two starts. Left: the link-local's leaving tentative against the program's start, ff02::fb across two machines on a wire, then the unit's fec"
 state = "todo"
 session = "linux"
 phase = "before-unit"
