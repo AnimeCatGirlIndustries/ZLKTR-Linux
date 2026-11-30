@@ -11,8 +11,8 @@ import nandimg
 from cases import nand
 
 PAGE = nandimg.PAGE_DATA
-UBI_PART = "quickboot"
-UBI_START = 0x9400000
+UBI_PART = "ubi"
+UBI_START = 0x1900000
 
 
 def stats(m):

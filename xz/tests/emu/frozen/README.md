@@ -105,10 +105,16 @@ one xzii's kernel.lock named at its freeze) as the control.
   (`deck/board.zig`, `usb_a`), and says so: "midi: snd/midiC1D0 is on USB device 1-1.1, which
   is in no USB-A socket of the board's: left alone". On `560f20c5` (hub off in the tree) the
   current machine holds its hub off the port and the device is never seen at all.
-- `nand_ecc` and `nand_faults`, on `510055db` and every key after it: "the two writable
-  partitions are there (mtd1, mtdNone)": the release line's table (`359b6195`) has one `ubi`
-  partition from 25 MiB to 255 MiB, so stock's `quickboot` is gone; both cases stop there and
-  their other assertions do not run on those keys.
+
+### Changed in the copy, for the kernel's table of 2026-11-30
+
+The release line's table (`359b6195`) has one `ubi` partition from 25 MiB to 255 MiB in place of
+stock's partitions there. Two things in the copy followed stock's table and are changed for it,
+the only changes to what the cases assert on: `nand_ecc`'s UBI partition is `ubi` at 0x1900000
+(was `quickboot` at 0x9400000), and the check's NAND image no longer holds stock's `settings` UBI
+volume at 55 MiB, which is inside the new partition (`ubiimg.py`, which made it, is gone). On
+`510055db` after the change, `startup`, `nand`, `nand_ecc` and `nand_faults`: 53 passed, 1
+failed, the `nand_faults` identity assertion listed above.
 
 ### Timing on a loaded host: pass on the same key in another run
 

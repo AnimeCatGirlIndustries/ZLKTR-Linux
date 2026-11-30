@@ -6,16 +6,18 @@ by its 64 spare bytes, pages in address order: 2048 blocks of 64 pages, 276,824,
     uv run --project xz xz/tests/emu/frozen/nandimg.py <path>     # write the check's image
 
 The check's image is a blank chip with a few pages of known bytes, one block marked bad the
-way the chip's maker marks one, the `settings` partition as a deck has it: UBI with an
-empty volume named `settings` (ubiimg.py), and in the `env` partition a U-Boot environment
+way the chip's maker marks one, and in the `env` partition a U-Boot environment
 holding the machine's identity (IDENTITY: an Ethernet address and a serial number that are
-no deck's); both written error-corrected (nandpack.py). The
+no deck's), written error-corrected (nandpack.py). The `ubi` partition (25 MiB to 255 MiB) is
+blank, as a laid-out deck's is before UBI formats it; xzii's image had stock's `settings`
+volume at 55 MiB, inside what is now that partition, and is changed here for the kernel's
+table of 2026-11-30. The
 marked pages are not error-corrected data: they are for the raw paths. `page(row)` and
 `spare(row)` give what a marked page holds on the chip; `driver_view` gives what the
 kernel's driver shows of a page read raw."""
 import os, struct, sys, zlib
 
-import nandpack, ubiimg
+import nandpack
 
 PAGE_DATA = 2048
 PAGE_SPARE = 64
@@ -36,9 +38,6 @@ MARKED = [(MARKS_BLOCK + 2, 5), (MARKS_BLOCK + 3, 63), (BLOCKS - 1, PAGES_PER_BL
 # A block marked bad as the datasheet says a factory bad block is: 00h in the first spare
 # byte of its first and second page. In the marks' partition.
 BAD_BLOCK = MARKS_BLOCK + 1
-# The deck's `settings` partition (the stock table's seventh): where it starts, its blocks.
-SETTINGS_AT = 0x3700000
-SETTINGS_BLOCKS = 80
 # The `env` partition (the third): one 128 KiB sector of U-Boot environment at its start.
 ENV_AT = 0x400000
 ENV_SECTOR = 0x20000
@@ -82,7 +81,6 @@ def make(path, variables=None):
         for in_block in (0, 1):
             f.seek(row_of(BAD_BLOCK, in_block) * PAGE_RAW + PAGE_DATA)
             f.write(b"\x00")
-    nandpack.pack(path, SETTINGS_AT, ubiimg.image(SETTINGS_BLOCKS, "settings"))
     nandpack.pack(path, ENV_AT, environment(variables or dict(bootdelay="0", **IDENTITY)))
 
 
