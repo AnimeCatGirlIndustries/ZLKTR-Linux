@@ -113,9 +113,8 @@ estimate = 5
 
 [[task]]
 id = "mculink.power-running"
-title = "The machine's outputs are the deck program's to bring up and take down, through the outputs call on the power controller's node; the driver sends neither frame of its own accord, at binding or going down. Found on the unit: a driver default released the mute from binding and after two seconds with a transient that clips, after ten seconds clean; the wound-down frame mutes. To do: the call heard on the unit; xzii's program using it (its change, with this kernel)"
-state = "active"
-session = "linux"
+title = "The machine's outputs are the deck program's to bring up and take down, through the outputs call on the power controller's node; the driver sends neither frame of its own accord, at binding or going down. Found on the unit: a driver default released the mute from binding and after two seconds with a transient that clips, after ten seconds clean; the wound-down frame mutes. Done: the call heard on the unit (2026-11-21, a6b8afad) and zlktr-xz's program using it, its wait 10 s from the kernel's start heard clean (2026-11-28); what the early release needs is the line-recorded sitting's, under mculink.standby and the spec's gaps"
+state = "done"
 phase = "bring-up"
 estimate = 2
 
