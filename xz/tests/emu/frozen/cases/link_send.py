@@ -7,7 +7,7 @@ non-blocking write is refused, and it is writable again once the frame has gone.
 stays open reads the device's state when it opens, "not answering" when the line has not
 come, and "answering" again before the frame that follows."""
 import time
-from tests.e2e.emulator.lib import LABELS, WRITE_LEN, on_wire, reply
+from lib import LABELS, WRITE_LEN, on_wire, reply
 
 POWER, JOG = WRITE_LEN["power"], WRITE_LEN["jog-l"]
 # The collector spans host socket waits and several independent SSH connections.

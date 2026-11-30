@@ -1,35 +1,45 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Error-corrected data into and out of a NAND image file (nandimg.py), through the machine's
-own BCH code (the emulator project's machine/bch.c, read as a file by path: the codec moves to
-the boot-path project, xz-uboot, with the NAND tools): nandpack.c built for the host and run. `pack` puts data where a partition
+own BCH code (the emulator project's machine/bch.c, bch.h and apbh.h as its HEAD commits them,
+copied into this check's cache): nandpack.c built for the host and run. `pack` puts data where a partition
 starts, as the deck's drivers would have written it; `unpack` reads a range back as they
 would read it, and says what the code had to correct.
 
-    uv run images/nand/nandpack.py pack <image> <offset> <file>
-    uv run images/nand/nandpack.py unpack <image> <offset> <bytes> <file>
+    uv run --project xz xz/tests/emu/frozen/nandpack.py pack <image> <offset> <file>
+    uv run --project xz xz/tests/emu/frozen/nandpack.py unpack <image> <offset> <bytes> <file>
 """
-import os, subprocess, sys
-
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")))
-from tools import xzemu  # noqa: E402  the emulator project's checkout, by path
+import os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-MODELS = str(xzemu.project() / "machine")
-TOOL = os.path.join(ROOT, "build", "nand-tools", "nandpack")
+sys.path.insert(0, HERE)
+import frozen, xzemu  # noqa: E402
+
+TOOLS = str(frozen.CACHE / "nand-tools")
+TOOL = os.path.join(TOOLS, "nandpack")
+MODELS = ("bch.c", "bch.h", "apbh.h")
 
 
 def build():
-    """Compile the tool if it is older than its sources. From the models' directory with
-    relative names: the checkout's path may hold a space, which zig's cache dislikes."""
-    sources = [os.path.join(HERE, "nandpack.c")] + [os.path.join(MODELS, f) for f in ("bch.c", "bch.h", "apbh.h")]
-    if os.path.exists(TOOL) and os.path.getmtime(TOOL) >= max(map(os.path.getmtime, sources)):
+    """Compile the tool, once a process: the emulator project's models as its HEAD commits them
+    and nandpack.c, copied into the cache and compiled there with relative names (the
+    checkout's path may hold a space, which zig's cache dislikes)."""
+    if _built:
         return TOOL
-    os.makedirs(os.path.dirname(TOOL), exist_ok=True)
+    src = os.path.join(TOOLS, "src")
+    os.makedirs(src, exist_ok=True)
+    for name in MODELS:
+        text = subprocess.run(["git", "-C", str(xzemu.project()), "show", f"HEAD:machine/{name}"],
+                              capture_output=True, check=True).stdout
+        with open(os.path.join(src, name), "wb") as f:
+            f.write(text)
+    shutil.copyfile(os.path.join(HERE, "nandpack.c"), os.path.join(src, "nandpack.c"))
     subprocess.run(["zig", "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-DXZ_HOST_TEST", "-I", ".",
-                    "bch.c", os.path.relpath(sources[0], MODELS), "-o", os.path.relpath(TOOL, MODELS)],
-                   cwd=MODELS, check=True)
+                    "bch.c", "nandpack.c", "-o", "../nandpack"], cwd=src, check=True)
+    _built.append(TOOL)
     return TOOL
+
+
+_built = []
 
 
 def _counts(text):

@@ -7,7 +7,7 @@ the program; the deck being in full control, it asks the link driver for the ana
 again at once, since a node bound afresh is sent zeros until it is asked, and the driver puts the
 stock software's running frame on the wire (docs/components/deck/spec/input.md)."""
 import time
-from tests.e2e.emulator.lib import LABELS, POLLED, WRITE_LEN, WRITTEN, idle_frame, on_wire, power_frame, reply
+from lib import LABELS, POLLED, WRITE_LEN, WRITTEN, idle_frame, on_wire, power_frame, reply
 
 
 def count(s, l, name):

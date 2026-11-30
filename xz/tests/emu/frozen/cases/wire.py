@@ -6,7 +6,7 @@ two devices sharing ECSPI4 are kept apart by their chip selects. On the way: an 
 goes, its going and coming back are device events from the kernel, and the program reopens
 its nodes when the devices come back."""
 import time
-from tests.e2e.emulator.lib import MCUS, LABELS, POLLED, REST, reply
+from lib import MCUS, LABELS, POLLED, REST, reply
 
 
 def run(m):

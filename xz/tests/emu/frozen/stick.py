@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """A USB stick for the emulator, as an image file, made and inspected on the host.
 
-    uv run tests/e2e/emulator/stick.py make [<image>]     # build/emu/stick.img: the standard stick
-    uv run tests/e2e/emulator/stick.py ls <image>         # its files and sizes
-    uv run tests/e2e/emulator/stick.py fsck <image>       # check its file system; exit 0 when clean
+    uv run --project xz xz/tests/emu/frozen/stick.py make [<image>]   # xz/.cache/frozen/stick-flac-tags.img: the standard stick
+    uv run --project xz xz/tests/emu/frozen/stick.py ls <image>       # its files and sizes
+    uv run --project xz xz/tests/emu/frozen/stick.py fsck <image>     # check its file system; exit 0 when clean
 
 The standard stick is what a stick is when it comes out of a pocket: an MS-DOS partition
 table with one exFAT partition. It holds one file, `position.wav`: 16-bit stereo at
@@ -15,17 +15,18 @@ played; and two click tracks whose tags carry a beat grid as Serato writes one
 thirty seconds as a FLAC. The rest is free for what the deck writes.
 
 Nothing here mounts the image on the host itself: the work is done in a privileged Linux
-container, the rootfs build image from `docker compose build`, which has the exFAT driver
-and tools; no network is used. The emulator check attaches a copy
+container, the image stick.Dockerfile here makes (xzii's rootfs build image, its stick tools
+alone), which has the exFAT tools; no network is used once it is made. The emulator check attaches a copy
 of the image to the machine's USB host port (lib.Machine.stick_attach).
 """
 import array, base64, os, struct, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+sys.path.insert(0, HERE)
+import frozen  # noqa: E402
 # The name carries the stick's contents: a checkout's image of earlier contents is not
 # taken for this one, and is made anew.
-DEFAULT = os.path.join(ROOT, "build", "emu", "stick-flac-tags.img")
+DEFAULT = str(frozen.CACHE / "stick-flac-tags.img")
 
 SIZE_MIB = 128
 PART_START = 1 << 20            # the partition starts at 1 MiB, as partitioning tools place it
@@ -61,9 +62,11 @@ CLICK_POINTS = len(CLICK_CUES) + 2      # the positions they define: each cue, t
 # at 44.1 kHz is 172 KiB a second). What sticks really deliver through the deck's hub is to
 # measure on the unit; this is a floor to design against, not a typical stick.
 SLOW_READ_BPS = 1 << 20
-# The rootfs build image (toolchain/rootfs.Dockerfile), which carries the exFAT tools:
-# nothing is fetched when a stick is made or checked.
-IMAGE = "xzii-rootfs"
+# The stick tools' image (stick.Dockerfile here, from xzii's toolchain/rootfs.Dockerfile), which
+# carries the exFAT tools: made once by `docker build` (the one fetch), then nothing is fetched
+# when a stick is made or checked.
+IMAGE = "xz-frozen-stick"
+_made = []
 
 
 def frame_bytes(index):
@@ -250,20 +253,32 @@ def _container(directory, script):
     return _run(directory, script, text=True)
 
 
+def _image():
+    """Make the tools image from stick.Dockerfile, once a process (docker's cache makes it at
+    once after the first time)."""
+    if not _made:
+        r = subprocess.run(["docker", "build", "-q", "-t", IMAGE, "-f", os.path.join(HERE, "stick.Dockerfile"), HERE],
+                           capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f"the Docker image {IMAGE} did not build: {r.stderr.strip()[-300:]}")
+        _made.append(IMAGE)
+
+
 def _run(directory, script, **kwargs):
     """Run `script` in the tools image and return the finished process. A missing image, or
     no Docker, ends the program with what to do about it."""
+    _image()
     r = subprocess.run(_docker(directory) + [script], capture_output=True, **kwargs)
     err = r.stderr if isinstance(r.stderr, str) else r.stderr.decode(errors="replace")
     if r.returncode == 125 and ("No such image" in err or "not found" in err or "Cannot connect" in err or "daemon" in err):
-        raise SystemExit(f"the Docker image {IMAGE} is missing (or Docker is not running): run `docker compose build` ({err.strip().splitlines()[-1]})")
+        raise SystemExit(f"the Docker image {IMAGE} is missing (or Docker is not running) ({err.strip().splitlines()[-1]})")
     return r
 
 
 def _docker(directory):
     """The command that runs a shell script in the tools image, privileged (it attaches the
     image file as a loop device), with `directory` at /e. The image is never pulled: it is
-    the one `docker compose build` makes. Whether it is there is learnt from the run
+    the one _image makes. Whether it is there is learnt from the run
     itself, not asked first: `docker image inspect` by name has been seen to answer "No such
     image" for an image that is listed and runs (Docker 29.2.0, 2026-11-14), after this
     tool's own earlier containers and until the image was next run or inspected by id."""

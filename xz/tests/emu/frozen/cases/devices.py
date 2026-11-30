@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Devices: the four ECSPI controllers, the five microcontrollers on them each with its node,
 the display and input stand-ins, and every link answering as the program reads it."""
-from tests.e2e.emulator.lib import MCUS, LABELS
+from lib import MCUS, LABELS
 
 
 def run(m):

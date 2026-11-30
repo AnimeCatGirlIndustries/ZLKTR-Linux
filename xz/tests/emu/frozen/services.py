@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[4]   # this repository's checkout
 RESOURCE = "emulator"
 # Where the services checkout is, when it is not the directory beside the main checkout.
 SERVICES_VARIABLE = "XZII_SERVICES"

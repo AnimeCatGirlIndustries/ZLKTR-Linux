@@ -9,13 +9,13 @@ the frame before it: a break of any kind fails the case. The program mounts the 
 itself at its start, a load names a file on it, and at its stop it syncs and unmounts it:
 the stick's file system is clean afterwards."""
 import os, re, shutil, time
-import stick
+import frozen, stick
 from cases import audio, display
 
 ROOT = "/run/stick/sda1"
 FILE = stick.WAV_NAME
 # The SQLite release compiled in: `version` in deck/library/sqlite.zig.
-SQLITE = re.search(r'pub const version = "([0-9.]+)"', open(os.path.join(stick.ROOT, "deck", "library", "sqlite.zig")).read()).group(1)
+SQLITE = re.search(r'pub const version = "([0-9.]+)"', open(frozen.path("deck/library/sqlite.zig")).read()).group(1)
 FULL_SCALE_S24 = 8388607
 # a 16-bit sample v reaches the link as trunc(v / 32768 * FULL_SCALE_S24): this many per step
 STEP = FULL_SCALE_S24 / 32768
@@ -23,7 +23,7 @@ STEP = FULL_SCALE_S24 / 32768
 
 def configured(name):
     """A number of the program's own configuration (deck/config.zig)."""
-    text = open(os.path.join(os.path.dirname(__file__), "../../../../deck/config.zig")).read()
+    text = open(frozen.path("deck/config.zig")).read()
     return int(re.search(rf"\b{name}(?:: \w+)? = ([0-9_]+)", text).group(1).replace("_", ""))
 
 
@@ -116,7 +116,7 @@ def counters(m):
 def playhead_y():
     """The playhead's row at its default (the setting `view.playhead`, deck/ui/layout.zig's
     `playhead_row`): that many rows under the header."""
-    text = open(os.path.join(os.path.dirname(__file__), "../../../../deck/ui/layout.zig")).read()
+    text = open(frozen.path("deck/ui/layout.zig")).read()
     row = int(re.search(r"playhead_row = struct \{.*?default: i32 = ([0-9]+)", text, re.S).group(1))
     return configured("header_height") + row
 

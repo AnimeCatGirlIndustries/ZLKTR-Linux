@@ -5,7 +5,7 @@ gives the address to the network interface and publishes both in /run/deck.ident
 it does when there is none is asserted after the power cut of
 the `nand_faults` case, which takes the environment away first.
 docs/components/supervisor/spec/README.md#identity."""
-from images.nand import nandimg
+import nandimg
 
 
 def run(m):

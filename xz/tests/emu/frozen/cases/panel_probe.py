@@ -5,7 +5,7 @@ own code: with the program stopped, two jog frames sent through the driver come 
 link's first frame and then as the bytes that changed between them, and the control map's
 reading of the jog counter."""
 import time
-from tests.e2e.emulator.lib import on_wire, reply
+from lib import on_wire, reply
 
 
 def jog(period):

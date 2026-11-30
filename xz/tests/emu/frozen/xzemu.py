@@ -11,7 +11,7 @@ import socket
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[4]   # this repository's checkout
 
 
 def project():

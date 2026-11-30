@@ -4,8 +4,8 @@ deck 1's link, mono, and exact silence on deck 2's, every frame of both links se
 missing. Read at the links' far end (the emulator's sound model, lib.sound_capture): the two
 24-bit words of each frame as they left the SoC, both links by the one clock."""
 import time
-from tests.e2e.emulator import sound
-from tests.e2e.emulator.lib import TEMPO_CENTRES, power_reply
+import sound
+from lib import TEMPO_CENTRES, power_reply
 
 FULL_SCALE_S24 = 8388607
 RATE = 44100

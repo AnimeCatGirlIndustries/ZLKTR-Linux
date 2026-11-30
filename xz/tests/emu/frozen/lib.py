@@ -11,10 +11,9 @@ it past its queue's size (its `dropped` property), so a link left unread would l
 case reads from it later.
 """
 import contextlib, json, os, re, selectors, shlex, socket, subprocess, threading, time
-from tests.e2e.emulator import sound
+import frozen, sound
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 
 # The microcontrollers: label, the kernel's SPI device, the length of its reply (what a frame
 # record carries), the GPIO chip and line of its ready or request line (the device tree's),
@@ -48,7 +47,7 @@ TOUCH_OHMS = 600
 def touch_line():
     """The board's touch line (deck/board.zig, `touch`): pixel = at_zero + per_raw * raw, on
     each axis."""
-    text = open(os.path.join(ROOT, "deck", "board.zig")).read()
+    text = open(frozen.path("deck/board.zig")).read()
     def value(name):
         return float(re.search(rf"\.{name} = (-?[0-9.]+)", text).group(1))
     return {n: value(n) for n in ("x_at_zero", "x_per_raw", "y_at_zero", "y_per_raw")}
@@ -89,9 +88,10 @@ def reply(label, covered=b"", **at):
 # panel's and the mixer's are the frames stock settles on in its traced starts (the bench
 # reference's stock-start-links.json); the jog links' are one frame each from the middle of a
 # stock session (panel-tx-fixtures.json).
-START_LINKS = os.path.join(ROOT, "docs", "components", "bench", "reference", "stock-start-links.json")
-TX_FIXTURES = os.path.join(ROOT, "docs", "components", "bench", "reference", "panel-tx-fixtures.json")
-POWER_PRESS = os.path.join(ROOT, "docs", "components", "bench", "reference", "power-press-2026-11-17.json")
+# (xzii's docs/components/bench/reference, kept in the frozen store: README.md here)
+START_LINKS = frozen.path("fixtures/stock-start-links.json")
+TX_FIXTURES = frozen.path("fixtures/panel-tx-fixtures.json")
+POWER_PRESS = frozen.path("fixtures/power-press-2026-11-17.json")
 COUNTER_AT = {"mixer": 8, "jog-l": 78, "jog-r": 78}
 # The links written an idle frame at each open: stock's content and, where it has one, the
 # program's counter. The power controller is written no frame by the program: it asks the

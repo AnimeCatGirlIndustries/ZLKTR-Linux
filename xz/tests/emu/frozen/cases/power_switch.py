@@ -6,7 +6,7 @@ it reads the level off, tells the program to stop, waits for its exit, syncs, un
 asks the kernel to power off; the driver then sends the last frame and the power controller
 removes the supply. Switched on again, the machine starts from cold."""
 import time
-from tests.e2e.emulator.lib import power_frame, power_reply
+from lib import power_frame, power_reply
 
 SWITCH = "/sys/class/misc/mcu-power/switch"
 # a key event on this kernel: 8 bytes of time, then type, code (16 bits each) and value (32)

@@ -6,7 +6,7 @@ driver's arrangement of them (the image's marked pages and its bad block are in 
 partition after `boot`, `bb1`: `boot` is a unit's own when the machine starts from the ROM); a page programmed raw is in the image file where the layout
 puts it. Nothing the three models did was refused, bar what the
 driver's probing is known to provoke. Error-corrected pages are the `nand_ecc` case's."""
-from images.nand import nandimg
+import nandimg
 
 # counters that are not zero after a clean probe, and why
 EXPECTED = {

@@ -3,7 +3,7 @@
 ready without it, says so, and opens the node when the kernel adds it, by the call that opens
 it at start (docs/components/deck/spec/input.md, the one way to open a node)."""
 import time
-from tests.e2e.emulator.lib import MCUS
+from lib import MCUS
 
 LABEL = "jog-r"
 SPI = next(m[1] for m in MCUS if m[0] == LABEL)

@@ -8,7 +8,7 @@ program does not exit. The holders are let go and the program is started again a
 A deck whose link's clock stops while it plays takes the same path from the moment its
 thread ends; that start is not made here."""
 import time
-from tests.e2e.emulator.cases.audio import capture, FULL_SCALE_S24
+from cases.audio import capture, FULL_SCALE_S24
 
 # holders keep their device open by sleeping this long; the command is unique, so they can
 # be ended without touching anything else

@@ -5,7 +5,7 @@ silent and still, says it once, and tries its device again once a second; the ot
 on and the heartbeat goes on. When the clock is back the deck plays again by itself. The clock
 is held at the far end of deck 1's link, in the machine's sound model."""
 import time
-from tests.e2e.emulator.cases.audio import DECK_LINK, FULL_SCALE_S24, RATE, heard
+from cases.audio import DECK_LINK, FULL_SCALE_S24, RATE, heard
 
 STOPPED = "audio: deck-1: its link's clock has stopped"
 BACK = "audio: deck-1: its link's clock is back"

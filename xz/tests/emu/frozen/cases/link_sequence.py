@@ -5,7 +5,7 @@ end of the bus each exactly once and in the order written, with the last frame r
 while nothing new is written; and the same with another thread reading the node all the
 while."""
 import time
-from tests.e2e.emulator.lib import WRITE_LEN, on_wire, reply
+from lib import WRITE_LEN, on_wire, reply
 
 LINK = "jog-l"
 FRAMES = 310

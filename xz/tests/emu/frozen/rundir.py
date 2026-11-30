@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Where an emulator run keeps its files: one directory under the checkout's .tmp/runs/, removed
-when the run ends (docs/components/build/spec/README.md, "Run directories").
+"""Where an emulator run keeps its files: one directory under the check's cache (xz/.cache/frozen/runs/),
+removed when the run ends.
 
 A run's files are large (the NAND chip's cells alone are 264 MB), so they are never put in the
 system's temporary directory. Its Unix sockets need a path under 104 bytes, which a checkout's
@@ -12,9 +12,9 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-# Under the checkout: scratch belongs on its volume (docs/components/build/spec/README.md).
-RUNS = Path(".tmp") / "runs"
+ROOT = Path(__file__).resolve().parents[3] / ".cache" / "frozen"
+# Under the checkout: scratch belongs on its volume.
+RUNS = Path("runs")
 # Where the short links are made.
 LINKS = Path("/tmp")
 PREFIX = "xdj-xz."

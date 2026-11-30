@@ -9,8 +9,8 @@ synced before it. This case reboots the machine and leaves the models' counters 
 it is the last in the table."""
 import time
 
-from images.nand import nandimg
-from tests.e2e.emulator.cases import nand, nand_ecc
+import nandimg
+from cases import nand, nand_ecc
 
 PAGE = nandimg.PAGE_DATA
 BLOCK = nandimg.PAGES_PER_BLOCK

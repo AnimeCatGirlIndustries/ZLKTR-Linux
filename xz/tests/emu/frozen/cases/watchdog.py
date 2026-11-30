@@ -5,7 +5,7 @@ machine. A program that cannot run is no hang: after its fifth exit in a minute 
 supervisor leaves it stopped, says so, goes on kicking, and the machine stays up to be read.
 This case resets the machine twice."""
 import time
-from tests.e2e.emulator.lib import PROGRAM_ARGS
+from lib import PROGRAM_ARGS
 
 STALLED = "program heartbeat stalled: watchdog not kicked"
 GIVEN_UP = "DIAGNOSTIC: deck failed repeatedly"

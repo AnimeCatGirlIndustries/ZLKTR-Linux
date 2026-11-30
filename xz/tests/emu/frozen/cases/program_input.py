@@ -5,7 +5,7 @@ the driver and not delivered. The mixer's link, which the timing thread reads: a
 read there and handed to deck-io, its reply states are written beside the counters, and
 with the links bound afresh the node is lent again and read again."""
 import time
-from tests.e2e.emulator.lib import on_wire, reply
+from lib import on_wire, reply
 
 
 def run(m):

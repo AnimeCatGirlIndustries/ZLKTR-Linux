@@ -1,32 +1,32 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""The emulator check: boot the deck's software on the XZ machine and walk the table of cases
-in cases/__init__.py. Exit status is the verdict; one PASS or FAIL line per assertion.
+"""xzii's emulator check, frozen at xzii bfd982e7: boot xzii's frozen deck software on the XZ
+machine with a kernel of the store and walk the table of cases in cases/__init__.py. Exit status
+is the verdict; one PASS or FAIL line per assertion.
 
-    uv run tests/e2e/emulator/check.py [--keep] [--wait SECONDS] [--only <case>[,<case>...]] [--list] [--port N]
+    uv run --project xz xz/tests/emu/frozen/check.py KEY [--keep] [--wait SECONDS] [--only <case>[,<case>...]] [--list] [--port N]
 
-What it needs, its options and its cases: docs/components/emulator/spec/README.md, "The check".
+What it is, what it reads and its known failures: README.md in this directory.
 """
 import argparse, os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-from images.nand import nandimg
-from tests.e2e.emulator import cases
-from tests.e2e.emulator.lib import Machine, TOOLS
-from tools import services, xzemu
-from tools.rundir import RunDir
-from tools.build import stamps
+sys.path.insert(0, HERE)
+import frozen
+import nandimg
+import cases
+from lib import Machine, TOOLS
+import services, xzemu
+from rundir import RunDir
 
 BOOT_TIMEOUT_S = 180
-# The builds a run boots: the Makefile's list for test-e2e.
-BUILDS = ["kernel-utility", "app", "rootfs-utility", "kernel-recovery", "rootfs-recovery"]
-BUILD = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "build")
 
 
 def machine_files(variant):
-    """The kernel, the emulator's tree and the root of a variant, as the build left them."""
-    return (os.path.join(BUILD, "kernel", variant, "zImage"), os.path.join(BUILD, "kernel", variant, "imx6q-xdj-xz-emu.dtb"),
-            os.path.join(BUILD, "rootfs", variant, "initramfs.cpio.gz"))
+    """The kernel and the emulator's tree of a variant from the kernel store, and xzii's frozen
+    root of that variant."""
+    return (frozen.kernel_file(variant, "zImage"), frozen.kernel_file(variant, "imx6q-xdj-xz-emu.dtb"),
+            frozen.path(f"rootfs/{variant}/initramfs.cpio.gz"))
 # The case run on its own machine, the recovery kernel and root, after the deck's cases
 RECOVERY = "recovery"
 
@@ -34,8 +34,9 @@ RECOVERY = "recovery"
 def arguments(argv):
     """The check's options. --help prints the usage and an unknown option is refused, both before
     anything is asked of the builds or a machine is started."""
-    p = argparse.ArgumentParser(prog="check.py", description="Boot the deck's software on the XZ machine and walk the cases.",
-                                epilog="docs/components/emulator/spec/README.md, The check.", allow_abbrev=False)
+    p = argparse.ArgumentParser(prog="check.py", description="Boot xzii's frozen deck software on the XZ machine with a kernel of the store and walk the cases.",
+                                epilog="xz/tests/emu/frozen/README.md.", allow_abbrev=False)
+    p.add_argument("key", nargs="?", help="the kernel's key in the store (xzk path KEY VARIANT); not needed with --list")
     p.add_argument("--keep", action="store_true", help="leave the machine running after the cases")
     p.add_argument("--wait", type=int, metavar="SECONDS", default=0,
                    help="wait this long, in the emulator lease's queue, for a place, instead of stopping at once")
@@ -54,10 +55,16 @@ def main(argv=None):
             print(f"{name}: {' '.join((cases.load(name).__doc__ or '').split())}")
         return 0
     keep, only = a.keep, a.only.split(",") if a.only is not None else None
-    # A run by hand asks what the make targets ask: every build it boots is current, or
-    # ALLOW_STALE=1 says to go on knowingly (docs/components/build/spec/README.md).
-    if stamps.require(BUILDS):
-        return 1
+    if a.key is None:
+        sys.exit("check.py: the kernel's key is needed (see --help)")
+    # the kernel from the store, after its checks; xzii's builds and facts from the frozen
+    # store, each file against the manifest's hash
+    refused = frozen.use_kernel(a.key)
+    if refused:
+        sys.exit(refused)
+    wrong = frozen.verify()
+    if wrong:
+        sys.exit("the frozen store does not match its manifest:\n  " + "\n  ".join(wrong))
     # the machine is the emulator project's: its QEMU build, started by its command
     xzemu.require_build()
     table = cases.CASES
@@ -68,7 +75,7 @@ def main(argv=None):
     chosen = [n for n in table if only is None or n in only]
     recovery = only is None or RECOVERY in only
 
-    rundir = RunDir()
+    rundir = RunDir(frozen.CACHE)
     work = str(rundir.path)
     port = a.port if a.port is not None else xzemu.free_port()
     m = Machine(work, port)
@@ -84,6 +91,7 @@ def main(argv=None):
         started(q, m.path("qemu.stderr"))
         # the host's clock, so a guest event can be matched to samples taken outside the machine
         print(f"machine started at {time.strftime('%H:%M:%S')} (host time), {host_load()}, {xzemu.build_hash()}, lease process {q.pid}", flush=True)
+        print(f"kernel {a.key}, frozen store {frozen.STORE}", flush=True)
         deadline = time.time() + BOOT_TIMEOUT_S
         while time.time() < deadline and m.boots() == 0:
             if q.poll() is not None:

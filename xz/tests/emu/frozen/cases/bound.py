@@ -4,11 +4,10 @@ kernel, except those listed here with the reason; and, without booting it, every
 deck's tree enables has a driver in the release kernel (the kernel project's drivers.json for
 the release variant, which its build writes)."""
 import json, os
-from tests.e2e.emulator.lib import ROOT
+import frozen
 
 # what the kernel project's build found for the release kernel and the deck's tree:
-# xz-linux/xz/drivers.py, written per variant as drivers.json
-DRIVERS = os.path.join(ROOT, "build", "kernel", "release", "drivers.json")
+# xz-linux/xz/drivers.py, written per variant as drivers.json: the release variant of the key
 
 # Devices that are enabled and have no driver bound on the machine, by one of their
 # compatible strings, and why. Three kinds. An entry that matches no unbound device fails the
@@ -40,7 +39,7 @@ LIST = ("for d in /sys/bus/platform/devices/* /sys/bus/i2c/devices/* /sys/bus/sp
 
 
 def run(m):
-    with open(DRIVERS) as f:
+    with open(frozen.kernel_file("release", "drivers.json")) as f:
         release = json.load(f)
     allowed = {**BY_NATURE, **release["no_driver"], **NO_MODEL}
     _, out = m.ssh(LIST)

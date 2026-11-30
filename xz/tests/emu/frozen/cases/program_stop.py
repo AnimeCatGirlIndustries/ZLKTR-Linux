@@ -5,8 +5,8 @@ silence instead of being cut, the link then carries only zeros until its transmi
 switched off, every thread ends inside the program's limit and the program exits on its
 own; the supervisor starts it again. Read at the link's far end (lib.sound_capture)."""
 import time
-from tests.e2e.emulator import sound
-from tests.e2e.emulator.cases.audio import FULL_SCALE_S24, DECK_LINK, RATE
+import sound
+from cases.audio import FULL_SCALE_S24, DECK_LINK, RATE
 
 # Tone captured before the signal
 LEAD_S = 0.6

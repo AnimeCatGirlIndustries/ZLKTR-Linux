@@ -25,6 +25,8 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 120
 include = ["src/**/*.py", "tests/**/*.py"]
+# xzii's frozen check is kept as xzii wrote it (tests/emu/frozen/README.md)
+extend-exclude = ["tests/emu/frozen"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]

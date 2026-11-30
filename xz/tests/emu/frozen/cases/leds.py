@@ -2,11 +2,10 @@
 """Panel LEDs: every LED the device tree the machine boots names exists, starts off, and lighting
 it drives its GPIO line high."""
 import os, re
-from tests.e2e.emulator.lib import ROOT
-from tools.build.dtb import nodes
+import frozen
+from dtb import nodes
 
-# the tree the machine boots, from the kernel build (the deck's tree with the emulator's changes)
-TREE = os.path.join(ROOT, "build", "kernel", "utility", "imx6q-xdj-xz-emu.dtb")
+# the tree the machine boots, from the kernel store (the deck's tree with the emulator's changes)
 
 
 def led_labels(dtb):
@@ -18,7 +17,7 @@ def led_labels(dtb):
 
 
 def run(m):
-    with open(TREE, "rb") as f:
+    with open(frozen.kernel_file("utility", "imx6q-xdj-xz-emu.dtb"), "rb") as f:
         labels = led_labels(f.read())
     _, out = m.ssh("for l in /sys/class/leds/*; do echo ${l##*/} $(cat $l/brightness); done")
     have = dict(l.split() for l in out.splitlines() if len(l.split()) == 2)

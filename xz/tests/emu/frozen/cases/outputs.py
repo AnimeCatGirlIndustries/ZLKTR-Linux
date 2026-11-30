@@ -9,7 +9,7 @@ SIGKILL nothing changes, the killed instance sending nothing and the new one ask
 is already there. The switch-off's down is power_switch's. The program writes the power
 controller no frame itself (mcu.power.written stays 0): a call on the node is not a write."""
 import time
-from tests.e2e.emulator.lib import WRITE_LEN, power_frame
+from lib import WRITE_LEN, power_frame
 
 FRAME = WRITE_LEN["power"]
 # a restart's stop, start and full control, with room

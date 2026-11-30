@@ -3,7 +3,7 @@
 (emulator/machine/gpmi_dev.c, property "image"). Every page is its 2048 data bytes followed
 by its 64 spare bytes, pages in address order: 2048 blocks of 64 pages, 276,824,064 bytes.
 
-    uv run images/nand/nandimg.py <path>     # write the check's image
+    uv run --project xz xz/tests/emu/frozen/nandimg.py <path>     # write the check's image
 
 The check's image is a blank chip with a few pages of known bytes, one block marked bad the
 way the chip's maker marks one, the `settings` partition as a deck has it: UBI with an
@@ -15,7 +15,7 @@ marked pages are not error-corrected data: they are for the raw paths. `page(row
 kernel's driver shows of a page read raw."""
 import os, struct, sys, zlib
 
-from images.nand import nandpack, ubiimg
+import nandpack, ubiimg
 
 PAGE_DATA = 2048
 PAGE_SPARE = 64

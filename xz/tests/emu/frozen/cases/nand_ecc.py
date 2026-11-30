@@ -7,8 +7,8 @@ is an uncorrectable page, counted by the kernel and handed over as read; UBI for
 a detach and an attach. The parity itself is checked against an independent implementation
 in the host tests and against the unit's raw pages (xz-emu's docs, reference/nand/unit.md,
 "Against the unit's raw pages"), not here."""
-from images.nand import nandimg
-from tests.e2e.emulator.cases import nand
+import nandimg
+from cases import nand
 
 PAGE = nandimg.PAGE_DATA
 UBI_PART = "quickboot"

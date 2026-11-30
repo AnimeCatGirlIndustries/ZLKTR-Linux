@@ -7,7 +7,7 @@ arrives whole at its own node, exactly its read length, next in sequence, stampe
 before anything is written to a gated device, its whole frame is clocked each transfer, so its
 replies stay whole; a reply whose check fails is counted and not delivered."""
 import time
-from tests.e2e.emulator.lib import MCUS, LABELS, POLLED, READ_LEN, WRITE_LEN, WIRE_LEN, on_wire, reply
+from lib import MCUS, LABELS, POLLED, READ_LEN, WRITE_LEN, WIRE_LEN, on_wire, reply
 
 GATED = [l for l in LABELS if l not in POLLED]
 # The fewest transfers in the two idle seconds that still mean a polled device was asked
