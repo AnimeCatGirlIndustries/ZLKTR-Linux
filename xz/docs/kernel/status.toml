@@ -248,7 +248,7 @@ estimate = 1
 
 [[task]]
 id = "kernel.loader-handoff"
-title = "What loader B hands over, held to xz-uboot's commit: the watchdog and the ramoops range once committed there, xz-uboot's specs naming a store key, the utility and release variants started through B as a FIT on the unit, and one owner for the Ethernet address (the tree's, from B, or the supervisor's words) agreed with xzii's supervisor"
+title = "What loader B hands over, held to xz-uboot's commit: the watchdog and the ramoops range once committed there, xz-uboot's specs naming a store key, the utility and release variants started through B as a FIT on the unit, and one owner for the Ethernet address (the tree's, from B, or the supervisor's words) agreed with zlktr-xz's supervisor (which today gives the interface the address from the env partition: its spec, The identity)"
 state = "todo"
 phase = "bring-up"
 estimate = 2
@@ -284,7 +284,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.net-rt"
-title = "The network's threads under the real-time policy, for the session clock (xzii's timing spec; Link is Ableton's SDK, which stamps a packet in its own thread when it reads it, so its error is the wake chain from the interrupt to that thread). To meet: 100 us at the 99th percentile and 250 us worst from the FEC's interrupt to a user thread reading the packet, both decks playing eight lanes and the screen drawing; no underrun and no repeated frame while a peer floods the port. Today on the unit: two interrupt threads at FIFO 50 on CPU 0, NAPI in their context or ksoftirqd, threaded NAPI off. First layout to measure: threaded NAPI on, its thread and the interrupt's on one core in falling priority. The row is Runtime/Supervisor's table (supervisor.rt-policy); the measurement needs a wired peer (xzii's deck.timing-network). The 1588 part stays out unless this fails"
+title = "The network's threads under the real-time policy, for the session clock as xzii's timing spec asked it (the record: zlktr-xz has no Link yet, its board, Not built; Link is Ableton's SDK, which stamps a packet in its own thread when it reads it, so its error is the wake chain from the interrupt to that thread). To meet: 100 us at the 99th percentile and 250 us worst from the FEC's interrupt to a user thread reading the packet, both decks playing eight lanes and the screen drawing; no underrun and no repeated frame while a peer floods the port. Today on the unit: two interrupt threads at FIFO 50 on CPU 0, NAPI in their context or ksoftirqd, threaded NAPI off. First layout to measure: threaded NAPI on, its thread and the interrupt's on one core in falling priority. The policy's table is zlktr-xz's supervisor (today it places the audio interrupt alone: its spec, The start); the measurement needs a wired peer. The 1588 part stays out unless this fails"
 state = "todo"
 phase = "instrument"
 estimate = 3
@@ -298,7 +298,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.usb-midi"
-title = "USB MIDI exercised, never yet run on this kernel: the gadget's MIDI function (configfs, behind xzii's supervisor.gadget) and a class-compliant device on a host port, each giving a raw MIDI node; the raw MIDI framing mode verified on both (each read carrying the driver's stamp on the monotonic clock); and USB_DUMMY_HCD in the utility variant so the emulator's check sees the gadget through a host controller inside the kernel (a seam with xzii's midi_clock case and emu, agreed before it lands). Wanted when xzii's deck.timing-midi starts"
+title = "USB MIDI exercised, never yet run on this kernel: the gadget's MIDI function (configfs, which nothing in zlktr-xz configures yet; xzii's supervisor.gadget was to) and a class-compliant device on a host port, each giving a raw MIDI node; the raw MIDI framing mode verified on both (each read carrying the driver's stamp on the monotonic clock); and USB_DUMMY_HCD in the utility variant so the emulator's check sees the gadget through a host controller inside the kernel (a seam with the emulator check that drives it and emu, agreed before it lands). Wanted when zlktr-xz builds its MIDI clock (its board, Not built)"
 state = "todo"
 phase = "bring-up"
 estimate = 3
