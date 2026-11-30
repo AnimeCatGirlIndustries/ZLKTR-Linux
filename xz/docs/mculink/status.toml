@@ -1,4 +1,4 @@
-# mculink: tasks and their state. The fields are xzii's (its docs/README.md, Status).
+# mculink: tasks and their state. The fields are in xz/docs/kernel/README.md, Tasks.
 owner = "linux"
 summary = "The links to the deck's five microcontrollers: one device node each."
 

@@ -1,7 +1,6 @@
-# audio: tasks and their state. The fields are xzii's (its docs/README.md, Status); a task id
-# of another component (supervisor., emulator., deck., bench.) is that project's. The three
-# kernel.* ids are kept as they were when the tasks lived in the kernel's file: xzii's
-# documents name them.
+# audio: tasks and their state. The fields, and what another component's task id names, are
+# in xz/docs/kernel/README.md, Tasks. The three kernel.* ids are kept as they were when the
+# tasks lived in the kernel's file: xzii's archived documents name them.
 owner = "linux-audio"
 summary = "The deck's sound card: the SSI links to the mixer DSP, its codec driver, and the card's contract with the program."
 

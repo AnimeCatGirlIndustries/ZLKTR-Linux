@@ -1,5 +1,5 @@
-# kernel: tasks and their state. The fields are xzii's (its docs/README.md, Status); a task id
-# of another component (bench., supervisor., emulator., deck.) is that project's.
+# kernel: tasks and their state. The fields, and what another component's task id names, are
+# in xz/docs/kernel/README.md, Tasks.
 owner = "linux"
 summary = "The fork of Linux the deck runs: our changes as commits, the configurations, the device trees, the build."
 
