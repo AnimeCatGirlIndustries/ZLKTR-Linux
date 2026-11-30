@@ -68,6 +68,13 @@ wear-levels across the whole partition):
 A second `system` volume (A/B) for updates fits in the same partition when updates are designed;
 not proposed now.
 
+Facts from zlktr-xz's tree that bear on the split (its former coordinator, 2026-11-30): the
+supervisor finds the unit's identity in the partition named `env` in /proc/mtd, which keeps its
+name and place here; the deck's settings live on the USB stick as `deck.conf` by the owner's
+decision (D63), so a `config` volume would be a second home for them, which is his to decide;
+the supervisor's stop unmounts what is under /run/stick/ and syncs, and would have to unmount the
+writable UBI volumes too.
+
 ## Boot, with the root on flash
 
 1. The loader starts the FIT from `kernel_a` (or TFTP), as today, with the tree in r2.
