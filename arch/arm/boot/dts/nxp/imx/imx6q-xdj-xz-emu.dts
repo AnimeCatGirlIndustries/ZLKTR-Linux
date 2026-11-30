@@ -32,8 +32,8 @@
 
 	chosen {
 		/* the deck's whole command line and the supervisor's `emu`
-		 * (docs/components/supervisor/spec/README.md#arguments); the check passes QEMU no
-		 * -append, so the machine starts on these words as the unit does */
+		 * (zlktr-xz's docs/components/supervisor/spec/README.md#the-plan); the machine is
+		 * started with no -append, so it starts on these words as the unit does */
 #ifdef XZ_UTILITY
 		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev emu rdinit=/init";
 #else

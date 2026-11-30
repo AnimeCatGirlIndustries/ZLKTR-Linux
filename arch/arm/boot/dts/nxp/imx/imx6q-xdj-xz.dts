@@ -5,11 +5,11 @@
  * The stock kernel (3.0.101) has no device tree. This one is transcribed from the XZ branch
  * (IMX_BOARD_REV_8, the "4CH" names) of arch/arm/mach-mx6/board-mx6q_sabresd.c and its pad
  * table mx6q_xdj_pads_rev8 in the GPL package, version 1.23. The pin groups are generated
- * from that table by kernel/dts/pads.py and checked against it with `pads.py --check`. Every
+ * from that table by xz/pads.py and checked against it with `pads.py --check`. Every
  * pad's electrical setting is stated: where the stock table gives none (NO_PAD_CTRL, which
  * keeps what the boot loader set), the value is the running unit's register, so the tree
  * does not depend on which boot loader ran:
- * docs/components/kernel/notes/board-values.md#pads-and-gpio.
+ * xz/docs/kernel/notes/board-values.md#pads-and-gpio.
  *
  * Marks used below:
  *   stock:    read from the board file or a stock driver
@@ -33,7 +33,7 @@
 
 / {
 	model = "Pioneer DJ XDJ-XZ";
-	/* the supervisor picks its plan from the first string (supervisor/src/plan.rs) */
+	/* the board; the supervisor picks its plan from the command line's words, not from here */
 	compatible = "pioneerdj,xdj-xz", "fsl,imx6q";
 
 	chosen {
@@ -46,7 +46,7 @@
 		 * (xz/docs/kernel/spec/README.md#the-command-line) */
 #ifdef XZ_UTILITY
 		/* the utility image: the supervisor's development plan, with SSH
-		 * (docs/components/supervisor/spec/README.md#arguments) */
+		 * (zlktr-xz's docs/components/supervisor/spec/README.md#the-plan) */
 		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev rdinit=/init";
 #else
 		/* the release image: no RAM root; the kernel attaches UBI, mounts the system
@@ -333,7 +333,8 @@
 /*
  * The SSIs' DMA. The i.MX6Q ROM scripts carry both directions of an SSI on the shared
  * bus, and nothing else on the deck uses SDMA, so no RAM script is named and no firmware
- * file is loaded (kernel/patches/0002).
+ * file is loaded (the commit "dmaengine: imx-sdma: a tree that names no RAM script gets the
+ * ROM scripts").
  */
 &sdma {
 	/delete-property/ fsl,sdma-ram-script-name;
@@ -359,8 +360,9 @@
  *
  * No bus takes an SDMA channel: each runs by interrupt. On this SoC the driver's transmit
  * script for an ECSPI is a RAM script, the deck loads no SDMA firmware, and a frame is
- * 20 to 148 bytes every few milliseconds, which DMA does not help (kernel/patches/0003
- * keeps the SPI driver from asking for a channel it is not given).
+ * 20 to 148 bytes every few milliseconds, which DMA does not help (the commit "spi: imx: a
+ * node that names no DMA channel is not asked for one" keeps the SPI driver from asking for a
+ * channel it is not given).
  */
 /* manual (JLCD 1/2): RSPI1 in slave mode, its select tied low; ready from PF4, no pull drawn */
 &ecspi2 {	/* stock: bus 1, "JOG LCD 2 (R)", an SH7269 on the JLCD2 board */
@@ -556,7 +558,8 @@
 /*
  * stock: "I2C1 (USB-A HUB)"; no device registered on it: a start-up script writes the hub.
  * unit (2026-11-16): the USB-A hub answers at 0x44 and stays off its upstream port until
- * register 0xf8 is written 1 (kernel/patches/0005; docs/components/kernel/spec/README.md).
+ * register 0xf8 is written 1 (the commit "usb: misc: a driver that releases a TUSB4020B hub
+ * configured over SMBus"; xz/docs/kernel/spec/README.md).
  */
 &i2c1 {
 	clock-frequency = <100000>;
@@ -699,7 +702,7 @@
  * TSC2007 (stock kernel: "tsc2007 2-0048" bound, ti_tsc=1), not the AKM AK4187 the
  * manual's LCDB board shows. Plate resistance, largest accepted touch resistance and
  * sampling period are the stock driver's:
- * docs/boards/xdj-xz/stock-software.md#the-stock-touch-driver.
+ * xzii's docs/boards/xdj-xz/stock-software.md#the-stock-touch-driver (the record).
  */
 &i2c3 {
 	clock-frequency = <360000>;
@@ -726,7 +729,7 @@
  * The kernel registers this selector read-only and moves it only while it sets the clocks
  * up, from this assignment, so it cannot be chosen later; the LVDS driver's rate request
  * then passes up to the PLL. No mode has been set on a deck with this yet:
- * docs/components/kernel/notes/board-values.md (clk.ldb_di0_parent). A further clock
+ * xz/docs/kernel/notes/board-values.md (clk.ldb_di0_parent). A further clock
  * assignment extends these two lists: a second &clks block would replace them.
  */
 &clks {
@@ -1079,7 +1082,7 @@
 		pinctrl_i2c3: i2c3grp {
 			fsl,pins = <
 				/* I2C3 (the touch controller). Both pads as the running unit has them, 0x1f8b1:
-				 * docs/components/kernel/notes/board-values.md#pads-and-gpio. The stock table
+				 * xz/docs/kernel/notes/board-values.md#pads-and-gpio. The stock table
 				 * gives SCL 0x1b8b1 and no value for SDA */
 				MX6QDL_PAD_GPIO_3__I2C3_SCL             0x4001f8b1
 				MX6QDL_PAD_GPIO_6__I2C3_SDA             0x4001f8b1
