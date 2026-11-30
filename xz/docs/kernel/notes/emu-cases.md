@@ -15,7 +15,7 @@ kernel itself. This note is the breakdown; the task is `kernel.emu-cases`.
 | The guest | a test initramfs of our own, built here: busybox (static, armhf) and small static test programs in Zig for what a shell cannot do (ioctls, timing, mapped pages). No root of zlktr-xz's and no deck program: a case that needs the program's behaviour is zlktr-xz's |
 | The far ends | each case names the machine's sockets and monitor properties it drives: the five microcontrollers' sockets, the power controller's reply, the touch controller, the NAND chip's faults, the stick and MIDI devices on the hub |
 | A case | one property, one name, pass or fail with the lines it read; cases share a boot where they can and say so, so a failure names one property |
-| A run | `uv run --project xz xzemu KEY [CASE...]`: every case, or the named ones, and counts and the host load at the start, as xzii's check reported them |
+| A run | `uv run --project xz xzemu KEY [CASE...]`: every case, or the named ones; it says how many passed and failed, and the host's load at the start |
 
 ## The cases
 
