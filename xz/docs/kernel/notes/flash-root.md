@@ -1,11 +1,14 @@
-# The root on the deck's own flash (Proposed)
+# The root on the deck's own flash (on the emulator)
 
 The owner's ask, 2026-11-30: the space stock's software holds in NAND becomes our filesystem;
 `/usr`, `/etc`, `/var` and the rest live there, so configuration and the program change without
 a new kernel; the supervisor starts once that filesystem is mounted; what stays in RAM and what
-stays in the kernel image is decided, and the image pared down. Everything here is a proposal;
-nothing is written to the unit's NAND without the owner's word for that write, and it runs on the
-emulator's NAND model first.
+stays in the kernel image is decided, and the image pared down. The owner's go, 2026-11-30: on the
+emulator first (branch `trial/flash-root`); nothing is written to the unit's NAND without his word
+for that write.
+
+His decision on the `config` volume, the same day: it holds the system's configuration only; the
+user's settings stay on the stick, where the application reads them (D63 stands).
 
 ## Why UBIFS, not F2FS
 
@@ -62,7 +65,7 @@ wear-levels across the whole partition):
 | Volume | Size | Mounted at | Holds |
 |---|---|---|---|
 | `system` | 64 MiB | `/` (read-only) | the root: `/usr` (the supervisor, the deck program, libraries), `/etc` defaults, the directory skeleton |
-| `config` | 8 MiB | `/var/lib/config`, with `/etc` overrides | what a deck keeps: settings, the configuration that changes without a rebuild |
+| `config` | 8 MiB | `/var/lib/config`, with `/etc` overrides | the system's configuration, changed without a rebuild; no user settings (those are on the stick) |
 | `data` | the rest, about 150 MiB | `/var/lib/data` | the library cache and anything the program keeps |
 
 Sizes against what the root holds today (zlktr-xz's utility root, 2026-11-30): 16 files, 3,610,757 bytes unpacked (the deck program 1.3 MB, busybox 0.7 MB, the musl loader 0.5 MB, the supervisor 0.4 MB); fonts and the library's SQLite are still to come. UBI leaves about 217 MiB for volumes on the 230 MiB partition (126,976 bytes a logical block; about 40 blocks kept for bad blocks, 6 for UBI's own tables), so `system` at 64 MiB holds over fifteen times today's root; not below 32 MiB on present numbers.
