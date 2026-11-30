@@ -110,6 +110,14 @@ would be written, so it is worth measuring both). The emulator's timing is not t
 the attach took 0.78 s on a quiet host and 5.2 s on a busy one. The supervisor in that root predates
 its flash-root mounts, so `config` and `data` were not mounted: that is zlktr-xz's next root.
 
+What the utility image's attach (key `66e1116b…`) does to a unit that is not laid out, measured
+on the emulator over the unit's stock flash (`nand-stock.cells`), 2026-11-30: UBI scans (reads
+only) and refuses, `bad image sequence number … in PEB 664`, `failed to attach mtd5`; nothing is
+attached and the boot goes on. The chip file was byte-identical to stock after the boot. Stock's
+partition holds two UBI images of different sequence numbers (settings, gui) among cramfs and tar
+data, and UBI refuses such a partition rather than formatting it (it formats only blocks of a
+partition it accepts). On a laid-out chip the same image attaches the three volumes.
+
 A unit's partition is not blank: stock's settings, program and display volumes are in it, two of
 them UBI. The frozen check showed what an attach does to that (2026-11-30): with stock's settings
 volume left at 55 MiB, UBI attached the partition, took the old volume for its own and had no
