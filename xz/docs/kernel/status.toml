@@ -363,3 +363,11 @@ state = "todo"
 session = "linux"
 phase = "before-unit"
 estimate = 1
+
+[[task]]
+id = "kernel.standby-clock"
+title = "A lower CPU clock for standby (the owner's shape, 2026-11-30): the userspace governor in release beside performance, so the program can write scaling_setspeed down and back; measured on the unit before it is called safe: the time a switch takes, the audio clocks unchanged across it (SDMA and the SSIs are not on the ARM PLL), and the deck threads' worst turn at the lowest operating point (zlktr-xz's controls line: 708 us at full clock, a 2.9 ms period)"
+state = "todo"
+session = "linux"
+phase = "before-unit"
+estimate = 1
