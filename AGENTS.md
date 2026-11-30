@@ -19,7 +19,7 @@ around it.
 | Repository and checkout | `/Volumes/PMD/Projects/xz-linux`, the main checkout, on `xdj-xz/7.3`; `origin` is upstream stable and is never pushed to | `git rev-parse --show-toplevel --abbrev-ref HEAD` |
 | Python | uv only | `uv run --project xz ...` |
 | A build | one at a time, in the container, into the store `/Volumes/PMD/build/kernel` | `uv run --project xz xzk build`; it takes the `kernel-build` lease itself |
-| What is running | one emulated machine on this host at a time; the unit is one device shared by every session | `xs lease status` |
+| What is running | up to two emulated machines on this host (the emulator lease has two places; `--sole` takes both, for timing); the unit is one device shared by every session | `xs lease status` |
 
 ## Resources only one holder can have
 
