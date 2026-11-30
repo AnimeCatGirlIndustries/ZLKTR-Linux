@@ -104,8 +104,9 @@ Branch `trial/flash-root`, key `1149a99e…` (the table and the release line, st
 
 What it showed: `ubi.fm_autoconvert=1` never wrote a fastmap, since UBI writes one on a write or a
 detach and a read-only root with no detach at power-off does neither, so every attach scanned
-anyway. Fastmap is dropped from the line and the configuration (fewer writes; the scan of 1840
-blocks' two header pages on the unit is to be measured). The emulator's timing is not the unit's:
+anyway. Fastmap is dropped from the line and the configuration (the scan of 1840 blocks' two header
+pages on the unit is to be measured; with the program writing `config` and `data`, a fastmap
+would be written, so it is worth measuring both). The emulator's timing is not the unit's:
 the attach took 0.78 s on a quiet host and 5.2 s on a busy one. The supervisor in that root predates
 its flash-root mounts, so `config` and `data` were not mounted: that is zlktr-xz's next root.
 
@@ -126,8 +127,9 @@ does on the emulator's blank chip.
    `rdinit=/init`): it mounts devtmpfs, proc, sysfs, the tmpfs mounts and the two writable volumes,
    and starts the program. The supervisor starting on the mount of the root is this: it is the
    first program on it.
-4. The utility image keeps today's way as well (the root in RAM by TFTP), so development never
-   needs a NAND write; the recovery image keeps its own RAM root and can repair the UBI partition.
+4. The utility image keeps its root in RAM (by TFTP) and attaches UBI like release, so the
+   program reads and writes `config` and `data` in development as it will in release; the
+   recovery image keeps its own RAM root, does not attach UBI, and is what lays the partition out.
 
 zlktr-xz's side is written (its supervisor spec, "The root on the unit's flash (Proposed)",
 zlktr-xz main 2724c6e): the supervisor is init at `/sbin/supervisor` on the release root (the RAM

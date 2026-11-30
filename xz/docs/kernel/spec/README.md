@@ -227,10 +227,10 @@ word discards those collected before it, so a bare word after it changes what in
 
 | Words | From | For |
 |---|---|---|
-| `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev rdinit=/init` | the deck's tree, utility variant | the audio core kept clear; the RAM root the loader brings; no `ubi.mtd=`, so a development image never attaches or writes the UBI partition |
-| `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor` | the deck's tree, release variant | UBI attached to the `ubi` partition (an attach writes: it formats blank blocks and scrubs; no fastmap, so every attach scans the partition), the `system` volume mounted read-only as the root, the supervisor run on it as init ([flash root](../notes/flash-root.md)) |
+| `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev ubi.mtd=ubi rdinit=/init` | the deck's tree, utility variant | the audio core kept clear; the RAM root the loader brings; UBI attached to the `ubi` partition as in release, so development uses the same writable volumes (`config`, `data`) the release image does |
+| `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor` | the deck's tree, release variant | UBI attached to the `ubi` partition (no fastmap: every attach scans the partition), the `system` volume mounted read-only as the root, the supervisor run on it as init ([flash root](../notes/flash-root.md)) |
 | each of the two with `emu` before `rdinit=` or `ubi.mtd=` | the emulator's tree | the supervisor's plan word on the emulator; the machine is started with no `-append`, so it starts on these words |
-| `console=ttymxc0,115200 earlycon loglevel=7 recovery rdinit=/init`, with `emu` in the emulator's | the recovery trees | the supervisor's recovery plan and the early console |
+| `console=ttymxc0,115200 earlycon loglevel=7 recovery rdinit=/init`, with `emu` in the emulator's | the recovery trees | the supervisor's recovery plan and the early console; UBI is not attached, because recovery is what formats and lays out the `ubi` partition (`xs flashroot`) |
 | `xzii.source=tftp`, `nand-b` or `nand-a` | the loader, after the tree's words | where the image came from, for the supervisor |
 
 So nothing the deck needs depends on the unit's environment, and nothing has to be written

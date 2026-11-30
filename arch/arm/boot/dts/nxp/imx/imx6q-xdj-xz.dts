@@ -46,8 +46,9 @@
 		 * (xz/docs/kernel/spec/README.md#the-command-line) */
 #ifdef XZ_UTILITY
 		/* the utility image: the supervisor's development plan, with SSH
-		 * (zlktr-xz's docs/components/supervisor/spec/README.md#the-plan) */
-		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev rdinit=/init";
+		 * (zlktr-xz's docs/components/supervisor/spec/README.md#the-plan); its root in RAM,
+		 * and UBI attached as in release, so the program's volumes are there to use */
+		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev ubi.mtd=ubi rdinit=/init";
 #else
 		/* the release image: no RAM root; the kernel attaches UBI, mounts the system
 		 * volume read-only and runs the supervisor on it as init */
@@ -503,7 +504,7 @@
  * manual: Macronix MX30LF2G18AC, 2 Gbit SLC, 256 MiB. Stock's table (the default U-Boot
  * environment's; stock's flash is kept whole in ../xz-vault's NAND snapshots) up to 25 MiB and
  * its last megabyte; between them the UBI partition.
- * No nand-on-flash-bbt: with it the kernel may write a table.
+ * The bad-block table is built in RAM at each boot from the chips' marks (no nand-on-flash-bbt).
  */
 &gpmi {
 	pinctrl-names = "default";
