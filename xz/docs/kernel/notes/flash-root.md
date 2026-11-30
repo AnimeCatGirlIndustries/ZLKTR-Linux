@@ -180,5 +180,6 @@ the FIT: today's release zImage is 2.4 MB.
 |---|---|
 | the layout, the tree's table, the command line, the kernel's options | the kernel position |
 | the supervisor as init on a mounted root, what lives in which volume, the RAM mounts | zlktr-xz |
-| the image that fills the volumes (mkfs.ubifs, ubinize) and the script that lays the partition out on a unit (ubiformat, ubimkvol, the volumes' images) | xzii-services, as delivery |
+| the system volume's image | zlktr-xz (its remediation session, after the supervisor's side is specified) |
+| laying the partition out on a unit (ubiformat of the whole partition, the volumes, the system image by volume update): an `xs` verb with a plan first, the before-state saved and a read-back | xzii-services (the owner's decision, 2026-11-30) |
 | booting it through the loader | uboot |
