@@ -3,7 +3,7 @@
 The deck's sound card: two serial links from the SoC to the D810 mixer DSP, which mixes and
 drives every output. The kernel's part is the SSIs, the audio mux, SDMA and the DSP's codec
 driver; what a program is given is one ALSA card with a PCM device a link. The deck's program
-(its project, xzii) writes those devices directly, so the card's contract in the spec is the
+(its project, zlktr-xz) writes those devices directly, so the card's contract in the spec is the
 interface it compiles against.
 
 | | |

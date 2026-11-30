@@ -1,11 +1,13 @@
 # A link whose clock has stopped: why the program is told as it is
 
-Agreed with xzii's Audio/Deck position, whose deck threads are the users (2026-11-20). Built:
+Agreed with xzii's Audio/Deck position, whose deck threads were the users then (2026-11-20). Built:
 the rule itself is the spec's
 ([A link whose clock has stopped](../spec/README.md#a-link-whose-clock-has-stopped)), and this
 note keeps why it is that rule and what was not chosen. Task: `audio.clock-stopped`. The
 kernel's side came with the emulator's SSI model, which can stop a link's clock; the program's
-side is xzii's change after it (its main `7b2724ff`), which deleted what the program inferred.
+side was xzii's change after it (its main `7b2724ff`), which deleted what the program inferred.
+The user now is zlktr-xz's program, which takes the same signal: a suspended stream is
+prepared again ([its audio.md](../../../../../zlktr-xz/docs/components/deck/spec/audio.md#what-the-device-says)).
 
 ## Why
 

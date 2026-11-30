@@ -10,10 +10,10 @@ configured by the mixer microcontroller and gives both links their clocks; the S
 register, line or interrupt of the DSP's. So the kernel's part is to carry frames at the DSP's
 clock and to say exactly what the links are.
 
-The user is the deck's program, which uses the PCM character devices directly with no ALSA
-library ([audio.md](../../../../../xzii/docs/components/deck/spec/audio.md)). A change to
-anything under [The card](#the-card) is agreed with its Audio/Deck position first and lands on
-both sides together.
+The user is the deck's program, zlktr-xz's, which uses the PCM character devices directly with
+no ALSA library ([audio.md](../../../../../zlktr-xz/docs/components/deck/spec/audio.md), which
+names [The card](#the-card) as its authority). A change to anything under The card is agreed
+with zlktr-xz first and lands on both sides together.
 
 Each row below says how it is known: **source** (read in this tree), **unit** (measured on the
 unit, with where it is recorded), **emulator** (measured on xz-emu's machine), **not run**
@@ -233,7 +233,7 @@ block column is the program's mean time from its device having room to its write
 
 After the eight-and-eight instance ended, every start of the program refused its loads
 (`disk.loads` 0) until the stick was unmounted by hand with the program held: an instance that
-ends without unmounting leaves a mount the next does not take up (xzii's, being fixed there).
+ends without unmounting leaves a mount the next does not take up (a fault of xzii's program, the record).
 Runs of that sitting made before this was seen had idle decks and are not in the table.
 
 Eight lanes a deck with the program's fault fixed (xzii's `c0bb9b04`), on both layouts: the
@@ -276,7 +276,7 @@ eight lanes a deck with a slider off its hold after xzii's run-at-a-time reads; 
 two-period run on the shared core at that new lane cost.
 None of them holds anything up: the interrupt's core and its thread's priority are decided
 (core 3, above the deck threads) and set at start by the supervisor at run time
-(`/proc/irq/<n>/smp_affinity_list`, the scheduler's call; xzii's `supervisor.rt-policy`);
+(`/proc/irq/<n>/smp_affinity_list`, the scheduler's call: zlktr-xz's [supervisor](../../../../../zlktr-xz/docs/components/supervisor/spec/README.md#the-start), its start's step 8);
 nothing in the tree states them. The buffer the program asks for is the program's to choose
 from the tables above.
 
