@@ -100,6 +100,14 @@ the recovery kernel after repeated failures is the loader's (a boot count), not 
 4. The utility image keeps today's way as well (the root in RAM by TFTP), so development never
    needs a NAND write; the recovery image keeps its own RAM root and can repair the UBI partition.
 
+zlktr-xz's side is written (its supervisor spec, "The root on the unit's flash (Proposed)",
+zlktr-xz main 2724c6e): the supervisor is init at `/sbin/supervisor` on the release root (the RAM
+roots keep `rdinit=/init`, a link to it); it mounts tmpfs on /var/log and `ubi0:config` and
+`ubi0:data` with nosuid, nodev and noexec, goes on if one fails, and in its stop unmounts them
+(or remounts one still busy read-only). The `system` volume must also hold a real `/dev/console`
+node (character 5, 1): with a mounted root and no initramfs the kernel opens it before init.
+Everything zlktr-xz's programs use is in the release configuration already.
+
 ## What stays in RAM
 
 | Where | Why |
