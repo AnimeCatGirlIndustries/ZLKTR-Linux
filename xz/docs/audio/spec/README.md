@@ -288,7 +288,7 @@ from the tables above.
 | Smallest period | 8 frames by the driver's limits. The wake from the device took at most 385 us as shipped and 945 us with a stick read beside it; what buffer the program can keep with every lane playing is **to measure** | `audio.wake-path` |
 | Smallest buffer | 2 periods | the dmaengine PCM |
 | SSI FIFO | 15 words; a DMA request at 8 free (transmit) or 8 held (receive) | `fsl_ssi.c` |
-| The deck's use today | 128-frame periods, 4 a buffer: 11.6 ms | xzii's audio.md |
+| The deck's use today | 128-frame periods, 2 a buffer: 5.8 ms (`config.audio.periods`; two with the whole program running is unproven there) | zlktr-xz's audio.md; xzii's program used 4 a buffer, 11.6 ms (the record) |
 | A clock taken as stopped | 8 of the stream's periods without a period interrupt, found within 12; a blocked read or write waits 16 at least | `d810.c`: `D810_CLOCK_PERIODS`, `_LOOK`, `_WAIT` |
 
 ## How it is checked
