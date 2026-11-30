@@ -16,8 +16,9 @@
  *   manual:   read from the service manual (RRV4699)
  *   ASSUMED:  not in either source; a choice made here, to be settled on a unit
  *
- * NAND: the partitions are the stock table, writable as on the stock kernel; what writes them is
- * the program's choice (the deck writes only the settings volume). No flash bad-block table is
+ * NAND: stock's first five partitions (the loaders, the loader's environment, the two kernel
+ * slots) where the loader reads them; from 25 MiB to 255 MiB one UBI partition holding the root
+ * and the deck's volumes; the last megabyte as stock left it. No flash bad-block table is
  * requested.
  *
  * The loader (U-Boot 2026.10, both copies) passes this tree in r2 and fixes up only what a tree
@@ -48,7 +49,9 @@
 		 * (docs/components/supervisor/spec/README.md#arguments) */
 		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev rdinit=/init";
 #else
-		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 rdinit=/init";
+		/* the release image: no RAM root; the kernel attaches UBI, mounts the system
+		 * volume read-only and runs the supervisor on it as init */
+		bootargs = "console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 ubi.mtd=ubi ubi.fm_autoconvert=1 root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor";
 #endif
 
 		/*
@@ -495,8 +498,9 @@
 };
 
 /*
- * manual: Macronix MX30LF2G18AC, 2 Gbit SLC, 256 MiB. The table is the default U-Boot
- * environment's (docs/boards/xdj-xz/boot-and-storage.md); a deck's stored environment may differ.
+ * manual: Macronix MX30LF2G18AC, 2 Gbit SLC, 256 MiB. Stock's table (the default U-Boot
+ * environment's; stock's flash is kept whole in ../xz-vault's NAND snapshots) up to 25 MiB and
+ * its last megabyte; between them the UBI partition.
  * No nand-on-flash-bbt: with it the kernel may write a table.
  */
 &gpmi {
@@ -534,44 +538,12 @@
 				reg = <0x00f00000 0x00a00000>;
 			};
 
+			/* 25 MiB to 255 MiB, where stock kept its root, settings, program, data and
+			 * display resources: one UBI partition, the deck's root and its volumes
+			 * (xz/docs/kernel/notes/flash-root.md) */
 			partition@1900000 {
-				label = "rootfs";
-				reg = <0x01900000 0x01e00000>;
-			};
-
-			partition@3700000 {
-				label = "settings";
-				reg = <0x03700000 0x00a00000>;
-			};
-
-			partition@4100000 {
-				label = "pdj";
-				reg = <0x04100000 0x00800000>;
-			};
-
-			partition@4900000 {
-				label = "bb2";
-				reg = <0x04900000 0x00500000>;
-			};
-
-			partition@4e00000 {
-				label = "core";
-				reg = <0x04e00000 0x01e00000>;
-			};
-
-			partition@6c00000 {
-				label = "gui";
-				reg = <0x06c00000 0x02800000>;
-			};
-
-			partition@9400000 {
-				label = "quickboot";
-				reg = <0x09400000 0x06600000>;
-			};
-
-			partition@fa00000 {
-				label = "bb2";
-				reg = <0x0fa00000 0x00500000>;
+				label = "ubi";
+				reg = <0x01900000 0x0e600000>;
 			};
 
 			partition@ff00000 {

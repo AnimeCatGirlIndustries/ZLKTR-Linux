@@ -141,7 +141,7 @@ What the XZ tree describes, and the binding each part uses:
 | Sound | `sound`, `audio-codec` (`pioneerdj,d810`), `&audmux`, `&ssi1`, `&ssi2` | `simple-audio-card` named `ALPHATHETA,D810` (card id `ALPHATHETAD810`), two I2S links with the DSP's end as bit-clock and frame master. PCM device 0 is deck 1 (SSI1 through AUD3), device 1 is deck 2 and the DSP's record output (SSI2 through AUD5). The card's contract, the codec driver and the links on the wire: [audio](../../audio/spec/README.md) |
 | Display | `panel` (`panel-lvds`), `&ldb`, `backlight` (`pwm-backlight` on PWM1) | 800x480, 30 MHz over 928 x 525 total: 61.58 frames a second (16.24 ms a frame), as the stock system on the unit reports it, 18-bit; brightness 0 to 248, default 159. The LVDS clock's selector is assigned to the video PLL on `&clks` ([board values](../notes/board-values.md), `clk.ldb_di0_parent`): the kernel registers that selector read-only and moves it only while it sets the clocks up, from this assignment, so the tree is the one place it can be chosen. The LVDS driver then asks the selector for seven times the pixel clock, and the request passes up to the PLL |
 | Touch | `touchscreen@48` under `&i2c3` | `ti,tsc2007`, the part the unit runs; interrupt `gpio4_14`. On in the emulator's tree too: the machine models the part (xz-emu `eeb815e`), set over QMP; with the pen line as `gpios` the driver reports a reading of Z1 = 0 as its greatest pressure, so a release between its look at the line and its readings gives one report at full pressure before `BTN_TOUCH` 0 (emu, 6 of 10 releases on the model; the unit's event stream around a release is not recorded) |
-| Storage | `&gpmi` with fixed partitions | the stock table's fourteen partitions, writable as on the stock kernel; no `nand-on-flash-bbt` |
+| Storage | `&gpmi` with fixed partitions | stock's `boot`, `bb1`, `env`, `kernel_a` and `kernel_b` where the loader reads them (0 to 25 MiB); `ubi`, 25 MiB to 255 MiB, the root and the deck's volumes ([flash root](../notes/flash-root.md)); `bbt`, the last megabyte, untouched; no `nand-on-flash-bbt` |
 | Ethernet | `&fec` | RMII, `fixed-link` at 100 Mbit full duplex, the 50 MHz reference clock from the SoC |
 | PMIC | `pmic@8` under `&i2c2` | `fsl,pfuze100`; every rail `regulator-always-on` |
 | USB | `&usbh1` host, `&usbotg` peripheral; two GPIO hogs hold the hub and redriver resets high; the USB-A hub is a node at 0x44 on `&i2c1` (`ti,tusb4020b`), released onto host 1 by the TUSB4020B driver (above). The emulator's tree has it too: the machine models the hub, held off the port until the driver's write, with the unit's descriptors (xz-emu `b47d73f`) | |
@@ -217,16 +217,18 @@ xzii-services' packager takes it from the packaged tree alone, refuses a spec th
 command line of its own, and refuses a line with a bare word after `rdinit=` or `init=`. It
 passes the tree's words through unchanged and adds `xzii.image=`; loader B adds only
 `xzii.source=`. Both words are the supervisor's.
-The words `dev`, `emu` and `recovery` are the supervisor's plan words and `rdinit=/init` names
-xzii's init: a change to them is made here and in xzii together. Every bare word stands before
-`rdinit=`: the kernel hands a word with no `=` that it does not know to init as an argument, and
-`rdinit=` discards those collected before it, so a bare word after it changes what init is run
-with (a shell given `dev` runs the directory `/dev` as a script and exits).
+The words `dev`, `emu` and `recovery` are the supervisor's plan words, and `rdinit=/init` (a RAM
+root) or `init=/sbin/supervisor` (the release root on flash) name zlktr-xz's init: a change to
+them is made here and in zlktr-xz together. Every bare word stands before `rdinit=` or `init=`:
+the kernel hands a word with no `=` that it does not know to init as an argument, and either
+word discards those collected before it, so a bare word after it changes what init is run with
+(a shell given `dev` runs the directory `/dev` as a script and exits).
 
 | Words | From | For |
 |---|---|---|
-| `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 rdinit=/init`, with `dev` before `rdinit=` in the utility variant | the deck's tree | the audio core kept clear. No `ubi.mtd=`: nothing attaches UBI to a NAND partition, since on a deck the settings partition holds the stock volume, which leaves no room for UBI's bad-block reserve, and an attach may erase or scrub blocks. Where saved state lives is not decided |
-| the same with `emu` before `rdinit=` | the emulator's tree | the supervisor's [arguments](../../../../../xzii/docs/components/supervisor/spec/README.md#arguments) on the emulator; the check boots it with no `-append`, so the machine starts on these words |
+| `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev rdinit=/init` | the deck's tree, utility variant | the audio core kept clear; the RAM root the loader brings; no `ubi.mtd=`, so a development image never attaches or writes the UBI partition |
+| `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 ubi.mtd=ubi ubi.fm_autoconvert=1 root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor` | the deck's tree, release variant | UBI attached to the `ubi` partition (an attach writes: it formats blank blocks, scrubs, and with `fm_autoconvert` writes a fastmap), the `system` volume mounted read-only as the root, the supervisor run on it as init ([flash root](../notes/flash-root.md)) |
+| each of the two with `emu` before `rdinit=` or `ubi.mtd=` | the emulator's tree | the supervisor's plan word on the emulator; the machine is started with no `-append`, so it starts on these words |
 | `console=ttymxc0,115200 earlycon loglevel=7 recovery rdinit=/init`, with `emu` in the emulator's | the recovery trees | the supervisor's recovery plan and the early console |
 | `xzii.source=tftp`, `nand-b` or `nand-a` | the loader, after the tree's words | where the image came from, for the supervisor |
 
