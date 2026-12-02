@@ -129,9 +129,14 @@ the file is whole and one more block is bad (0 to 0)". The guest's log shows the
 fire, UBI move the data (`recover PEB 529, move data to PEB 535`, `data was successfully
 recovered`) and torture the block; the one-shot erase fault lands on the torture's first erase,
 UBI retries it (`error -5 while erasing PEB 529, retry`), and the block passes (`PEB 529 passed
-torture test, do not mark it as bad`): right for a fault that does not repeat. On `510055db` it
-passed, the one-shot fault evidently landing on another erase (that run's log is not kept, so
-this is inferred). The kernel's own NAND cases should arm an erase fault that persists.
+torture test, do not mark it as bad`): right for a fault that does not repeat. Measured on `510055db` the same day (rerun,
+passed, 0 to 1): there UBI still had erase work pending from the case's own fresh attach when the
+faults were armed, so the faults met its erase worker (`error -5 while erasing PEB 414, retry`,
+then the program fault on the erase counter header of PEB 420, `__erase_worker: failed to erase
+PEB 420`, `mark PEB 420 as bad`). Under the utility image the partition was attached and
+formatted at boot, nothing is pending, and the faults meet a UBIFS write and a torture instead.
+Both are UBI handling a one-shot fault correctly; which path is met depends on pending work. The
+kernel's own NAND cases should arm faults that persist.
 
 ### Timing on a loaded host: pass on the same key in another run
 
