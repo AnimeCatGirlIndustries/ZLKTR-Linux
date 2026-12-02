@@ -22,8 +22,12 @@ def run(m):
     _, disk = m.ssh("test -e /dev/vda && echo disk || echo no-disk")
     m.check("nothing was partitioned or formatted, and the machine has no disk",
             "supervisor: partitioned" not in text and "supervisor: formatted" not in text and disk.strip() == "no-disk")
-    _, ubi = m.ssh("ls -d /sys/class/ubi/ubi[0-9]* 2>/dev/null | wc -l")
-    m.check(f"no UBI device is attached: the command line attaches none ({ubi.strip()} entries)", ubi.strip() == "0")
+    # changed in the copy for the kernel of 2026-11-30: a tree whose line names ubi.mtd= attaches
+    # that partition at boot (the utility image does since 5a9f3a9d), one that does not, none
+    _, line = m.ssh("cat /proc/cmdline")
+    want = "1" if "ubi.mtd=" in line else "0"
+    _, ubi = m.ssh("ls -d /sys/class/ubi/ubi[0-9]* 2>/dev/null | grep -c ubi")
+    m.check(f"UBI devices attached as the command line names them ({ubi.strip()} attached, {want} named)", ubi.strip() == want)
     m.check("program ready with a KMS display", "deck: ready" in text and "kms display" in text)
     _, bound = m.ssh("ls /sys/bus/spi/drivers/mculink | grep -c '^spi'")
     m.check(f"the link driver, built into the kernel, is bound to the five microcontrollers ({bound.strip()})", bound.strip() == "5")

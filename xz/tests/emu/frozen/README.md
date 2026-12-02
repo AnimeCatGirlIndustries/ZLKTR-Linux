@@ -116,6 +116,23 @@ volume at 55 MiB, which is inside the new partition (`ubiimg.py`, which made it,
 `510055db` after the change, `startup`, `nand`, `nand_ecc` and `nand_faults`: 53 passed, 1
 failed, the `nand_faults` identity assertion listed above.
 
+### Changed in the copy, for the utility image's attach (kernel `5a9f3a9d`, 2026-12-01)
+
+The utility image attaches the `ubi` partition at boot. `startup`'s assertion that no UBI device
+is attached now checks that the attached devices are the ones the command line names, and
+`nand_ecc` and `nand_faults` detach what the boot attached before their own attach.
+
+### Fails since the boot attach, not a kernel fault: `nand_faults`, a block marked bad under UBI
+
+On `667da933` (twice, at host loads 7.6 and 6.3): "a program and then an erase fail under UBI:
+the file is whole and one more block is bad (0 to 0)". The guest's log shows the program fault
+fire, UBI move the data (`recover PEB 529, move data to PEB 535`, `data was successfully
+recovered`) and torture the block; the one-shot erase fault lands on the torture's first erase,
+UBI retries it (`error -5 while erasing PEB 529, retry`), and the block passes (`PEB 529 passed
+torture test, do not mark it as bad`): right for a fault that does not repeat. On `510055db` it
+passed, the one-shot fault evidently landing on another erase (that run's log is not kept, so
+this is inferred). The kernel's own NAND cases should arm an erase fault that persists.
+
 ### Timing on a loaded host: pass on the same key in another run
 
 - `frames` (a late flip): failed in the whole run on `8088cc78` and in the rerun on `510055db`;

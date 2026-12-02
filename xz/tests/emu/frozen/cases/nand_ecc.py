@@ -13,6 +13,9 @@ from cases import nand
 PAGE = nandimg.PAGE_DATA
 UBI_PART = "ubi"
 UBI_START = 0x1900000
+# changed in the copy: a utility image attaches the ubi partition at boot (5a9f3a9d); the case
+# detaches it first so its own attach finds the partition free
+DETACH = "for d in /sys/class/ubi/ubi[0-9]*; do [ -e $d ] && /tmp/ubi detach ${d##*ubi}; done; "
 
 
 def stats(m):
@@ -104,14 +107,14 @@ def run(m):
     # UBI on a blank partition, a volume, a file system, a file; then all of it again
     text = "the deck's storage plan, on the emulated chip\n" * 400
     # the device number is whatever UBI gives
-    rc, out = m.ssh(f"n=$(/tmp/ubi attach {ubi_dev}) && /tmp/ubi mkvol $n check 16777216 && mkdir -p /mnt/ubi && "
+    rc, out = m.ssh(f"{DETACH}n=$(/tmp/ubi attach {ubi_dev}) && /tmp/ubi mkvol $n check 16777216 && mkdir -p /mnt/ubi && "
                     f"mount -t ubifs ubi$n:check /mnt/ubi && cat > /mnt/ubi/file && sync && umount /mnt/ubi && /tmp/ubi detach $n 2>&1",
                     stdin=nand.send(m, text.encode()))
     m.check(f"nand ecc: UBI attaches the blank partition, a volume is made, UBIFS mounts and takes a file{'' if rc == 0 else ' (' + out[-300:] + ')'}", rc == 0)
     head = nandimg.read_raw(image, UBI_START // PAGE)
     m.check("nand ecc: the partition's first block now starts with UBI's header, in the image file",
             head[nandimg.META:nandimg.META + 4] == b"UBI#")
-    rc, out = m.ssh(f"n=$(/tmp/ubi attach {ubi_dev}) && mount -t ubifs ubi$n:check /mnt/ubi && cat /mnt/ubi/file; "
+    rc, out = m.ssh(f"{DETACH}n=$(/tmp/ubi attach {ubi_dev}) && mount -t ubifs ubi$n:check /mnt/ubi && cat /mnt/ubi/file; "
                     f"r=$?; umount /mnt/ubi; /tmp/ubi detach $n; exit $r")
     m.check("nand ecc: detached and attached again, the file is there whole", rc == 0 and out.strip() == text.strip())
     _, log = m.ssh("dmesg | grep -E 'ubi[0-9]+ (error|warning)|UBIFS (error|warning)' | head -5")

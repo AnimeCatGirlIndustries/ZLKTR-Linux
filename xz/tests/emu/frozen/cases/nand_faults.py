@@ -95,7 +95,7 @@ def run(m):
     bad = nand_ecc.mtd_stat(m, ubi_dev, "bad_blocks")
     before = fired(m, "fail")
     # the device number is whatever UBI gives
-    rc, n = m.ssh(f"/tmp/ubi attach {ubi_dev}")
+    rc, n = m.ssh(f"{nand_ecc.DETACH}/tmp/ubi attach {ubi_dev}")
     rc, out = m.ssh(f"{{ /tmp/ubi mkvol {n} faults 16777216 >/dev/null 2>&1; true; }} && mkdir -p /mnt/faults && "
                     f"mount -t ubifs ubi{n}:faults /mnt/faults 2>&1") if rc == 0 else (rc, n)
     m.check(f"nand faults: UBI attaches and a UBIFS volume mounts{'' if rc == 0 else ' (' + out[-200:] + ')'}", rc == 0)
@@ -134,7 +134,7 @@ def run(m):
     if not up:
         return
     m.install_tools()
-    rc, out = m.ssh(f"n=$(/tmp/ubi attach {ubi_dev}) && mkdir -p /mnt/faults && mount -t ubifs ubi$n:faults /mnt/faults && "
+    rc, out = m.ssh(f"{nand_ecc.DETACH}n=$(/tmp/ubi attach {ubi_dev}) && mkdir -p /mnt/faults && mount -t ubifs ubi$n:faults /mnt/faults && "
                     f"cat /mnt/faults/kept | cksum; r=$?; cat /mnt/faults/moved | cksum; umount /mnt/faults; /tmp/ubi detach $n; exit $r")
     sums = [l.split()[:2] for l in out.splitlines()]
     _, moved = m.ssh("cksum", stdin=nand.send(m, text))
