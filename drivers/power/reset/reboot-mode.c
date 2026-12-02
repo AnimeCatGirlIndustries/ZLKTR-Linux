@@ -57,7 +57,8 @@ static ssize_t reboot_modes_show(struct device *dev, struct device_attribute *at
 	if (!size)
 		return -ENODATA;
 
-	return size + sysfs_emit_at(buf, size - 1, "\n");
+	/* the newline takes the place of the last mode's trailing space */
+	return size - 1 + sysfs_emit_at(buf, size - 1, "\n");
 }
 static DEVICE_ATTR_RO(reboot_modes);
 
