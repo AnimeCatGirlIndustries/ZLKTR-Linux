@@ -70,10 +70,8 @@ proposal that meets each requirement and the system's.
 ## How a kernel change lands
 
 1. Commit on `xdj-xz/7.3` (the kernel position) or hand a range to `linux` from a worktree:
-   `linux` alone moves the branch, and pushes it to `zlktr` (never force) once a key built from
-   it is handed over, so every commit a `kernel.lock` names is public; the handed-over key is
-   published as a release with `xzk publish KEY` (the owner's word, 2026-12-03), so CI elsewhere
-   takes it with `xzk fetch KEY`. The tree is clean before a build: `xzk build` refuses
+   `linux` alone moves the branch, and pushes it to `zlktr` (never force) before a key built
+   from it is handed over, so every commit a `kernel.lock` names is public. The tree is clean before a build: `xzk build` refuses
    changes.
 2. `xzk build`: a new key in the store, unless only `xz/docs/`, this tool's files,
    `xz/README.md` or this file changed (those keep the key). A key in the store is not yet
@@ -84,7 +82,9 @@ proposal that meets each requirement and the system's.
    (the owner's decision, 2026-11-30): `uv run --project xz xz/tests/emu/frozen/check.py KEY`,
    its known failures listed in [its README](xz/tests/emu/frozen/README.md); a failure not on
    that list is reported in the hand-over. Nothing runs from xzii's checkout.
-4. Hand the key to zlktr-xz's coordinator by message: key and commit, what it holds, what ran
+4. Publish the key as a release, `xzk publish KEY` (the owner's word, 2026-12-03): zlktr-xz's CI
+   takes it with `xzk fetch KEY` and fails on a `kernel.lock` naming a key with no release. Then
+   hand the key to zlktr-xz's coordinator by message: key and commit, what it holds, what ran
    with counts and exit statuses, what did not run, what is unproven on the unit. zlktr-xz
    moves its `kernel.lock` only to a key handed over this way, with its own `test-deck` passing
    on it. One kernel change, one key, one hand-over.
