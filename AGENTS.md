@@ -41,7 +41,7 @@ on-unit line, that `xs lease status unit` still names its holder, and stops if i
 lease released or lost in the middle of a script must not let its remaining lines run on
 another holder's unit.
 
-A lease is not a permission. These need Colin's word for that action: any write to the unit's
+A lease is not a permission. These need the owner's word for that action: any write to the unit's
 storage or boot environment; a load or boot of something unstable that may need a reset;
 anything lasting on a router.
 
@@ -64,7 +64,7 @@ first and lands on both sides together.
 | xzii-services (packaging, delivery, leases, the store's `xzk`) | a variant's files by key; `xz/src/xzk/` is its code |
 | xz-emu (the machine) | the emulator trees and the devices they enable |
 
-When two of them ask for things that pull against each other, say so to both and to Colin, with a
+When two of them ask for things that pull against each other, say so to both and to the owner, with a
 proposal that meets each requirement and the system's.
 
 ## How a kernel change lands
@@ -93,7 +93,7 @@ Never write into another checkout's working tree, and read another project's com
 
 The unit's Ethernet address or serial number, any chip's serial read off the unit, or any host's
 address. Anything taken from a deck's own software or storage. A model's name. Nothing is hidden
-from Colin: show him the actual values when he has to decide about them.
+from the owner: show them the actual values when he has to decide about them.
 
 What is kept but never checked in (vendor manuals and firmware, the unit's identity and flash backups, captures and logs from sittings) is in `../xz-vault`, organized and indexed by its own `README.md`. A document here points to a file there by path and says what it shows; it never quotes an identity value. Evidence for a finding goes there, the finding itself is written here.
 
