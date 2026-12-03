@@ -14,7 +14,7 @@ and the store's commands are in [xz/README.md](../README.md). The rules for work
 |---|---|
 | SoC | system on chip: the deck's i.MX6 Quad processor and its built-in controllers |
 | device tree | the file that describes the board to the kernel; compiled, a DTB |
-| FIT | U-Boot's image format: the kernel, its tree and a root, each hashed, in one file |
+| FIT | U-Boot's image format: the kernel, its tree and, for an image with its root in RAM, that root, each hashed, in one file |
 | SPI, ECSPI | Serial Peripheral Interface, a clocked serial bus; ECSPI is the SoC's SPI controller |
 | GPIO | a general-purpose input or output line of the SoC |
 | NAND, MTD | the deck's raw flash chip; MTD is Linux's layer for raw flash |
