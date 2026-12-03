@@ -16,7 +16,7 @@ around it.
 | Question | Claim | How to confirm |
 |---|---|---|
 | Who am I, who else runs | the kernel position is `linux`. The other projects' sessions: `zlktr-xz` (the coordinator of zlktr-xz, the kernel's consumer) and its streams; `uboot` (xz-uboot), `emu` (xz-emu), `xzii-services`; sessions working in a worktree of this repository for a part of the kernel. Names can change across a restart: confirm them | `ListAgents` |
-| Repository and checkout | `/Volumes/PMD/Projects/xz-linux`, the main checkout, on `xdj-xz/7.3`; `origin` is upstream stable and is never pushed to | `git rev-parse --show-toplevel --abbrev-ref HEAD` |
+| Repository and checkout | `/Volumes/PMD/Projects/xz-linux`, the main checkout, on `xdj-xz/7.3`; `origin` is upstream stable and is never pushed to; `zlktr` is the published repository (`git@github.com:AnimeCatGirlIndustries/ZLKTR-Linux.git`, public), where `linux` pushes `xdj-xz/7.3`, the default branch | `git rev-parse --show-toplevel --abbrev-ref HEAD`; `git remote -v` |
 | Python | uv only | `uv run --project xz ...` |
 | A build | one at a time, in the container, into the store `/Volumes/PMD/build/kernel` | `uv run --project xz xzk build`; it takes the `kernel-build` lease itself |
 | What is running | up to two emulated machines on this host (the emulator lease has two places; `--sole` takes both, for timing); the unit is one device shared by every session | `xs lease status` |
@@ -70,7 +70,8 @@ proposal that meets each requirement and the system's.
 ## How a kernel change lands
 
 1. Commit on `xdj-xz/7.3` (the kernel position) or hand a range to `linux` from a worktree:
-   `linux` alone moves the branch. The tree is clean before a build: `xzk build` refuses
+   `linux` alone moves the branch, and pushes it to `zlktr` (never force) once a key built from
+   it is handed over, so every commit a `kernel.lock` names is public. The tree is clean before a build: `xzk build` refuses
    changes.
 2. `xzk build`: a new key in the store, unless only `xz/docs/`, this tool's files,
    `xz/README.md` or this file changed (those keep the key). A key in the store is not yet
