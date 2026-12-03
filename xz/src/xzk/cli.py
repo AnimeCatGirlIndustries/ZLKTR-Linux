@@ -5,6 +5,8 @@
     xzk key [COMMIT] [--variants V ...]      the key a build would have; builds nothing
     xzk path KEY|COMMIT VARIANT             the variant's directory, after the consumer's checks
     xzk require KEY|COMMIT VARIANT [FILE ...]   the consumer's checks alone: exit 0, or 1 and why
+    xzk publish KEY|COMMIT                  the build as a GitHub release of ZLKTR-Linux (tag kernel-<key12>)
+    xzk fetch KEY                           a published build into the store, every file checked
 
 A build runs xz/build.sh in the build image (xz/kbuild.Dockerfile), under xzii-services' kernel-build
 lease, into a temporary directory in the store, which becomes the entry once its manifest is written.
@@ -17,7 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from xzk import store
+from xzk import release, store
 
 SOURCE = Path(os.environ.get("XZK_SOURCE", Path(__file__).resolve().parents[3]))
 IMAGE_TAG = 'xz-kbuild'
@@ -96,6 +98,10 @@ def main(argv=None):
         sub.add_argument('variant', choices=store.VARIANTS)
         if name == 'require':
             sub.add_argument('files', nargs='*', help='only these files of the variant (default: all)')
+    published = verbs.add_parser('publish', help='a build as a GitHub release')
+    published.add_argument('name', help='a store key or a commit')
+    fetched = verbs.add_parser('fetch', help='a published build into the store')
+    fetched.add_argument('key', help='the whole key')
     args = parser.parse_args(argv)
     try:
         if args.verb == 'build':
@@ -104,6 +110,10 @@ def main(argv=None):
         elif args.verb == 'key':
             listing = git('ls-tree', '-r', '--full-tree', git('rev-parse', args.commit or 'HEAD'))
             print(store.key(store.inputs(listing), image(), args.variants))
+        elif args.verb == 'publish':
+            print(release.publish(args.name, source=SOURCE))
+        elif args.verb == 'fetch':
+            print(release.fetch(args.key))
         elif args.verb == 'path':
             entry, _ = store.require(args.name, args.variant)
             print(entry / args.variant)

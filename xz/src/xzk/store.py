@@ -146,6 +146,11 @@ def resolve(name, store=None):
     return entry
 
 
+def json_variants(entry):
+    """The variants a store entry's manifest lists."""
+    return sorted(json.loads((Path(entry) / 'manifest.json').read_text())['variants'])
+
+
 def require(name, variant, names=(), store=None):
     """(entry, manifest) after the consumer's checks: the manifest names its own key, the source was not
     modified, and each artifact used (all of the variant's, by default) has the manifest's hash."""

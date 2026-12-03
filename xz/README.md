@@ -42,7 +42,14 @@ uv run --project xz xzk build [--variants release utility recovery]
 uv run --project xz xzk key [COMMIT]                         # the key a build would have; builds nothing
 uv run --project xz xzk path KEY|COMMIT VARIANT              # the variant's directory, after the checks
 uv run --project xz xzk require KEY|COMMIT VARIANT [FILE ...]  # the checks alone: exit 0, or 1 and why
+uv run --project xz xzk publish KEY|COMMIT                    # the build as a GitHub release (tag kernel-<key12>)
+uv run --project xz xzk fetch KEY                             # a published build into the store, every file checked
 ```
+
+A build handed over to zlktr-xz is published as a release of ZLKTR-Linux: its `manifest.json`
+and one `<variant>.tar.gz` a variant, on a tag `kernel-<first 12 hex digits of the key>` at the
+build's commit. `xzk fetch` reads them by plain HTTPS, needing no login, so a machine that never
+built a kernel (a CI runner) gets the same checked store entry and `xzk path` works there too.
 
 The store is `$XZK_STORE`, default `/Volumes/PMD/build/kernel`:
 
