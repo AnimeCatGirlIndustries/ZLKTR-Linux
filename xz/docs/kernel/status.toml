@@ -371,3 +371,11 @@ state = "todo"
 session = "linux"
 phase = "before-unit"
 estimate = 1
+
+[[task]]
+id = "kernel.docs-drift"
+title = "Specs and comments that drifted from the code, found writing architecture.md (2026-12-02): the kernel spec's emulator-tree contents (only the vector graphics core, the second IPU and the VPU are off; display, sound, touch and the hub stay on), its list of our upstream changes (the display hand-over, the D810 codec and the reboot-mode fix are missing), its utility table (DEVMEM with STRICT_DEVMEM), its 'release never booted' (it has, on the emulator, from flash and through the loader); the mculink spec's test count (19), its allocation wording, the per-kind gap and period now in dev.c, 'every 2 ms' (2 ms after a transfer ends), the wound-down bytes (49, 51, 101), and whether it has run on the unit; stale comments in imx6q-xdj-xz.dts (ECSPI4), the mculink Kconfig help, dev.c and link.zig paths, build.sh's tree count, xz-recovery.dtsi and xz-common.config on UBI, xz.config's patch reference"
+state = "todo"
+session = "linux"
+phase = "before-unit"
+estimate = 1
