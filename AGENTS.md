@@ -93,7 +93,7 @@ Never write into another checkout's working tree, and read another project's com
 
 The unit's Ethernet address or serial number, any chip's serial read off the unit, or any host's
 address. Anything taken from a deck's own software or storage. A model's name. Nothing is hidden
-from the owner: show them the actual values when he has to decide about them.
+from the owner: show the owner the actual values when they have to decide about them.
 
 What is kept but never checked in (vendor manuals and firmware, the unit's identity and flash backups, captures and logs from sittings) is in `../xz-vault`, organized and indexed by its own `README.md`. A document here points to a file there by path and says what it shows; it never quotes an identity value. Evidence for a finding goes there, the finding itself is written here.
 
