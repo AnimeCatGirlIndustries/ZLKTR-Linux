@@ -71,7 +71,9 @@ proposal that meets each requirement and the system's.
 
 1. Commit on `xdj-xz/7.3` (the kernel position) or hand a range to `linux` from a worktree:
    `linux` alone moves the branch, and pushes it to `zlktr` (never force) once a key built from
-   it is handed over, so every commit a `kernel.lock` names is public. The tree is clean before a build: `xzk build` refuses
+   it is handed over, so every commit a `kernel.lock` names is public; the handed-over key is
+   published as a release with `xzk publish KEY` (the owner's word, 2026-12-03), so CI elsewhere
+   takes it with `xzk fetch KEY`. The tree is clean before a build: `xzk build` refuses
    changes.
 2. `xzk build`: a new key in the store, unless only `xz/docs/`, this tool's files,
    `xz/README.md` or this file changed (those keep the key). A key in the store is not yet
