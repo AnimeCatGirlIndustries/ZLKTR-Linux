@@ -35,13 +35,19 @@ VARIANT_KINDS = {'utility': {'imx6q-xdj-xz-diagnostic.dtb': 'diagnostic-tree',
                               'imx6q-xdj-xz-emu-recovery-diagnostic.dtb': 'emulator-recovery-diagnostic-tree'}}
 KEY = re.compile(r'[0-9a-f]{64}')
 HEX = re.compile(r'[0-9a-f]{7,64}')
-# xzk's own files and the documentation: not inputs of the kernel build
-TOOLING = ('xz/src/', 'xz/tests/', 'xz/pyproject.toml', 'xz/uv.lock', 'xz/.gitignore', 'xz/README.md', 'xz/docs/', 'AGENTS.md', 'CLAUDE.md')
+# xzk's own files and the documentation: not inputs of the kernel build. A path ending in `/`
+# covers its directory; any other is that one file (the root README.md, not every README.md)
+TOOLING = ('xz/src/', 'xz/tests/', 'xz/pyproject.toml', 'xz/uv.lock', 'xz/.gitignore', 'xz/README.md', 'xz/docs/',
+           'AGENTS.md', 'CLAUDE.md', 'README.md')
+
+
+def tooling(path):
+    return any(path.startswith(t) if t.endswith('/') else path == t for t in TOOLING)
 
 
 def inputs(listing):
     """The SHA-256 of a `git ls-tree -r --full-tree` listing without xzk's own files."""
-    kept = [line for line in listing.splitlines() if not line.split('\t', 1)[1].startswith(TOOLING)]
+    kept = [line for line in listing.splitlines() if not tooling(line.split('\t', 1)[1])]
     return hashlib.sha256('\n'.join(kept).encode()).hexdigest()
 
 

@@ -137,6 +137,7 @@ def test_a_change_to_xzk_alone_keeps_the_key(source, capsys):
     (repo / 'xz' / 'src').mkdir(parents=True)
     (repo / 'xz' / 'src' / 'tool.py').write_text('a change to the tool')
     (repo / 'xz' / 'README.md').write_text('a change to its documentation')
+    (repo / 'README.md').write_text('the project, for whoever opens the repository')
     subprocess.run(['git', '-C', str(repo), 'add', '-A'], check=True)
     subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'tooling'], check=True)
     cli.main(['key'])
@@ -144,6 +145,14 @@ def test_a_change_to_xzk_alone_keeps_the_key(source, capsys):
     assert cli.main(['build']) == 0 and 'already in the store' in capsys.readouterr().out and len(calls) == 1
     commit = subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     assert (store.STORE / 'by-commit' / commit).resolve() == (store.STORE / before).resolve()
+    (repo / 'drivers').mkdir(exist_ok=True)
+    (repo / 'drivers' / 'README.md').write_text("a README.md below the root is the kernel's")
+    subprocess.run(['git', '-C', str(repo), 'add', '-A'], check=True)
+    subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'drivers'], check=True)
+    cli.main(['key'])
+    below = capsys.readouterr().out.strip()
+    assert below != before
+    before = below
     (repo / 'Makefile').write_text('VERSION = 8\n')
     subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'kernel'], check=True)
     cli.main(['key'])
