@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""The cases that end the machine's run of the kernel: the watchdog's reset, a panic's restart,
+the two power-offs, a stuck NAND chip that only a reset brings back. They run last on the
+utility machine, each leaving it started again for the next; and the recovery variant's
+console kept over a restart, on its own machine."""
+import secrets
+import threading
+import time
+
+from .. import nand as image
+from . import case
+from .links import at_rest, power_reply
+from .nand import mtds, scratch
+
+BOOT_S = 240
+
+
+def detached(ctx, cmd):
+    """A command whose end the agent will not see (the machine goes down under it)."""
+    threading.Thread(target=lambda: ctx.m.sh(cmd, timeout=20), daemon=True).start()
+
+
+def back(ctx):
+    """Wait for the agent after the machine started again; the links at rest again."""
+    up = ctx.m.wait_agent(time.time() + BOOT_S)
+    if up:
+        ctx.booted()
+    return up
+
+
+def last_frames(m):
+    return m.qmp.get("/machine/mcu-power", "last-frames")
+
+
+@case("wdt.reset")
+def wdt_reset(ctx):
+    """Kicks that stop reset the machine one period later: a 5 s period, three kicks a second
+    apart, then none."""
+    m = ctx.m
+    resets = m.resets()
+    out = m.out("xzt wdt /dev/watchdog 5 3 1000", timeout=30)
+
+    took = m.wait_reset(resets, 30)
+    up = back(ctx)
+    ok = "timeout 5" in out and took is not None and 4.5 <= took <= 7.5 and up
+    return ok, (f"{' '.join(out.split()[:2])}; reset {took if took is None else round(took, 1)} s after the last kick "
+                f"(the host's clock, from the command's end); started again: {up}")
+
+
+@case("panic.restart")
+def panic_restart(ctx):
+    """A panic restarts the machine 10 s later (init exits: "Attempted to kill init")."""
+    m = ctx.m
+    resets = m.resets()
+    seen = len(m.console())
+    m.out("touch /tmp/panic")
+    deadline = time.time() + 20
+    while time.time() < deadline and "Kernel panic" not in m.console()[seen:]:
+        time.sleep(0.05)
+
+    said = "Kernel panic" in m.console()[seen:]
+    took = m.wait_reset(resets, 30)
+    up = back(ctx)
+    line = next((x for x in m.console()[seen:].splitlines() if "Kernel panic" in x), "")
+    ok = said and took is not None and 9.5 <= took <= 12.5 and up
+    return ok, f"{line.strip()[:100]}; reset {took if took is None else round(took, 1)} s after the line reached the console; started again: {up}"
+
+
+@case("power.off-switch-on")
+def power_off_switch_on(ctx):
+    """A power-off with the switch on restarts the machine, with the driver's line and no
+    panic."""
+    m = ctx.m
+    m.send("power", power_reply(ctx, on=True))
+    time.sleep(0.2)
+    resets, frames = m.resets(), last_frames(m)
+    seen = len(m.console())
+    detached(ctx, "poweroff -f")
+    took = m.wait_reset(resets, 30)
+    text = m.console()[seen:]
+    sent = last_frames(m) - frames
+    up = back(ctx)
+    going = "power-off: the last frame is going to the power controller" in text
+    stayed = "the supply is still on after 3000 ms: restarting" in text
+    ok = going and stayed and "Kernel panic" not in text and took is not None and sent > 0 and up
+    return ok, (f"the last frame said: {going}, sent {sent} times; 'still on after 3000 ms: restarting': {stayed}; panic: "
+                f"{'Kernel panic' in text}; reset {took if took is None else round(took, 1)} s after; started again: {up}")
+
+
+@case("nand.fault-busy")
+def nand_fault_busy(ctx):
+    """A chip that stays busy is a timed-out read; after a reset it answers. (A stuck chip is
+    not released under a running kernel: xz-emu's spec, NAND faults.)"""
+    m = ctx.m
+    number, offset, row = scratch(ctx, 50)
+    fired = m.qmp.get("/machine/gpmi", "fault-fired-stuck")
+    seen = len(m.console())
+    m.qmp.set("/machine/gpmi", "fault", f"stuck read {row}")
+    t0 = time.time()
+    rc, out = m.sh(f"timeout 30 nanddump -n -s {offset} -l {image.PAGE} -f /tmp/stuck /dev/mtd{number} 2>&1; echo exit $?", timeout=60)
+    took = time.time() - t0
+    now = m.qmp.get("/machine/gpmi", "fault-fired-stuck")
+    m.qmp.set("/machine/gpmi", "fault", "clear")
+    time.sleep(0.5)
+    timed_out = "gpmi-nand 112000.nand-controller: DMA timeout" in m.console()[seen:]
+    resets = m.resets()
+    up = m.reboot(BOOT_S)
+    if up:
+        ctx.booted()
+    again = m.sh(f"nanddump -n -s {offset} -l {image.PAGE} -f /tmp/page /dev/mtd{mtds(ctx)['kernel_b'][0]} 2>&1; echo exit $?")[1] if up else ""
+    ok = now == fired + 1 and timed_out and up and m.resets() > resets and "exit 0" in again
+    return ok, (f"the fault fired {now - fired}; the driver's 'DMA timeout': {timed_out}, the read returned after {took:.1f} s; "
+                f"after a reset the same page reads: {' '.join(again.split())[-40:]}")
+
+
+@case("power.off")
+def power_off(ctx):
+    """A power-off with the switch off sends the last frame and the machine shuts down (and is
+    started again from cold for what follows)."""
+    m = ctx.m
+    m.send("power", power_reply(ctx, on=False))
+    time.sleep(0.3)
+    frames = last_frames(m)
+    seen = len(m.console())
+    detached(ctx, "poweroff -f")
+    deadline = time.time() + 20
+    status = ""
+    while time.time() < deadline and status != "shutdown":
+        time.sleep(0.2)
+        status = m.status()
+    sent = last_frames(m) - frames
+    text = m.console()[seen:]
+    stayed = "the supply is still on" in text
+    m.send("power", power_reply(ctx, on=True))
+    up = m.reboot(BOOT_S)
+    if up:
+        at_rest(ctx)
+    ok = status == "shutdown" and sent > 0 and not stayed and up
+    return ok, f"the machine {status}; last frames sent {sent}; 'still on' said: {stayed}; switched on and started again: {up}"
+
+
+@case("ramoops.console", boot="recovery")
+def ramoops_console(ctx):
+    """The recovery kernel keeps the console of the boot before in the tree's ramoops region."""
+    m = ctx.m
+    marker = f"xzemu-ramoops-{secrets.token_hex(4)}"
+    found = m.out("dmesg | grep -c 'ramoops: using'")
+    m.out(f"echo {marker} > /dev/kmsg")
+    resets = m.resets()
+    detached(ctx, "reboot -f")
+    took = m.wait_reset(resets, 30)
+    up = back(ctx)
+    kept = m.out("cat /sys/fs/pstore/console-ramoops-0 2>/dev/null | grep -c " + marker) if up else ""
+    ok = found.strip() not in ("", "0") and took is not None and up and kept.strip() not in ("", "0")
+    return ok, f"ramoops found in the tree: {found.strip()} lines; restarted: {took is not None}; the marker in console-ramoops-0 after: {kept.strip() or 'no file'}"

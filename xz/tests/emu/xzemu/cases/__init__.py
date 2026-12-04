@@ -68,7 +68,7 @@ class Context:
         return nodes((self.variants[variant] / name).read_bytes())
 
 
-from . import build, links, power  # noqa: E402
+from . import build, links, nand, power, resets, soc  # noqa: E402
 
 # the order the modules' cases run in on a boot: the resets last, since each restarts the machine
-ordered([build, links, power])
+ordered([build, links, power, nand, soc, resets])
