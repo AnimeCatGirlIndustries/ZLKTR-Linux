@@ -12,6 +12,7 @@ this directory the build and the tools around it.
 | (`drivers/misc/mculink/`) | the microcontroller link driver, built in (`CONFIG_XZ_MCULINK`); `build.sh` runs `link.zig`'s host tests first |
 | `drivers.py` | whether every device a tree enables has a driver; `drivers.json` per variant |
 | `pads.py` | the pin settings of the stock kernel's board file, as a tree's |
+| `tests/emu/` | the kernel's own emulator cases, `uv run --project xz xzemu KEY`: the runner and cases (`xzemu/`) and the test root's sources (`guest/`); what each case checks is `docs/kernel/notes/emu-cases.md` |
 
 ## The variants
 
@@ -75,4 +76,5 @@ entry is never changed afterwards. A consumer names a key or a commit. It is ref
 manifest is that entry's, the source was not modified, and every file it uses has the manifest's
 hash. Nothing is found by "latest".
 
-Tests use a stand-in build (no Docker, no kernel): `uv run --project xz pytest -q`.
+Tests use a stand-in build (no Docker, no kernel): `uv run --project xz pytest -q`. A stored
+build's kernels are checked on the emulator by `uv run --project xz xzemu KEY`.

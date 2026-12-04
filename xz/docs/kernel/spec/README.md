@@ -389,15 +389,14 @@ The fully pre-emptible kernel costs 4 KB over the pre-emptible one.
 | Check | Covers |
 |---|---|
 | The build's own report | every fragment option is in the final configuration, or the build stops; `link.zig`'s host tests pass |
-| `xz/drivers.py --check`, to be run by the kernel's emulator case `drivers.release` | the release kernel holds a driver for each of the 100 devices the deck's tree enables, or the device is listed with why it needs none |
+| `xz/drivers.py` at the build, its `drivers.json` read by the emulator case `drivers.release` | the release kernel holds a driver for each of the 100 devices the deck's tree enables, or the device is listed with why it needs none |
+| The kernel's emulator cases, `uv run --project xz xzemu KEY` ([emu-cases](../notes/emu-cases.md)): a key's utility and recovery kernels on xz-emu's machine with a test root built here | on key `667da93315fd`, 2026-12-03, 65 of 66 passed: the boot on the tree's own command line, every enabled device bound or listed, the PMIC's rails, every variant's configuration, NAND and its correction and faults (UBI marks a failing block bad and keeps the data), fuses, temperature, the graphics supply's domain, timers on the isolated core, tracing, the watchdog's reset, a panic's restart in 10 s, both power-offs, the recovery kernel's console kept in ramoops, the display's mode set and flips, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. Failed: `boot.log-clean`, eight lines at warning or above (`kernel.log-warnings`) |
 | `xz/pads.py --check` | all 182 pads of the XZ table and the 15 NAND pads are in the tree: 48 with the stock table's value, 2 with the unit's where it differs, and 147 that the stock table leaves to the boot loader stated |
 | xzii's archived `unit_capture/registers/compare_dts.py`, with the registers read off a unit (to come here: `kernel.register-reader`) | the built tree's mux mode, input select and pad value equal the unit's on all 189 pins of enabled devices; none is left alone |
 | On the unit, by probes run from RAM | SDMA on its ROM scripts (the SDMA and SPI changes): no warning or error line; SDMA holds transmit and receive for each SSI and no ECSPI holds a channel; both DSP links take silence, alone and together from two real-time threads, with no underrun and one SDMA interrupt a period. Every enabled device has its driver, with no deferred device. The log is not free of lines at warning level or above, as an earlier reading with a `dmesg` option this busybox lacks had it: twelve were read on key `a897c633fe69` (`kernel.log-warnings`). With the tree's policy words, core 3 is isolated and without a tick and every device interrupt is on cores 0 and 1. The twelve key LEDs are the keys the tree names. The touch controller reports raw X, Y and pressure 0 to 4095, X running right to left and Y top to bottom, about every 7 ms while touched, matching the stock program's reads. The TUSB4020B driver releases the USB-A hub at start, and the hub and a stick behind it appear with nothing run. The vblank change: the flip event's sequence rises by one a flip, and a refresh is 16.24 ms with the LVDS clock from the video PLL |
 
 Not covered anywhere: the release kernel (it is built, and nothing boots it: the emulator
-needs the utility fragment's stand-ins). The deck tree's display, sound, Ethernet, USB and
-PMIC nodes have no QEMU model, so the emulator tree turns them off: what covers them is the
-unit's row above.
+needs the utility fragment's stand-ins).
 
 ## Decisions
 

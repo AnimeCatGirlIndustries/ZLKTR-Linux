@@ -33,7 +33,7 @@ Every driver is built into the kernel; there are no modules. Upstream's own `REA
 | `sound/soc/codecs/d810.c` | the codec driver for the mixer's DSP |
 | `drivers/usb/misc/tusb4020-smbus.c` | releases the USB-A hub onto its port |
 | `xz/build.sh`, `xz/kbuild.Dockerfile` | the build and the container it runs in |
-| `xz/tests/` | the build store's tests, and the emulator harness's pieces (`xz/tests/emu/`) |
+| `xz/tests/` | the build store's tests, and the kernel's own emulator cases and their test root (`xz/tests/emu/`, run by `xzemu`) |
 | [`AGENTS.md`](AGENTS.md) | how work is done in this repository, for everyone working in it |
 
 Tasks and their state are in each component's `status.toml` under `xz/docs/`.
@@ -63,10 +63,10 @@ pin one build by its key. It takes a build lease from ZLKTR-Services' `xs` tool 
 
 - The link driver's logic: `zig test drivers/misc/mculink/link.zig` (also run by every build).
 - The build store: `uv run --project xz pytest -q`.
-- On the emulator (ZLKTR-Emulation): the kernel's own cases, one property each, on a test root
-  built in this repository, are being built (`xz/docs/kernel/notes/emu-cases.md`). Until then
-  the emulator runs here are by hand, recorded in the specs and notes, and ZLKTR-XZ's machine
-  tests run on every published kernel.
+- On the emulator (ZLKTR-Emulation): `uv run --project xz xzemu KEY`, the kernel's own cases,
+  one property each, on a test root built in this repository (BusyBox and a small Zig program);
+  it boots a stored build's utility and recovery kernels and drives the machine's far ends
+  itself. What each case checks: `xz/docs/kernel/notes/emu-cases.md`.
 - On GitHub, on every push (`.github/workflows/ci.yml`): the store's tests and lint, then the
   three kernels built in the pinned container (with the link driver's tests first), and every
   file compared with the published release of the same inputs (`xzk reproduce`), so a release

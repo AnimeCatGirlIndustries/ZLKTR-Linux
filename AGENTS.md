@@ -76,9 +76,11 @@ proposal that meets each requirement and the system's.
 2. `xzk build`: a new key in the store, unless only `xz/docs/`, this tool's files,
    `xz/README.md` or this file changed (those keep the key). A key in the store is not yet
    handed over: trial keys live there too.
-3. The kernel's own emulator cases on the new key, under the emulator lease
-   ([notes/emu-cases.md](xz/docs/kernel/notes/emu-cases.md); being built, `kernel.emu-cases`).
-   Until a group exists, say in the hand-over which properties were not run.
+3. The kernel's own emulator cases on the new key: `XZII_HOLDER=linux uv run --project xz
+   xzemu KEY --wait 600`, which takes the emulator lease itself
+   ([notes/emu-cases.md](xz/docs/kernel/notes/emu-cases.md)). Every case passes, or the
+   hand-over names each failure and its reason; it names too the properties no case covers
+   (that note's "Not built").
 4. Publish the key as a release, `xzk publish KEY` (the owner's word, 2026-12-03): zlktr-xz's CI
    takes it with `xzk fetch KEY` and fails on a `kernel.lock` naming a key with no release. Then
    hand the key to zlktr-xz's coordinator by message: key and commit, what it holds, what ran
