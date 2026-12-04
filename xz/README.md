@@ -76,5 +76,5 @@ entry is never changed afterwards. A consumer names a key or a commit. It is ref
 manifest is that entry's, the source was not modified, and every file it uses has the manifest's
 hash. Nothing is found by "latest".
 
-Tests use a stand-in build (no Docker, no kernel): `uv run --project xz pytest -q`. A stored
+Tests use a stand-in build (no Docker, no kernel): `uv run --project xz pytest -q xz/tests`. A stored
 build's kernels are checked on the emulator by `uv run --project xz xzemu KEY`.

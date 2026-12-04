@@ -17,7 +17,7 @@ jobs:
         with:
           sparse-checkout: xz
       - uses: astral-sh/setup-uv@v6
-      - run: uv run --project xz pytest -q
+      - run: uv run --project xz pytest -q xz/tests
         working-directory: .
       - run: uv run --project . ruff check src tests
         working-directory: xz

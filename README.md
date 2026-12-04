@@ -62,7 +62,7 @@ pin one build by its key. It takes a build lease from ZLKTR-Services' `xs` tool 
 ## Testing
 
 - The link driver's logic: `zig test drivers/misc/mculink/link.zig` (also run by every build).
-- The build store: `uv run --project xz pytest -q`.
+- The build store and the harness's own tests: `uv run --project xz pytest -q xz/tests`.
 - On the emulator (ZLKTR-Emulation): `uv run --project xz xzemu KEY`, the kernel's own cases,
   one property each, on a test root built in this repository (BusyBox and a small Zig program);
   it boots a stored build's utility and recovery kernels and drives the machine's far ends
