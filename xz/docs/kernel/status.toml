@@ -386,3 +386,19 @@ state = "todo"
 session = "linux"
 phase = "before-unit"
 estimate = 1
+
+[[task]]
+id = "kernel.apfs"
+title = "APFS for sticks (a trial, 2026-11-20): an out-of-tree APFS driver built into release and utility. Parked on branch apfs (local, not published): the owner chose exFAT as the one stick format (2026-11-22), so it is not for the branch unless that changes"
+state = "blocked"
+phase = "bring-up"
+blocked_by = "parked: exFAT is the one stick format by the owner's decision"
+estimate = 2
+
+[[task]]
+id = "kernel.takeover-at-probe"
+title = "The IPU taking a display the loader handed over at probe, instead of at the first mode set (a trial, 2026-11-20, key 7162929b, never run on the unit). Parked on branch trial/takeover-at-probe (local, not published); the branch keeps the hand-over at the first mode set"
+state = "blocked"
+phase = "bring-up"
+blocked_by = "parked: the hand-over at the first mode set is what the branch does"
+estimate = 1
