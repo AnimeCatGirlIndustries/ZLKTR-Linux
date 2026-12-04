@@ -1,0 +1,24 @@
+#!/bin/busybox sh
+# SPDX-License-Identifier: GPL-2.0-only
+# The test root's init (xz/docs/kernel/notes/emu-cases.md): the file systems, the network
+# the emulator's user network expects (the guest is 10.0.2.15, the host's loopback 10.0.2.2),
+# and the command agent on port 22, which the machine forwards. It stays PID 1 until /tmp/panic
+# exists, then exits, which panics the kernel: the panic case's way in, on a kernel without sysrq.
+/bin/busybox mkdir -p /proc /sys /dev /tmp /run /mnt /sbin /usr/bin /usr/sbin
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sysfs /sys
+/bin/busybox mount -t devtmpfs devtmpfs /dev
+/bin/busybox --install -s
+export PATH=/sbin:/usr/sbin:/bin:/usr/bin
+mount -t tmpfs tmpfs /tmp
+mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+mount -t tracefs tracefs /sys/kernel/tracing 2>/dev/null
+mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+ifconfig lo 127.0.0.1 up
+ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up
+route add default gw 10.0.2.2
+/bin/xzt agent 22 &
+echo "xzt: the agent is listening on port 22"
+while [ ! -e /tmp/panic ]; do sleep 1; done
+echo "xzt: init exits"
+exit 1

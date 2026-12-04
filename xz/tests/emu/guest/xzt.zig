@@ -1,0 +1,837 @@
+// SPDX-License-Identifier: GPL-2.0-only
+//! xzt: what the kernel's emulator cases need on the guest that BusyBox's shell cannot do.
+//! One static program with a verb per job; built by xzemu for arm-linux-musleabihf and put in
+//! the test root as /bin/xzt (xz/docs/kernel/notes/emu-cases.md).
+//!
+//!   xzt agent PORT                        the command agent: one command a connection (below)
+//!   xzt link read LABEL N MS [frames]     read up to N records of /dev/mcu-LABEL (or N frames,
+//!                                         printing states too) within MS; a line each:
+//!                                           frame SEQ LEN T_NS HEX
+//!                                           state STATE REASON SEQ T_NS
+//!                                         then "end N" with how many it read
+//!   xzt link write LABEL HEX [nb]         one write; "sent" or the error's name, then
+//!                                         "writable" or "full" as poll says after it
+//!   xzt link wait LABEL MS                the state record every open begins with, then poll
+//!                                         for a record: "readable" or "timeout"
+//!   xzt link short LABEL                  a read one byte too small for the smallest record
+//!   xzt link second LABEL                 a second open for reading while one is open, then
+//!                                         an open for writing: the two results
+//!   xzt link sequence LABEL LEN COUNT     COUNT distinct frames written without blocking,
+//!                                         each when poll says writable (bytes 0-1 its number),
+//!                                         another thread reading the node all the while:
+//!                                         "written W refused R read F"
+//!   xzt outputs NODE r|w get|up|down|N    the outputs call: "ok", "ok V" or the error's name
+//!   xzt uevents MS PREFIX                 the kernel's device events whose DEVNAME starts
+//!                                         with PREFIX: "ACTION SUBSYSTEM DEVNAME" each
+//!   xzt input PATH MS                     an input device's events: "TYPE CODE VALUE" each
+//!   xzt spi DEV HZ HEX                    one full-duplex transfer, mode 1: "rx HEX"
+//!   xzt ubi mkvol CTRL NAME BYTES         a dynamic volume: "vol ID"
+//!   xzt ubi rmvol CTRL ID
+//!   xzt ubi direct VOL                    allow direct writes to a volume's LEBs
+//!   xzt ubi write VOL OFFSET HEXBYTE LEN  LEN bytes of one value at OFFSET, by pwrite
+//!   xzt sleeps CPU PRIO COUNT MS          COUNT sleeps of MS, pinned and SCHED_FIFO:
+//!                                         "pinned P fifo F count N median_us M worst_us W over10ms K"
+//!   xzt drm CARD HOLD_MS FLIPS          the first connected connector's preferred mode on the
+//!                                         first CRTC, from a dumb buffer of a known picture
+//!                                         (pixel x, y: x & 255 red, y & 255 green, 0x40 blue),
+//!                                         held HOLD_MS, then FLIPS page flips between it and a
+//!                                         second buffer, each waiting for its event:
+//!                                           mode W H VREFRESH crtc C connector N
+//!                                           flip SEQUENCE SEC USEC (one an event)
+//!   xzt pcm DEV p|c FRAMES               a stream of the sound card's PCM node, S24_LE, two
+//!                                         channels, 44,100 Hz, periods of 1,024 frames, by
+//!                                         the kernel's ioctls: played, frame i is left
+//!                                         0x100000 + i and right 0x200000 + i (24 bits);
+//!                                         captured, the last chunk's first frames are printed:
+//!                                           params RATE CHANNELS PERIOD BUFFER
+//!                                           wrote N | read N, then "frame L R" for 8,
+//!                                           or the call's error and how far it got
+//!   xzt wdt PATH TIMEOUT KICKS MS         set the timeout, kick KICKS times MS apart, then
+//!                                         stop kicking and leave without the magic close
+//!
+//! The agent: a client connects, sends one command line ended by a newline, and gets back what
+//! `/bin/sh -c` wrote to its standard output and error, then "\x00XZT:<status>\n". Each
+//! connection is a process of its own, so commands run side by side. Nothing is authenticated:
+//! it exists only in this test root, on the emulator's user network.
+
+const std = @import("std");
+
+// ---- the C library (musl, static) ----
+const C = struct {
+    extern "c" fn open(path: [*:0]const u8, flags: c_int, ...) c_int;
+    extern "c" fn close(fd: c_int) c_int;
+    extern "c" fn read(fd: c_int, buf: [*]u8, n: usize) isize;
+    extern "c" fn write(fd: c_int, buf: [*]const u8, n: usize) isize;
+    extern "c" fn pwrite(fd: c_int, buf: [*]const u8, n: usize, off: i64) isize;
+    extern "c" fn ioctl(fd: c_int, req: c_ulong, ...) c_int;
+    extern "c" fn poll(fds: [*]PollFd, n: c_ulong, ms: c_int) c_int;
+    extern "c" fn fcntl(fd: c_int, cmd: c_int, ...) c_int;
+    extern "c" fn __errno_location() *c_int;
+    extern "c" fn socket(domain: c_int, kind: c_int, proto: c_int) c_int;
+    extern "c" fn bind(fd: c_int, addr: *const anyopaque, len: u32) c_int;
+    extern "c" fn listen(fd: c_int, backlog: c_int) c_int;
+    extern "c" fn accept(fd: c_int, addr: ?*anyopaque, len: ?*u32) c_int;
+    extern "c" fn setsockopt(fd: c_int, level: c_int, name: c_int, val: *const anyopaque, len: u32) c_int;
+    extern "c" fn recv(fd: c_int, buf: [*]u8, n: usize, flags: c_int) isize;
+    extern "c" fn fork() c_int;
+    extern "c" fn execv(path: [*:0]const u8, argv: [*:null]const ?[*:0]const u8) c_int;
+    extern "c" fn waitpid(pid: c_int, status: *c_int, options: c_int) c_int;
+    extern "c" fn dup2(a: c_int, b: c_int) c_int;
+    extern "c" fn signal(sig: c_int, handler: usize) usize;
+    extern "c" fn _exit(code: c_int) noreturn;
+    // musl on 32-bit ARM: the 64-bit time calls (the plain names are the 32-bit ones)
+    extern "c" fn __clock_gettime64(clock: c_int, ts: *Timespec) c_int;
+    extern "c" fn __clock_nanosleep_time64(clock: c_int, flags: c_int, req: *const Timespec, rem: ?*Timespec) c_int;
+    extern "c" fn sched_setaffinity(pid: c_int, size: usize, mask: *const [32]u8) c_int;
+    // musl leaves sched_setscheduler unimplemented (ENOSYS): the system call itself
+    extern "c" fn syscall(number: c_long, ...) c_long;
+    extern "c" fn sched_getcpu() c_int;
+    extern "c" fn pthread_create(t: *usize, attr: ?*const anyopaque, f: *const fn (?*anyopaque) callconv(.c) ?*anyopaque, arg: ?*anyopaque) c_int;
+    extern "c" fn pthread_join(t: usize, ret: ?*?*anyopaque) c_int;
+    extern "c" fn mmap(addr: ?*anyopaque, len: usize, prot: c_int, flags: c_int, fd: c_int, off: i64) usize;
+};
+
+const PollFd = extern struct { fd: c_int, events: i16, revents: i16 };
+const Timespec = extern struct { sec: i64, nsec: c_long };
+
+const O_RDONLY = 0;
+const O_WRONLY = 1;
+const O_RDWR = 2;
+const O_NONBLOCK = 0o4000;
+const O_CLOEXEC = 0o2000000;
+const F_SETFL = 4;
+const POLLIN: i16 = 1;
+const POLLOUT: i16 = 4;
+const CLOCK_MONOTONIC = 1;
+const TIMER_ABSTIME = 1;
+const SIGCHLD = 17;
+const SIGPIPE = 13;
+const SIG_IGN: usize = 1;
+const SIG_DFL: usize = 0;
+
+// ---- output ----
+var out_buf: [65536]u8 = undefined;
+var out_len: usize = 0;
+
+fn flush() void {
+    var at: usize = 0;
+    while (at < out_len) {
+        const n = C.write(1, out_buf[at..].ptr, out_len - at);
+        if (n <= 0) break;
+        at += @intCast(n);
+    }
+    out_len = 0;
+}
+
+fn say(comptime fmt: []const u8, args: anytype) void {
+    if (out_len > out_buf.len - 4096) flush();
+    const s = std.fmt.bufPrint(out_buf[out_len..], fmt, args) catch {
+        flush();
+        return;
+    };
+    out_len += s.len;
+}
+
+fn hex(bytes: []const u8) void {
+    const digits = "0123456789abcdef";
+    for (bytes) |b| {
+        if (out_len > out_buf.len - 8) flush();
+        out_buf[out_len] = digits[b >> 4];
+        out_buf[out_len + 1] = digits[b & 15];
+        out_len += 2;
+    }
+}
+
+fn errno() c_int {
+    return C.__errno_location().*;
+}
+
+fn errName(e: c_int) []const u8 {
+    return switch (e) {
+        1 => "EPERM",
+        2 => "ENOENT",
+        4 => "EINTR",
+        5 => "EIO",
+        9 => "EBADF",
+        11 => "EAGAIN",
+        14 => "EFAULT",
+        16 => "EBUSY",
+        19 => "ENODEV",
+        22 => "EINVAL",
+        25 => "ENOTTY",
+        28 => "ENOSPC",
+        32 => "EPIPE",
+        74 => "EBADMSG",
+        77 => "EBADFD",
+        86 => "ESTRPIPE",
+        110 => "ETIMEDOUT",
+        117 => "EUCLEAN",
+        else => "E?",
+    };
+}
+
+fn fail(comptime fmt: []const u8, args: anytype) u8 {
+    say(fmt, args);
+    say("\n", .{});
+    flush();
+    return 1;
+}
+
+fn now() i64 {
+    var ts: Timespec = undefined;
+    _ = C.__clock_gettime64(CLOCK_MONOTONIC, &ts);
+    return ts.sec * 1_000_000_000 + ts.nsec;
+}
+
+fn num(comptime T: type, s: [*:0]const u8) T {
+    return std.fmt.parseInt(T, std.mem.span(s), 0) catch 0;
+}
+
+fn eql(a: [*:0]const u8, b: []const u8) bool {
+    return std.mem.eql(u8, std.mem.span(a), b);
+}
+
+fn unhex(s: []const u8, out: []u8) ?usize {
+    if (s.len % 2 != 0 or s.len / 2 > out.len) return null;
+    var i: usize = 0;
+    while (i < s.len / 2) : (i += 1) out[i] = std.fmt.parseInt(u8, s[2 * i .. 2 * i + 2], 16) catch return null;
+    return s.len / 2;
+}
+
+fn node(label: [*:0]const u8, buf: []u8) [*:0]const u8 {
+    const s = std.fmt.bufPrint(buf, "/dev/mcu-{s}\x00", .{std.mem.span(label)}) catch unreachable;
+    return @ptrCast(s.ptr);
+}
+
+// ---- the agent ----
+fn agent(port: u16) u8 {
+    const s = C.socket(2, 1, 0); // AF_INET, SOCK_STREAM
+    if (s < 0) return fail("socket: {s}", .{errName(errno())});
+    const one: c_int = 1;
+    _ = C.setsockopt(s, 1, 2, &one, 4); // SOL_SOCKET, SO_REUSEADDR
+    var addr: [16]u8 = @splat(0);
+    addr[0] = 2; // sin_family, little endian
+    addr[2] = @intCast(port >> 8);
+    addr[3] = @intCast(port & 0xff);
+    if (C.bind(s, &addr, 16) < 0) return fail("bind: {s}", .{errName(errno())});
+    if (C.listen(s, 16) < 0) return fail("listen: {s}", .{errName(errno())});
+    _ = C.signal(SIGCHLD, SIG_IGN); // the connections' processes are not waited for
+    _ = C.signal(SIGPIPE, SIG_IGN);
+    while (true) {
+        const c = C.accept(s, null, null);
+        if (c < 0) continue;
+        const pid = C.fork();
+        if (pid == 0) {
+            _ = C.close(s);
+            C._exit(serve(c));
+        }
+        _ = C.close(c);
+    }
+}
+
+fn serve(c: c_int) u8 {
+    _ = C.signal(SIGCHLD, SIG_DFL);
+    var cmd: [65536]u8 = undefined;
+    var n: usize = 0;
+    while (n < cmd.len - 1) {
+        const got = C.recv(c, cmd[n..].ptr, cmd.len - 1 - n, 0);
+        if (got <= 0) break;
+        n += @intCast(got);
+        if (std.mem.indexOfScalar(u8, cmd[0..n], '\n')) |end| {
+            n = end;
+            break;
+        }
+    }
+    cmd[n] = 0;
+    const pid = C.fork();
+    if (pid == 0) {
+        _ = C.signal(SIGPIPE, SIG_DFL);
+        const nul = C.open("/dev/null", O_RDONLY);
+        _ = C.dup2(nul, 0);
+        _ = C.dup2(c, 1);
+        _ = C.dup2(c, 2);
+        _ = C.close(c);
+        const argv = [_:null]?[*:0]const u8{ "sh", "-c", @ptrCast(&cmd) };
+        _ = C.execv("/bin/sh", &argv);
+        C._exit(127);
+    }
+    var status: c_int = 0;
+    var code: c_int = 255;
+    if (pid > 0 and C.waitpid(pid, &status, 0) == pid) {
+        const st: u32 = @bitCast(status);
+        code = if (st & 0x7f == 0) @intCast((st >> 8) & 0xff) else @intCast(128 + (st & 0x7f));
+    }
+    var tail: [32]u8 = undefined;
+    const t = std.fmt.bufPrint(&tail, "\x00XZT:{d}\n", .{code}) catch unreachable;
+    _ = C.write(c, t.ptr, t.len);
+    _ = C.close(c);
+    return 0;
+}
+
+// ---- the link nodes ----
+const HEADER = 16;
+const KIND_STATE = 1;
+
+fn le(comptime T: type, b: []const u8) T {
+    return std.mem.readInt(T, b[0..@sizeOf(T)], .little);
+}
+
+fn printRecord(r: []const u8) void {
+    const t = le(u64, r[0..]);
+    const seq = le(u32, r[8..]);
+    const len = le(u16, r[12..]);
+    const kind = le(u16, r[14..]);
+    if (kind == KIND_STATE) {
+        say("state {d} {d} {d} {d}\n", .{ r[HEADER], r[HEADER + 1], seq, t });
+    } else {
+        say("frame {d} {d} {d} ", .{ seq, len, t });
+        hex(r[HEADER .. HEADER + len]);
+        say("\n", .{});
+    }
+}
+
+fn linkRead(label: [*:0]const u8, want: u32, ms: i64, frames_only: bool) u8 {
+    var pb: [64]u8 = undefined;
+    const fd = C.open(node(label, &pb), O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    const deadline = now() + ms * 1_000_000;
+    var r: [HEADER + 512]u8 = undefined;
+    var counted: u32 = 0;
+    var total: u32 = 0;
+    while (counted < want) {
+        const left = @divTrunc(deadline - now(), 1_000_000);
+        if (left <= 0) break;
+        var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
+        if (C.poll(&p, 1, @intCast(left)) <= 0) continue;
+        const got = C.read(fd, &r, r.len);
+        if (got < 0) {
+            if (errno() == 11) continue;
+            say("error {s}\n", .{errName(errno())});
+            break;
+        }
+        if (got < HEADER or @as(usize, @intCast(got)) != HEADER + le(u16, r[12..])) {
+            say("bad read {d}\n", .{got});
+            break;
+        }
+        printRecord(r[0..@intCast(got)]);
+        total += 1;
+        if (!frames_only or le(u16, r[14..]) != KIND_STATE) counted += 1;
+    }
+    say("end {d}\n", .{total});
+    flush();
+    return 0;
+}
+
+fn writableNow(fd: c_int) bool {
+    var p = [1]PollFd{.{ .fd = fd, .events = POLLOUT, .revents = 0 }};
+    return C.poll(&p, 1, 0) > 0 and (p[0].revents & POLLOUT) != 0;
+}
+
+fn linkWrite(label: [*:0]const u8, hx: [*:0]const u8, nonblock: bool) u8 {
+    var pb: [64]u8 = undefined;
+    var frame: [512]u8 = undefined;
+    const len = unhex(std.mem.span(hx), &frame) orelse return fail("bad hex", .{});
+    const fd = C.open(node(label, &pb), O_WRONLY | (if (nonblock) @as(c_int, O_NONBLOCK) else 0));
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    const n = C.write(fd, &frame, len);
+    if (n == @as(isize, @intCast(len))) say("sent", .{}) else say("{s}", .{errName(errno())});
+    say(" {s}\n", .{if (writableNow(fd)) "writable" else "full"});
+    flush();
+    return 0;
+}
+
+fn linkWait(label: [*:0]const u8, ms: c_int) u8 {
+    var pb: [64]u8 = undefined;
+    const fd = C.open(node(label, &pb), O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var r: [HEADER + 512]u8 = undefined;
+    const first = C.read(fd, &r, r.len);
+    if (first != HEADER + 4 or le(u16, r[14..]) != KIND_STATE) return fail("first read {d}", .{first});
+    var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
+    const n = C.poll(&p, 1, ms);
+    say("{s}\n", .{if (n > 0 and (p[0].revents & POLLIN) != 0) "readable" else "timeout"});
+    flush();
+    return 0;
+}
+
+fn linkShort(label: [*:0]const u8) u8 {
+    var pb: [64]u8 = undefined;
+    const fd = C.open(node(label, &pb), O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    // the state record (4 bytes) is the smallest; a buffer one byte short of it
+    var r: [HEADER + 512]u8 = undefined;
+    const got = C.read(fd, &r, HEADER + 3);
+    say("{s}\n", .{if (got < 0) errName(errno()) else "read"});
+    flush();
+    return 0;
+}
+
+fn linkSecond(label: [*:0]const u8) u8 {
+    var pb: [64]u8 = undefined;
+    const path = node(label, &pb);
+    const a = C.open(path, O_RDONLY);
+    if (a < 0) return fail("first {s}", .{errName(errno())});
+    const b = C.open(path, O_RDONLY);
+    say("second-reader {s}\n", .{if (b < 0) errName(errno()) else "opened"});
+    const w = C.open(path, O_WRONLY);
+    say("writer {s}\n", .{if (w < 0) errName(errno()) else "opened"});
+    flush();
+    return 0;
+}
+
+var seq_fd: c_int = -1;
+var seq_done = std.atomic.Value(bool).init(false);
+var seq_read: u32 = 0;
+
+fn seqReader(_: ?*anyopaque) callconv(.c) ?*anyopaque {
+    var r: [HEADER + 512]u8 = undefined;
+    while (!seq_done.load(.acquire)) {
+        var p = [1]PollFd{.{ .fd = seq_fd, .events = POLLIN, .revents = 0 }};
+        if (C.poll(&p, 1, 50) > 0 and (p[0].revents & POLLIN) != 0) {
+            const n = C.read(seq_fd, &r, r.len);
+            if (n > HEADER and le(u16, r[14..]) != KIND_STATE) seq_read += 1;
+        }
+    }
+    return null;
+}
+
+fn linkSequence(label: [*:0]const u8, len: usize, count: u32) u8 {
+    var pb: [64]u8 = undefined;
+    seq_fd = C.open(node(label, &pb), O_RDWR | O_NONBLOCK);
+    if (seq_fd < 0) return fail("open {s}", .{errName(errno())});
+    var th: usize = 0;
+    if (C.pthread_create(&th, null, seqReader, null) != 0) return fail("thread", .{});
+    var f: [512]u8 = undefined;
+    var written: u32 = 0;
+    var refused: u32 = 0;
+    while (written < count) {
+        var p = [1]PollFd{.{ .fd = seq_fd, .events = POLLOUT, .revents = 0 }};
+        if (C.poll(&p, 1, 5000) <= 0) break;
+        for (0..len) |k| f[k] = @truncate(written *% 7 +% @as(u32, @intCast(k)));
+        f[0] = @truncate(written >> 8);
+        f[1] = @truncate(written);
+        const n = C.write(seq_fd, &f, len);
+        if (n == @as(isize, @intCast(len))) {
+            written += 1;
+        } else if (errno() == 11) {
+            refused += 1;
+        } else {
+            say("{s}\n", .{errName(errno())});
+            break;
+        }
+    }
+    seq_done.store(true, .release);
+    _ = C.pthread_join(th, null);
+    say("written {d} refused {d} read {d}\n", .{ written, refused, seq_read });
+    flush();
+    return 0;
+}
+
+// ---- the outputs call ----
+const IOC_OUTPUTS: c_ulong = 0x4004d801;
+const IOC_OUTPUTS_STATE: c_ulong = 0x8004d802;
+
+fn outputs(path: [*:0]const u8, mode: [*:0]const u8, what: [*:0]const u8) u8 {
+    const fd = C.open(path, if (eql(mode, "w")) O_WRONLY else O_RDONLY);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var v: i32 = 0;
+    if (eql(what, "get")) {
+        if (C.ioctl(fd, IOC_OUTPUTS_STATE, &v) < 0) return fail("{s}", .{errName(errno())});
+        say("ok {d}\n", .{v});
+    } else {
+        v = if (eql(what, "up")) 1 else if (eql(what, "down")) 0 else num(i32, what);
+        if (C.ioctl(fd, IOC_OUTPUTS, &v) < 0) return fail("{s}", .{errName(errno())});
+        say("ok\n", .{});
+    }
+    flush();
+    return 0;
+}
+
+// ---- device events ----
+fn uevents(ms: i64, prefix: [*:0]const u8) u8 {
+    const s = C.socket(16, 2, 15); // AF_NETLINK, SOCK_DGRAM, NETLINK_KOBJECT_UEVENT
+    if (s < 0) return fail("socket {s}", .{errName(errno())});
+    var addr: [12]u8 = @splat(0);
+    addr[0] = 16;
+    addr[8] = 1; // nl_groups = 1
+    if (C.bind(s, &addr, 12) < 0) return fail("bind {s}", .{errName(errno())});
+    say("listening\n", .{});
+    flush();
+    const want = std.mem.span(prefix);
+    const deadline = now() + ms * 1_000_000;
+    var buf: [8192]u8 = undefined;
+    while (true) {
+        const left = @divTrunc(deadline - now(), 1_000_000);
+        if (left <= 0) break;
+        var p = [1]PollFd{.{ .fd = s, .events = POLLIN, .revents = 0 }};
+        if (C.poll(&p, 1, @intCast(left)) <= 0) continue;
+        const n = C.recv(s, &buf, buf.len, 0);
+        if (n <= 0) continue;
+        var action: []const u8 = "";
+        var subsystem: []const u8 = "";
+        var devname: []const u8 = "";
+        var it = std.mem.splitScalar(u8, buf[0..@intCast(n)], 0);
+        while (it.next()) |field| {
+            if (std.mem.startsWith(u8, field, "ACTION=")) action = field[7..];
+            if (std.mem.startsWith(u8, field, "SUBSYSTEM=")) subsystem = field[10..];
+            if (std.mem.startsWith(u8, field, "DEVNAME=")) devname = field[8..];
+        }
+        if (devname.len > 0 and std.mem.startsWith(u8, devname, want)) {
+            say("{s} {s} {s}\n", .{ action, subsystem, devname });
+            flush();
+        }
+    }
+    flush();
+    return 0;
+}
+
+// ---- input events (struct input_event on 32-bit ARM: two longs, u16, u16, s32) ----
+fn input(path: [*:0]const u8, ms: i64) u8 {
+    const fd = C.open(path, O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    say("listening\n", .{});
+    flush();
+    const deadline = now() + ms * 1_000_000;
+    var e: [16]u8 = undefined;
+    while (true) {
+        const left = @divTrunc(deadline - now(), 1_000_000);
+        if (left <= 0) break;
+        var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
+        if (C.poll(&p, 1, @intCast(left)) <= 0) continue;
+        while (C.read(fd, &e, 16) == 16) {
+            say("{d} {d} {d}\n", .{ le(u16, e[8..]), le(u16, e[10..]), le(i32, e[12..]) });
+            flush();
+        }
+    }
+    flush();
+    return 0;
+}
+
+// ---- spidev ----
+fn spi(path: [*:0]const u8, hz: u32, hx: [*:0]const u8) u8 {
+    var tx: [256]u8 = undefined;
+    var rx: [256]u8 = @splat(0);
+    const len = unhex(std.mem.span(hx), &tx) orelse return fail("bad hex", .{});
+    const fd = C.open(path, O_RDWR);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var mode: u8 = 1;
+    if (C.ioctl(fd, 0x40016b01, &mode) < 0) return fail("mode {s}", .{errName(errno())}); // SPI_IOC_WR_MODE
+    var t: [32]u8 = @splat(0);
+    std.mem.writeInt(u64, t[0..8], @intFromPtr(&tx), .little);
+    std.mem.writeInt(u64, t[8..16], @intFromPtr(&rx), .little);
+    std.mem.writeInt(u32, t[16..20], @intCast(len), .little);
+    std.mem.writeInt(u32, t[20..24], hz, .little);
+    t[26] = 8; // bits_per_word
+    if (C.ioctl(fd, 0x40206b00, &t) < 0) return fail("transfer {s}", .{errName(errno())}); // SPI_IOC_MESSAGE(1)
+    say("rx ", .{});
+    hex(rx[0..len]);
+    say("\n", .{});
+    flush();
+    return 0;
+}
+
+// ---- UBI ----
+const UBI_IOCMKVOL: c_ulong = 0x40986f00;
+const UBI_IOCRMVOL: c_ulong = 0x40046f01;
+const UBI_IOCSETVOLPROP: c_ulong = 0x40104f06;
+
+fn ubi(args: []const [*:0]const u8) u8 {
+    if (args.len < 2) return fail("ubi: mkvol|rmvol|direct|write", .{});
+    if (eql(args[0], "mkvol") and args.len == 4) {
+        const fd = C.open(args[1], O_RDONLY);
+        if (fd < 0) return fail("open {s}", .{errName(errno())});
+        var req: [152]u8 = @splat(0);
+        std.mem.writeInt(i32, req[0..4], -1, .little); // UBI_VOL_NUM_AUTO
+        std.mem.writeInt(i32, req[4..8], 1, .little); // alignment
+        std.mem.writeInt(i64, req[8..16], num(i64, args[3]), .little);
+        req[16] = 3; // UBI_DYNAMIC_VOLUME
+        const name = std.mem.span(args[2]);
+        std.mem.writeInt(i16, req[18..20], @intCast(name.len), .little);
+        @memcpy(req[24 .. 24 + name.len], name);
+        if (C.ioctl(fd, UBI_IOCMKVOL, &req) < 0) return fail("mkvol {s}", .{errName(errno())});
+        say("vol {d}\n", .{std.mem.readInt(i32, req[0..4], .little)});
+    } else if (eql(args[0], "rmvol") and args.len == 3) {
+        const fd = C.open(args[1], O_RDONLY);
+        if (fd < 0) return fail("open {s}", .{errName(errno())});
+        var id: i32 = num(i32, args[2]);
+        if (C.ioctl(fd, UBI_IOCRMVOL, &id) < 0) return fail("rmvol {s}", .{errName(errno())});
+        say("ok\n", .{});
+    } else if (eql(args[0], "direct")) {
+        const fd = C.open(args[1], O_RDWR);
+        if (fd < 0) return fail("open {s}", .{errName(errno())});
+        var req: [16]u8 = @splat(0);
+        req[0] = 1; // UBI_VOL_PROP_DIRECT_WRITE
+        req[8] = 1;
+        if (C.ioctl(fd, UBI_IOCSETVOLPROP, &req) < 0) return fail("setvolprop {s}", .{errName(errno())});
+        say("ok\n", .{});
+    } else if (eql(args[0], "write") and args.len == 5) {
+        const fd = C.open(args[1], O_RDWR);
+        if (fd < 0) return fail("open {s}", .{errName(errno())});
+        var buf: [131072]u8 = undefined;
+        const len = @min(num(usize, args[4]), buf.len);
+        @memset(buf[0..len], num(u8, args[3]));
+        const n = C.pwrite(fd, &buf, len, num(i64, args[2]));
+        if (n != @as(isize, @intCast(len))) return fail("write {s}", .{errName(errno())});
+        say("ok\n", .{});
+    } else return fail("ubi: what?", .{});
+    flush();
+    return 0;
+}
+
+// ---- timing ----
+fn sleeps(cpu: u8, prio: c_int, count: usize, ms: i64) u8 {
+    var mask: [32]u8 = @splat(0);
+    mask[cpu / 8] |= @as(u8, 1) << @intCast(cpu % 8);
+    const pinned = C.sched_setaffinity(0, mask.len, &mask) == 0 and C.sched_getcpu() == cpu;
+    const fifo = C.syscall(156, @as(c_int, 0), @as(c_int, 1), &prio) == 0; // sched_setscheduler on ARM EABI, SCHED_FIFO
+    var late: [4096]i64 = undefined;
+    const n = @min(count, late.len);
+    var next = now();
+    for (0..n) |i| {
+        next += ms * 1_000_000;
+        const ts = Timespec{ .sec = @divTrunc(next, 1_000_000_000), .nsec = @intCast(@mod(next, 1_000_000_000)) };
+        _ = C.__clock_nanosleep_time64(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, null);
+        late[i] = @divTrunc(now() - next, 1000);
+        next = now();
+    }
+    std.mem.sort(i64, late[0..n], {}, std.sort.asc(i64));
+    var over: usize = 0;
+    for (late[0..n]) |l| {
+        if (l > 10_000) over += 1;
+    }
+    say("pinned {d} fifo {d} count {d} median_us {d} worst_us {d} over10ms {d}\n", .{ @intFromBool(pinned), @intFromBool(fifo), n, late[n / 2], late[n - 1], over });
+    flush();
+    return 0;
+}
+
+// ---- the watchdog ----
+fn wdt(path: [*:0]const u8, timeout: i32, kicks: u32, ms: i64) u8 {
+    const fd = C.open(path, O_WRONLY);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var t: i32 = timeout;
+    if (C.ioctl(fd, 0xc0045706, &t) < 0) return fail("settimeout {s}", .{errName(errno())}); // WDIOC_SETTIMEOUT
+    say("timeout {d}\n", .{t});
+    flush();
+    for (0..kicks) |_| {
+        _ = C.write(fd, "k", 1);
+        const ts = Timespec{ .sec = @divTrunc(ms, 1000), .nsec = @intCast(@mod(ms, 1000) * 1_000_000) };
+        _ = C.__clock_nanosleep_time64(CLOCK_MONOTONIC, 0, &ts, null);
+    }
+    _ = C.write(fd, "k", 1);
+    say("last kick at {d}\n", .{now()});
+    flush();
+    _ = C.close(fd); // no magic close: the watchdog goes on and is not kicked
+    return 0;
+}
+
+// ---- the sound card: a PCM stream by the kernel's ioctls ----
+const PCM_HW_PARAMS: c_ulong = 0xc25c4111;
+const PCM_PREPARE: c_ulong = 0x4140;
+const PCM_WRITEI: c_ulong = 0x400c4150;
+const PCM_READI: c_ulong = 0x800c4151;
+const FORMAT_S24_LE = 6;
+
+fn interval(p: []u8, which: usize, lo: u32, hi: u32) void {
+    const at = 260 + (which - 8) * 12;
+    put32(p, at, lo);
+    put32(p, at + 4, hi);
+    put32(p, at + 8, 0);
+}
+
+fn pcm(dev: [*:0]const u8, dir: [*:0]const u8, frames: u32) u8 {
+    const playback = eql(dir, "p");
+    const fd = C.open(dev, O_RDWR);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var p: [604]u8 = @splat(0);
+    // every mask and interval open, then what this stream is
+    for (0..8) |m| @memset(p[4 + m * 32 .. 4 + m * 32 + 32], 0xff);
+    for (8..20) |i| interval(&p, i, 0, 0xffffffff);
+    @memset(p[4..100], 0);
+    put32(&p, 4, 1 << 3); // access: RW_INTERLEAVED
+    put32(&p, 36, 1 << FORMAT_S24_LE);
+    put32(&p, 68, 1); // subformat: STD
+    interval(&p, 10, 2, 2); // channels
+    interval(&p, 11, 44100, 44100); // rate
+    interval(&p, 13, 1024, 1024); // period size
+    interval(&p, 15, 4, 4); // periods
+    put32(&p, 512, 0xffffffff); // rmask
+    if (C.ioctl(fd, PCM_HW_PARAMS, &p) < 0) return fail("hw_params {s}", .{errName(errno())});
+    say("params {d} {d} {d} {d}\n", .{ get32(&p, 260 + 3 * 12), get32(&p, 260 + 2 * 12), get32(&p, 260 + 5 * 12), get32(&p, 260 + 9 * 12) });
+    flush();
+    if (C.ioctl(fd, PCM_PREPARE, @as(usize, 0)) < 0) return fail("prepare {s}", .{errName(errno())});
+    var buf: [1024 * 2]i32 = undefined;
+    var done: u32 = 0;
+    var first: [16]i32 = undefined;
+    while (done < frames) {
+        const n = @min(frames - done, 1024);
+        if (playback) {
+            for (0..n) |k| {
+                const i: i32 = @intCast(done + k);
+                buf[2 * k] = (0x100000 + i) & 0xffffff;
+                buf[2 * k + 1] = (0x200000 + i) & 0xffffff;
+            }
+        }
+        var x: [12]u8 = @splat(0);
+        put32(&x, 4, @intCast(@intFromPtr(&buf)));
+        put32(&x, 8, n);
+        if (C.ioctl(fd, if (playback) PCM_WRITEI else PCM_READI, &x) < 0) {
+            say("{s} after {d}\n", .{ errName(errno()), done });
+            flush();
+            return 1;
+        }
+        const moved = get32(&x, 0);
+        if (!playback) @memcpy(&first, buf[0..16]); // the last chunk's first frames
+        done += moved;
+    }
+    say("{s} {d}\n", .{ if (playback) "wrote" else "read", done });
+    if (!playback) {
+        for (0..8) |k| say("frame {d} {d}\n", .{ first[2 * k] & 0xffffff, first[2 * k + 1] & 0xffffff });
+    }
+    flush();
+    return 0;
+}
+
+// ---- the display: a mode set and page flips through the kernel's DRM interface ----
+const DRM_GETRESOURCES: c_ulong = 0xc04064a0;
+const DRM_GETCONNECTOR: c_ulong = 0xc05064a7;
+const DRM_SETCRTC: c_ulong = 0xc06864a2;
+const DRM_ADDFB: c_ulong = 0xc01c64ae;
+const DRM_PAGE_FLIP: c_ulong = 0xc01864b0;
+const DRM_CREATE_DUMB: c_ulong = 0xc02064b2;
+const DRM_MAP_DUMB: c_ulong = 0xc01064b3;
+
+fn put32(b: []u8, at: usize, v: u32) void {
+    std.mem.writeInt(u32, b[at..][0..4], v, .little);
+}
+fn get32(b: []const u8, at: usize) u32 {
+    return std.mem.readInt(u32, b[at..][0..4], .little);
+}
+fn put64(b: []u8, at: usize, v: u64) void {
+    std.mem.writeInt(u64, b[at..][0..8], v, .little);
+}
+
+fn dumb(fd: c_int, w: u32, h: u32, colour: u32) ?u32 {
+    var req: [32]u8 = @splat(0);
+    put32(&req, 0, h);
+    put32(&req, 4, w);
+    put32(&req, 8, 32);
+    if (C.ioctl(fd, DRM_CREATE_DUMB, &req) < 0) return null;
+    const handle = get32(&req, 16);
+    const pitch = get32(&req, 20);
+    const size: usize = @intCast(std.mem.readInt(u64, req[24..32], .little));
+    var fb: [28]u8 = @splat(0);
+    put32(&fb, 4, w);
+    put32(&fb, 8, h);
+    put32(&fb, 12, pitch);
+    put32(&fb, 16, 32);
+    put32(&fb, 20, 24);
+    put32(&fb, 24, handle);
+    if (C.ioctl(fd, DRM_ADDFB, &fb) < 0) return null;
+    var map: [16]u8 = @splat(0);
+    put32(&map, 0, handle);
+    if (C.ioctl(fd, DRM_MAP_DUMB, &map) < 0) return null;
+    const addr = C.mmap(null, size, 3, 1, fd, @intCast(std.mem.readInt(u64, map[8..16], .little))); // PROT_READ|WRITE, MAP_SHARED
+    if (addr == std.math.maxInt(usize)) return null;
+    const px: [*]u32 = @ptrFromInt(addr);
+    for (0..h) |y| {
+        for (0..w) |x| {
+            const pattern: u32 = @as(u32, @intCast(x & 255)) << 16 | @as(u32, @intCast(y & 255)) << 8 | 0x40;
+            px[y * (pitch / 4) + x] = if (colour == 0) pattern else colour;
+        }
+    }
+    return get32(&fb, 0);
+}
+
+fn drm(card: [*:0]const u8, hold_ms: i64, flips: u32) u8 {
+    const fd = C.open(card, O_RDWR | O_CLOEXEC);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var res: [64]u8 = @splat(0);
+    if (C.ioctl(fd, DRM_GETRESOURCES, &res) < 0) return fail("resources {s}", .{errName(errno())});
+    var crtcs: [8]u32 = undefined;
+    var conns: [8]u32 = undefined;
+    if (get32(&res, 36) == 0 or get32(&res, 40) == 0) return fail("no crtc or connector", .{});
+    put32(&res, 32, 0); // no framebuffers asked
+    put32(&res, 44, 0); // no encoders asked
+    put32(&res, 36, @min(get32(&res, 36), 8));
+    put32(&res, 40, @min(get32(&res, 40), 8));
+    put64(&res, 8, @intFromPtr(&crtcs));
+    put64(&res, 16, @intFromPtr(&conns));
+    if (C.ioctl(fd, DRM_GETRESOURCES, &res) < 0) return fail("resources {s}", .{errName(errno())});
+    var mode: [68]u8 = undefined;
+    var conn: u32 = 0;
+    for (conns[0..get32(&res, 40)]) |id| {
+        var c: [80]u8 = @splat(0);
+        put32(&c, 48, id);
+        if (C.ioctl(fd, DRM_GETCONNECTOR, &c) < 0) continue;
+        var modes: [16][68]u8 = undefined;
+        const n = @min(get32(&c, 32), 16);
+        if (get32(&c, 60) != 1 or n == 0) continue; // connected, with a mode
+        var again: [80]u8 = @splat(0);
+        put32(&again, 48, id);
+        put32(&again, 32, n);
+        put64(&again, 8, @intFromPtr(&modes));
+        if (C.ioctl(fd, DRM_GETCONNECTOR, &again) < 0) continue;
+        mode = modes[0];
+        conn = id;
+        break;
+    }
+    if (conn == 0) return fail("no connected connector with a mode", .{});
+    const w: u32 = std.mem.readInt(u16, mode[4..6], .little);
+    const h: u32 = std.mem.readInt(u16, mode[14..16], .little);
+    const fb_a = dumb(fd, w, h, 0) orelse return fail("buffer {s}", .{errName(errno())});
+    const fb_b = dumb(fd, w, h, 0x00203040) orelse return fail("buffer {s}", .{errName(errno())});
+    var set: [104]u8 = @splat(0);
+    put64(&set, 0, @intFromPtr(&conn));
+    put32(&set, 8, 1);
+    put32(&set, 12, crtcs[0]);
+    put32(&set, 16, fb_a);
+    put32(&set, 32, 1); // mode_valid
+    @memcpy(set[36..104], &mode);
+    if (C.ioctl(fd, DRM_SETCRTC, &set) < 0) return fail("setcrtc {s}", .{errName(errno())});
+    say("mode {d} {d} {d} crtc {d} connector {d}\n", .{ w, h, get32(&mode, 24), crtcs[0], conn });
+    flush();
+    const ts = Timespec{ .sec = @divTrunc(hold_ms, 1000), .nsec = @intCast(@mod(hold_ms, 1000) * 1_000_000) };
+    _ = C.__clock_nanosleep_time64(CLOCK_MONOTONIC, 0, &ts, null);
+    var ev: [64]u8 = undefined;
+    for (0..flips) |i| {
+        var flip: [24]u8 = @splat(0);
+        put32(&flip, 0, crtcs[0]);
+        put32(&flip, 4, if (i % 2 == 0) fb_b else fb_a);
+        put32(&flip, 8, 1); // DRM_MODE_PAGE_FLIP_EVENT
+        if (C.ioctl(fd, DRM_PAGE_FLIP, &flip) < 0) return fail("flip {s}", .{errName(errno())});
+        var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
+        if (C.poll(&p, 1, 2000) <= 0) return fail("no flip event", .{});
+        const n = C.read(fd, &ev, ev.len);
+        if (n >= 32 and get32(&ev, 0) == 2) say("flip {d} {d} {d}\n", .{ get32(&ev, 24), get32(&ev, 16), get32(&ev, 20) });
+    }
+    flush();
+    return 0;
+}
+
+pub fn main(init: std.process.Init.Minimal) u8 {
+    const a = init.args.vector;
+    if (a.len < 2) return fail("usage: xzt VERB ... (see xz/tests/emu/guest/xzt.zig)", .{});
+    const verb = a[1];
+    const rest = a[2..];
+    if (eql(verb, "agent") and rest.len == 1) return agent(num(u16, rest[0]));
+    if (eql(verb, "link") and rest.len >= 2) {
+        const what = rest[0];
+        const label = rest[1];
+        if (eql(what, "read") and rest.len >= 4) return linkRead(label, num(u32, rest[2]), num(i64, rest[3]), rest.len > 4);
+        if (eql(what, "write") and rest.len >= 3) return linkWrite(label, rest[2], rest.len > 3);
+        if (eql(what, "wait") and rest.len == 3) return linkWait(label, num(c_int, rest[2]));
+        if (eql(what, "short")) return linkShort(label);
+        if (eql(what, "second")) return linkSecond(label);
+        if (eql(what, "sequence") and rest.len == 4) return linkSequence(label, num(usize, rest[2]), num(u32, rest[3]));
+    }
+    if (eql(verb, "outputs") and rest.len == 3) return outputs(rest[0], rest[1], rest[2]);
+    if (eql(verb, "uevents") and rest.len == 2) return uevents(num(i64, rest[0]), rest[1]);
+    if (eql(verb, "input") and rest.len == 2) return input(rest[0], num(i64, rest[1]));
+    if (eql(verb, "spi") and rest.len == 3) return spi(rest[0], num(u32, rest[1]), rest[2]);
+    if (eql(verb, "ubi")) return ubi(rest);
+    if (eql(verb, "sleeps") and rest.len == 4) return sleeps(num(u8, rest[0]), num(c_int, rest[1]), num(usize, rest[2]), num(i64, rest[3]));
+    if (eql(verb, "pcm") and rest.len == 3) return pcm(rest[0], rest[1], num(u32, rest[2]));
+    if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], num(i64, rest[1]), num(u32, rest[2]));
+    if (eql(verb, "wdt") and rest.len == 4) return wdt(rest[0], num(i32, rest[1]), num(u32, rest[2]), num(i64, rest[3]));
+    return fail("xzt: no such verb or wrong arguments", .{});
+}
