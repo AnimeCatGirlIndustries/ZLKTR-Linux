@@ -372,13 +372,11 @@ The full option lists, and why each is there, are in the kernel spec's
 | the build's own checks | every fragment option in the final configuration; the same compiler in every variant | `xz/build.sh` |
 | `xz/tests/test_store.py` | the store with a stand-in build, no container and no kernel: publishing once, the consumer's checks, refusing a dirty tree, the per-variant trees, a tooling change keeping the key | `uv run --project xz pytest -q` |
 | `xz/pads.py --check` | the tree's pins against the stock pad table | by hand |
-| the frozen emulator check | the archived predecessor project's whole emulator check, copied here as it was at its final commit: 47 cases and a recovery case, booting a key's utility and recovery kernels with that project's last roots on xz-emu's machine, under the emulator lease. Its `bound` case runs `drivers.py --check` on the release variant | `uv run --project xz xz/tests/emu/frozen/check.py KEY`; [its README](../tests/emu/frozen/README.md) lists the known failures and why each is not the kernel |
 
-The frozen check stands in, by the owner's decision, until the kernel's own emulator cases
-exist: granular cases, one property each, on a test root of our own
-([emu-cases](kernel/notes/emu-cases.md), task `kernel.emu-cases`). Each new case retires the
-frozen ones it replaces. Before a key is handed over it passes this check, or its failures are
-reported ([AGENTS.md](../../AGENTS.md), "How a kernel change lands").
+The kernel's own emulator cases, granular, one property each, on a test root built here, are
+being built ([emu-cases](kernel/notes/emu-cases.md), task `kernel.emu-cases`). Until a group
+exists, a hand-over says which properties were not run ([AGENTS.md](../../AGENTS.md), "How a
+kernel change lands").
 
 The emulator is xz-emu, a separate project: a QEMU machine of the XDJ-XZ with models of the
 microcontrollers' buses, NAND, display, sound, touch and the USB-A hub. zlktr-xz's own

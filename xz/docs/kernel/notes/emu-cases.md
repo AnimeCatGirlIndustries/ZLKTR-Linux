@@ -2,18 +2,11 @@
 
 The owner's decision, 2026-11-22: the kernel carries its own cases on the emulator, granular,
 one property each, run on a key before it is handed to zlktr-xz. Until then the kernel's
-properties were checked inside xzii's whole check (frozen with xzii at `bfd982e7`), mixed with
+properties were checked inside xzii's whole check (xzii is archived at `bfd982e7`), mixed with
 the deck program's; zlktr-xz's `test-deck` checks what its programs need of the kernel, not the
 kernel itself. This note is the breakdown; the task is `kernel.emu-cases`.
 
 
-Until these cases exist, xzii's whole check stands in, by the owner's decision of 2026-11-30: copied
-here as it was at `bfd982e7` (`xz/tests/emu/frozen/`), booting a key's kernel from the store with
-xzii's last roots and program from a frozen store outside the repository. On 2026-11-30 it passed
-384 and failed 16 on `8088cc78`, and passed 363 and failed 14 on `510055db`; each failure is
-explained in [its README](../../../tests/emu/frozen/README.md) (the kernel changed on purpose, the
-frozen program is older than the case, or the host's load), none a kernel regression. Each case
-here retires the frozen cases it replaces.
 ## The shape
 
 | Piece | What it is |
@@ -27,7 +20,7 @@ here retires the frozen cases it replaces.
 
 ## The cases
 
-Each row is one case. "Record" names the frozen xzii case it comes from, as the record of what was
+Each row is one case. "Record" names the archived xzii case it comes from, as the record of what was
 measured there; new ones have none.
 
 ### Boot and the tree

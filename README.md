@@ -33,7 +33,7 @@ Every driver is built into the kernel; there are no modules. Upstream's own `REA
 | `sound/soc/codecs/d810.c` | the codec driver for the mixer's DSP |
 | `drivers/usb/misc/tusb4020-smbus.c` | releases the USB-A hub onto its port |
 | `xz/build.sh`, `xz/kbuild.Dockerfile` | the build and the container it runs in |
-| `xz/tests/` | the build store's tests, and the emulator check (`xz/tests/emu/frozen/`) |
+| `xz/tests/` | the build store's tests, and the emulator harness's pieces (`xz/tests/emu/`) |
 | [`AGENTS.md`](AGENTS.md) | how work is done in this repository, for everyone working in it |
 
 Tasks and their state are in each component's `status.toml` under `xz/docs/`.
@@ -63,12 +63,10 @@ pin one build by its key. It takes a build lease from ZLKTR-Services' `xs` tool 
 
 - The link driver's logic: `zig test drivers/misc/mculink/link.zig` (also run by every build).
 - The build store: `uv run --project xz pytest -q`.
-- On the emulator (ZLKTR-Emulation): `uv run --project xz xz/tests/emu/frozen/check.py KEY`. It is
-  the whole check of xzii, the project's earlier runtime, copied here when xzii was archived. It
-  boots a stored build with xzii's last root images, which it reads from a store on the
-  project's build host, so it does not run elsewhere as it is; its README lists its known
-  failures. The kernel's own emulator cases are planned in `xz/docs/kernel/notes/emu-cases.md`
-  and not built yet.
+- On the emulator (ZLKTR-Emulation): the kernel's own cases, one property each, on a test root
+  built in this repository, are being built (`xz/docs/kernel/notes/emu-cases.md`). Until then
+  the emulator runs here are by hand, recorded in the specs and notes, and ZLKTR-XZ's machine
+  tests run on every published kernel.
 - On the unit: by hand, as each spec records. Much is proven only on the emulator so far.
 
 ## Related projects

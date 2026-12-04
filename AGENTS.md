@@ -78,10 +78,7 @@ proposal that meets each requirement and the system's.
    handed over: trial keys live there too.
 3. The kernel's own emulator cases on the new key, under the emulator lease
    ([notes/emu-cases.md](xz/docs/kernel/notes/emu-cases.md); being built, `kernel.emu-cases`).
-   Until they exist, xzii's whole check, frozen at its final commit and copied here, stands in
-   (the owner's decision, 2026-11-30): `uv run --project xz xz/tests/emu/frozen/check.py KEY`,
-   its known failures listed in [its README](xz/tests/emu/frozen/README.md); a failure not on
-   that list is reported in the hand-over. Nothing runs from xzii's checkout.
+   Until a group exists, say in the hand-over which properties were not run.
 4. Publish the key as a release, `xzk publish KEY` (the owner's word, 2026-12-03): zlktr-xz's CI
    takes it with `xzk fetch KEY` and fails on a `kernel.lock` naming a key with no release. Then
    hand the key to zlktr-xz's coordinator by message: key and commit, what it holds, what ran

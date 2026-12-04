@@ -123,7 +123,7 @@ data, and UBI refuses such a partition rather than formatting it (it formats onl
 partition it accepts). On a laid-out chip the same image attaches the three volumes.
 
 A unit's partition is not blank: stock's settings, program and display volumes are in it, two of
-them UBI. The frozen check showed what an attach does to that (2026-11-30): with stock's settings
+them UBI. The emulator showed what an attach does to that (2026-11-30): with stock's settings
 volume left at 55 MiB, UBI attached the partition, took the old volume for its own and had no
 blocks left to make a new one. Laying a unit out therefore starts by erasing the whole partition
 (ubiformat, which keeps the erase counters it can read), never by an attach alone as `ubi-lay`
