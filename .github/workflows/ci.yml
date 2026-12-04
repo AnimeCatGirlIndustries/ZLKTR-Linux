@@ -19,7 +19,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv run --project xz pytest -q
         working-directory: .
-      - run: uv run --project xz ruff check src tests
+      - run: uv run --project . ruff check src tests
         working-directory: xz
   kernels:
     runs-on: ubuntu-24.04-arm
