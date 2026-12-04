@@ -67,6 +67,10 @@ pin one build by its key. It takes a build lease from ZLKTR-Services' `xs` tool 
   built in this repository, are being built (`xz/docs/kernel/notes/emu-cases.md`). Until then
   the emulator runs here are by hand, recorded in the specs and notes, and ZLKTR-XZ's machine
   tests run on every published kernel.
+- On GitHub, on every push (`.github/workflows/ci.yml`): the store's tests and lint, then the
+  three kernels built in the pinned container (with the link driver's tests first), and every
+  file compared with the published release of the same inputs (`xzk reproduce`), so a release
+  is shown to be what this source builds.
 - On the unit: by hand, as each spec records. Much is proven only on the emulator so far.
 
 ## Related projects

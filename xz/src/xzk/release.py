@@ -110,3 +110,37 @@ def publish(name, remote='zlktr', source=None):
         subprocess.run(['gh', 'release', 'create', name_of_tag, *files, '--repo', REPOSITORY,
                         '--title', f'Kernel {build_key[:12]}', '--notes', notes, '--verify-tag'], check=True)
     return name_of_tag
+
+
+def releases_matching(inputs):
+    """The published manifests whose source inputs are `inputs` (the commit's tree without xzk's files)."""
+    request = urllib.request.Request(f'https://api.github.com/repos/{REPOSITORY}/releases?per_page=100',
+                                     headers={'Accept': 'application/vnd.github+json'})
+    if os.environ.get('GITHUB_TOKEN'):
+        request.add_header('Authorization', f'Bearer {os.environ["GITHUB_TOKEN"]}')
+    with urllib.request.urlopen(request, timeout=60) as answer:
+        listed = json.loads(answer.read())
+    found = []
+    for item in listed:
+        if not item.get('tag_name', '').startswith('kernel-'):
+            continue
+        asset = next((a for a in item.get('assets', []) if a['name'] == 'manifest.json'), None)
+        if asset is None:
+            continue
+        record = json.loads(read(asset['browser_download_url']))
+        if record.get('source', {}).get('inputs') == inputs:
+            found.append(record)
+    return found
+
+
+def reproduce(out, inputs):
+    """Compare a build's output directory (build.sh's OUT) with every published build of the same inputs:
+    [(key, variant, file, 'same'|'differs'|'missing')]."""
+    results = []
+    for record in releases_matching(inputs):
+        for variant, each in sorted(record['variants'].items()):
+            for artifact in each['artifacts']:
+                path = Path(out) / artifact['path']
+                state = 'missing' if not path.is_file() else ('same' if store.sha256(path) == artifact['sha256'] else 'differs')
+                results.append((record['key'], variant, artifact['path'], state))
+    return results

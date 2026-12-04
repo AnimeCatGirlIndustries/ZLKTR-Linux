@@ -65,3 +65,15 @@ def test_a_release_of_another_build_or_none_is_refused(tmp_path, monkeypatch):
         release.fetch('cd' * 32, tmp_path / 'store')
     with pytest.raises(store.Refused, match='whole key'):
         release.fetch('abab', tmp_path / 'store')
+
+
+def test_a_rebuild_is_compared_file_by_file_with_the_published_build_of_its_inputs(tmp_path, monkeypatch):
+    built, record = entry(tmp_path / 'built')
+    monkeypatch.setattr(release, 'releases_matching', lambda inputs: [record] if inputs == 'd' * 64 else [])
+    out = tmp_path / 'out' / 'utility'
+    out.mkdir(parents=True)
+    (out / 'zImage').write_bytes(b'kernel')
+    (out / 'imx6q-xdj-xz-emu.dtb').write_bytes(b'TREE')
+    states = {path: state for _, _, path, state in release.reproduce(tmp_path / 'out', 'd' * 64)}
+    assert states == {'utility/zImage': 'same', 'utility/imx6q-xdj-xz-emu.dtb': 'differs'}
+    assert release.reproduce(tmp_path / 'out', 'e' * 64) == []

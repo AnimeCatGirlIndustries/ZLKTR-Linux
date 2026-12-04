@@ -1,0 +1,45 @@
+# The kernel's CI: the store's tests and lint; then the three kernels built in the pinned container
+# (xz/kbuild.Dockerfile, an arm64 image, so an arm64 runner), with the link driver's logic tests
+# first (xz/build.sh); then every file compared with the published release of the same inputs,
+# when there is one (xzk reproduce): the published binaries are what this source builds.
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: xz
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --project xz pytest -q
+        working-directory: .
+      - run: uv run --project xz ruff check src tests
+        working-directory: xz
+  kernels:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: the build container
+        run: docker build -q -t xz-kbuild -f xz/kbuild.Dockerfile xz
+      - name: release, utility and recovery
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/kobj"
+          docker run --rm -v "$PWD":/src:ro -v "$RUNNER_TEMP/out":/out -v "$RUNNER_TEMP/kobj":/kobj \
+            -e VARIANTS="release utility recovery" -e OUT=/out -e KOBJ=/kobj xz-kbuild sh /src/xz/build.sh
+      - name: the same bytes as the published build of these inputs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --project xz xzk reproduce "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernels-${{ github.sha }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14

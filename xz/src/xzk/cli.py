@@ -7,6 +7,7 @@
     xzk require KEY|COMMIT VARIANT [FILE ...]   the consumer's checks alone: exit 0, or 1 and why
     xzk publish KEY|COMMIT                  the build as a GitHub release of ZLKTR-Linux (tag kernel-<key12>)
     xzk fetch KEY                           a published build into the store, every file checked
+    xzk reproduce OUT                       build.sh's OUT against every published build of this commit's inputs
 
 A build runs xz/build.sh in the build image (xz/kbuild.Dockerfile), under xzii-services' kernel-build
 lease, into a temporary directory in the store, which becomes the entry once its manifest is written.
@@ -102,6 +103,8 @@ def main(argv=None):
     published.add_argument('name', help='a store key or a commit')
     fetched = verbs.add_parser('fetch', help='a published build into the store')
     fetched.add_argument('key', help='the whole key')
+    again = verbs.add_parser('reproduce', help="a build's output against the published builds of the same inputs")
+    again.add_argument('out', help="build.sh's OUT directory")
     args = parser.parse_args(argv)
     try:
         if args.verb == 'build':
@@ -114,6 +117,15 @@ def main(argv=None):
             print(release.publish(args.name, source=SOURCE))
         elif args.verb == 'fetch':
             print(release.fetch(args.key))
+        elif args.verb == 'reproduce':
+            inputs = store.inputs(git('ls-tree', '-r', '--full-tree', git('rev-parse', 'HEAD')))
+            results = release.reproduce(args.out, inputs)
+            for build_key, _, path, state in results:
+                print(f'{build_key[:12]} {path}: {state}')
+            if not results:
+                print(f'no published build has these inputs ({inputs[:12]}): nothing to compare')
+            if any(state != 'same' for *_, state in results):
+                raise store.Refused('a file differs from the published build of the same inputs')
         elif args.verb == 'path':
             entry, _ = store.require(args.name, args.variant)
             print(entry / args.variant)

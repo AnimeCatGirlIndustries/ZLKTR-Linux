@@ -38,7 +38,7 @@ HEX = re.compile(r'[0-9a-f]{7,64}')
 # xzk's own files and the documentation: not inputs of the kernel build. A path ending in `/`
 # covers its directory; any other is that one file (the root README.md, not every README.md)
 TOOLING = ('xz/src/', 'xz/tests/', 'xz/pyproject.toml', 'xz/uv.lock', 'xz/.gitignore', 'xz/README.md', 'xz/docs/',
-           'AGENTS.md', 'CLAUDE.md', 'README.md')
+           'AGENTS.md', 'CLAUDE.md', 'README.md', '.github/')
 
 
 def tooling(path):

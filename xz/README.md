@@ -44,6 +44,7 @@ uv run --project xz xzk path KEY|COMMIT VARIANT              # the variant's dir
 uv run --project xz xzk require KEY|COMMIT VARIANT [FILE ...]  # the checks alone: exit 0, or 1 and why
 uv run --project xz xzk publish KEY|COMMIT                    # the build as a GitHub release (tag kernel-<key12>)
 uv run --project xz xzk fetch KEY                             # a published build into the store, every file checked
+uv run --project xz xzk reproduce OUT                         # build.sh's OUT against the published build of the same inputs
 ```
 
 A build handed over to zlktr-xz is published as a release of ZLKTR-Linux: its `manifest.json`
@@ -59,7 +60,7 @@ The store is `$XZK_STORE`, default `/Volumes/PMD/build/kernel`:
 
 The key is the SHA-256 of the build's inputs, the image ID and the variant list, all known
 before anything is built. The inputs are the commit's tree without xzk's own files (`xz/src/`,
-`xz/tests/`, `xz/pyproject.toml`, `xz/uv.lock`, `xz/.gitignore`, this README, `xz/docs/`, and the root `AGENTS.md`, `CLAUDE.md` and `README.md`). So a change to the
+`xz/tests/`, `xz/pyproject.toml`, `xz/uv.lock`, `xz/.gitignore`, this README, `xz/docs/`, the root `AGENTS.md`, `CLAUDE.md` and `README.md`, and `.github/`). So a change to the
 tool or the documentation keeps the key, and any other change makes a new one. A key, or a commit,
 can be given by a prefix of at least 7 hex digits that fits exactly one build. The manifest (`schema` 1, `kind` `kernel`) records:
 
