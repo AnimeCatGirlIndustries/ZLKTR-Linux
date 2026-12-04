@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""The cases. Each is a function of the run's Context that checks one property and returns
+(passed, what it read); its docstring is the property. `case(name, boot)` registers it: boot
+"none" (read from the store, no machine), "utility" (the utility variant's machine, cases run in
+the order registered on one boot) or "recovery" (the recovery variant's machine, after). A case
+leaves the machine as it found it, or says in its docstring what it changes."""
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+BOOTS = ("utility", "recovery")
+CASES = {}
+
+
+@dataclass
+class Case:
+    name: str
+    boot: str
+    doc: str
+    fn: object
+
+
+def case(name, boot="utility"):
+    def register(fn):
+        CASES[name] = Case(name, boot, " ".join((fn.__doc__ or "").split()), fn)
+        return fn
+    return register
+
+
+def ordered(modules):
+    """The table in the order cases run on a boot: by module, as listed, then as written."""
+    rank = {m.__name__: i for i, m in enumerate(modules)}
+    table = sorted(CASES.values(), key=lambda c: rank[c.fn.__module__])
+    CASES.clear()
+    CASES.update((c.name, c) for c in table)
+
+
+@dataclass
+class Context:
+    key: str
+    record: dict
+    variants: dict
+    repo: Path
+    cache: Path
+    emu: Path = None
+    initrd: Path = None
+    machine: object = None
+    boot: str = ""
+    facts: dict = field(default_factory=dict)
+
+    @property
+    def m(self):
+        return self.machine
+
+    def booted(self):
+        """After every start of the machine: what the cases share of it is read again, and the
+        polled microcontrollers given their replies at rest."""
+        links.at_rest(self)
+
+    def source(self, path):
+        """A file of this repository as the key's commit has it."""
+        return subprocess.run(["git", "-C", str(self.repo), "show", f"{self.record['source']['commit']}:{path}"],
+                              capture_output=True, check=True).stdout
+
+    def tree(self, variant="utility", name="imx6q-xdj-xz-emu.dtb"):
+        """The flattened tree's nodes, as (path, {property: bytes}), by xz/drivers.py's reader."""
+        from ..tree import nodes
+        return nodes((self.variants[variant] / name).read_bytes())
+
+
+from . import build, links, power  # noqa: E402
+
+# the order the modules' cases run in on a boot: the resets last, since each restarts the machine
+ordered([build, links, power])

@@ -1,0 +1,269 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""One emulated machine, as the cases see it: started by xz-emu's own command (`xz-emu direct`,
+which takes the emulator lease and becomes QEMU with the same process id), and reached through
+what xz-emu's interface document names: the run directory's sockets (the five microcontrollers,
+the sound path's far end), its monitor (QMP) and the guest's port 22, forwarded, where the test
+root's command agent listens (guest/xzt.zig)."""
+import contextlib
+import json
+import re
+import selectors
+import socket
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+# The microcontrollers' sockets in the run directory, by the label the tree gives each node.
+MCUS = ("power", "panel", "mixer", "jog-l", "jog-r")
+POLLED = ("power", "panel")
+TRAILER = re.compile(rb"\x00XZT:(\d+)\n$")
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Qmp:
+    """QEMU's monitor: commands, and the events it sends, kept in order."""
+
+    def __init__(self, path):
+        self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.s.connect(str(path))
+        self.f = self.s.makefile("rwb", buffering=0)
+        self.events = []
+        self.lock = threading.Lock()
+        self._recv()
+        self.cmd("qmp_capabilities")
+
+    def _recv(self):
+        while True:
+            line = self.f.readline()
+            if not line:
+                raise EOFError("the monitor closed")
+            msg = json.loads(line)
+            if "event" in msg:
+                self.events.append(msg)
+                continue
+            return msg
+
+    def cmd(self, name, **args):
+        with self.lock:
+            self.f.write((json.dumps({"execute": name, "arguments": args}) + "\n").encode())
+            r = self._recv()
+        if "error" in r:
+            raise RuntimeError(f"{name}: {r['error'].get('desc', r['error'])}")
+        return r.get("return")
+
+    def get(self, path, prop):
+        return self.cmd("qom-get", path=path, property=prop)
+
+    def set(self, path, prop, value):
+        return self.cmd("qom-set", path=path, property=prop, value=value)
+
+    def word(self, address):
+        """A 32-bit word of the guest's physical memory or a device's register."""
+        out = self.cmd("human-monitor-command", **{"command-line": f"xp /1wx {address:#x}"})
+        return int(re.search(r":\s+0x([0-9a-fA-F]+)", out)[1], 16)
+
+    def close(self):
+        with contextlib.suppress(OSError):
+            self.s.close()
+
+
+class Machine:
+    """A started machine. `start` returns once QEMU runs (the lease taken) and its monitor and
+    sockets are connected; `wait_agent` once the guest's agent answers."""
+
+    def __init__(self, run_dir, emu, kernel, dtb, initrd, nand):
+        self.run = Path(run_dir)
+        self.emu, self.kernel, self.dtb, self.initrd, self.nand = emu, kernel, dtb, initrd, nand
+        self.port = free_port()
+        self.proc = None
+        self.qmp = None
+        self.socks = {}
+        self.heard = {}
+        self.hearing = threading.Condition()
+
+    # ---- life ----
+    def start(self, wait):
+        argv = [str(self.emu), "direct", "--run", str(self.run), "--kernel", str(self.kernel), "--dtb", str(self.dtb),
+                "--initrd", str(self.initrd), "--nand", str(self.nand), "--ssh-port", str(self.port)]
+        if wait:
+            argv += ["--wait", str(wait)]
+        self.stderr = open(self.run / "xz-emu.stderr", "wb")
+        self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=self.stderr, stdin=subprocess.DEVNULL)
+        while not (self.run / "qmp").exists():
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"the machine did not start: {self.stderr_text() or 'exit ' + str(self.proc.returncode)}")
+            time.sleep(0.2)
+        deadline = time.time() + 30
+        while True:
+            try:
+                self.qmp = Qmp(self.run / "qmp")
+                break
+            except OSError:
+                if time.time() > deadline or self.proc.poll() is not None:
+                    raise
+                time.sleep(0.2)
+        for label in MCUS + ("sound",):
+            c = socket.socket(socket.AF_UNIX)
+            c.connect(str(self.run / label))
+            self.socks[label] = c
+            self.heard[label] = bytearray()
+        threading.Thread(target=self._listen, daemon=True).start()
+
+    def stderr_text(self):
+        try:
+            return (self.run / "xz-emu.stderr").read_text(errors="replace").strip()
+        except OSError:
+            return ""
+
+    def alive(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def stop(self):
+        if self.qmp:
+            self.qmp.close()
+        for c in self.socks.values():
+            with contextlib.suppress(OSError):
+                c.close()
+        if self.alive():
+            self.proc.terminate()
+            try:
+                self.proc.wait(15)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+
+    # ---- the guest ----
+    def sh(self, cmd, timeout=60):
+        """Run `cmd` under the guest's /bin/sh: (exit status, what it wrote). Status 255 and
+        what came when the agent could not be reached or did not finish in `timeout`."""
+        try:
+            with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+                s.settimeout(timeout)
+                s.sendall(cmd.encode() + b"\n")
+                data = b""
+                deadline = time.time() + timeout
+                while time.time() < deadline:
+                    chunk = s.recv(65536)
+                    if not chunk:
+                        break
+                    data += chunk
+                    if TRAILER.search(data[-16:]):
+                        break
+        except OSError:
+            return 255, ""
+        found = TRAILER.search(data)
+        if not found:
+            return 255, data.decode(errors="replace")
+        return int(found[1]), data[:found.start()].decode(errors="replace").rstrip("\n")
+
+    def out(self, cmd, timeout=60):
+        return self.sh(cmd, timeout)[1]
+
+    def wait_agent(self, deadline):
+        while time.time() < deadline:
+            if not self.alive():
+                return False
+            if self.sh("true", timeout=5)[0] == 0:
+                return True
+            time.sleep(1)
+        return False
+
+    def console(self):
+        try:
+            return (self.run / "console.log").read_text(errors="replace")
+        except OSError:
+            return ""
+
+    def boots(self):
+        return self.console().count("Booting Linux")
+
+    def resets(self):
+        return self.qmp.get("/machine", "resets")
+
+    def status(self):
+        return self.qmp.cmd("query-status").get("status", "")
+
+    def wait_reset(self, before, seconds):
+        """Wait until the machine has been reset more than `before` times: the host's time it
+        took, or None."""
+        t0 = time.time()
+        while time.time() - t0 < seconds:
+            if self.resets() > before:
+                return time.time() - t0
+            time.sleep(0.1)
+        return None
+
+    def reboot(self, seconds=240):
+        """Reset and start the machine (from a shutdown too) and wait for its agent."""
+        self.qmp.cmd("system_reset")
+        if self.status() != "running":
+            self.qmp.cmd("cont")
+        return self.wait_agent(time.time() + seconds)
+
+    # ---- the microcontrollers' and the sound path's sockets ----
+    def _listen(self):
+        sel = selectors.DefaultSelector()
+        for label, c in self.socks.items():
+            sel.register(c, selectors.EVENT_READ, label)
+        while sel.get_map():
+            for key, _ in sel.select():
+                try:
+                    data = key.fileobj.recv(65536)
+                except OSError:
+                    data = b""
+                if not data:
+                    sel.unregister(key.fileobj)
+                    continue
+                with self.hearing:
+                    self.heard[key.data] += data
+                    self.hearing.notify_all()
+
+    def send(self, label, data):
+        """Bytes from a microcontroller: for a polled one a whole reply, which it answers with
+        from the next transfer on; for a gated one bytes queued on its MISO, its line asserted."""
+        self.socks[label].sendall(data)
+
+    def offer(self, label, data):
+        """As much of `data` as the model takes now, without waiting: how many bytes it took."""
+        try:
+            return self.socks[label].send(data, socket.MSG_DONTWAIT)
+        except BlockingIOError:
+            return 0
+
+    def recv(self, label, n, timeout=3):
+        """Up to n bytes the SoC clocked out to a microcontroller, within `timeout` seconds."""
+        deadline = time.time() + timeout
+        with self.hearing:
+            buf = self.heard[label]
+            while len(buf) < n and self.hearing.wait(max(0.0, deadline - time.time())):
+                pass
+            data = bytes(buf[:n])
+            del buf[:n]
+        return data
+
+    def take(self, label, timeout):
+        """Everything heard on a socket so far, waiting up to `timeout` for the first of it."""
+        with self.hearing:
+            buf = self.heard[label]
+            if not buf:
+                self.hearing.wait_for(lambda: buf, timeout)
+            data = bytes(buf)
+            buf.clear()
+        return data
+
+    def drain(self, quiet=0.1):
+        """Forget what the sockets have heard, once they have been quiet for `quiet` seconds."""
+        with self.hearing:
+            while True:
+                sizes = [len(b) for b in self.heard.values()]
+                self.hearing.wait(quiet)
+                if sizes == [len(b) for b in self.heard.values()]:
+                    break
+            for b in self.heard.values():
+                b.clear()
