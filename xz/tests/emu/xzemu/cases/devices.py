@@ -1,0 +1,398 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""The board's other devices as the kernel's own drivers take them on the machine: the display
+path, the touch controller, the panel's LEDs, the sound card, the USB-A hub and what is plugged
+behind it, the Ethernet controller."""
+import re
+import socket
+import struct
+import threading
+import time
+
+from .. import tree
+from . import case
+from .links import Background
+
+EV_KEY, EV_ABS = 1, 3
+BTN_TOUCH, ABS_X, ABS_Y, ABS_PRESSURE = 330, 0, 1, 24
+
+
+def bound(ctx, compatible):
+    """Each enabled node of this compatible: (its device, the driver bound to it or None)."""
+    out = ctx.m.out("for d in /sys/bus/platform/devices/* /sys/bus/i2c/devices/*; do [ -e $d/of_node/compatible ] || continue; "
+                    f"grep -qx '{compatible}' $d/of_node/compatible 2>/dev/null || tr '\\0' '\\n' < $d/of_node/compatible | grep -qx '{compatible}' || continue; "
+                    "echo ${d##*/} $(basename $(readlink $d/driver) 2>/dev/null); done")
+    return [tuple(line.split()) + ((None,) if len(line.split()) == 1 else ()) for line in out.splitlines() if line.split()]
+
+
+@case("display.bound")
+def display_bound(ctx):
+    """The IPU, the LDB and the panel's backlight bind, and the display card is there."""
+    seen = {c: bound(ctx, c) for c in ("fsl,imx6q-ipu", "fsl,imx6q-ldb", "pwm-backlight")}
+    card = ctx.m.out("ls /dev/dri/ 2>/dev/null; cat /sys/class/drm/card*/device/uevent 2>/dev/null | grep -c imx-drm").split()
+    ok = all(v and all(d[1] for d in v) for v in seen.values()) and "card0" in " ".join(card)
+    return ok, "; ".join(f"{c}: " + ", ".join(f"{d[0]} by {d[1]}" for d in v) for c, v in seen.items()) + f"; /dev/dri: {' '.join(card[:-1])}"
+
+
+def touch_props(ctx):
+    for _, props in ctx.tree(ctx.boot):
+        if "ti,tsc2007" in tree.strings(props, "compatible"):
+            return tree.cells(props, "ti,max-rt")[0]
+    return None
+
+
+def touch_node(ctx):
+    return ctx.m.out("for d in /sys/class/input/event*; do grep -q TSC2007 $d/device/name && echo /dev/input/${d##*/}; done")
+
+
+def events(out):
+    return [tuple(map(int, line.split())) for line in out.splitlines() if re.fullmatch(r"\d+ \d+ -?\d+", line)]
+
+
+def touch(ctx, *steps):
+    """Set the model's touch to each value in turn, a second apart, with one reader of the
+    driver's input device open from before the first to after the last (the driver starts
+    reading at an open and reports the touch standing then)."""
+    node = touch_node(ctx)
+    bg = Background(ctx, f"xzt input {node} {len(steps) * 1000 + 1000}")
+    time.sleep(0.5)
+    for value in steps:
+        ctx.m.qmp.set("/machine/tsc2007", "touch", value)
+        time.sleep(1.0)
+    _, out = bg.join()
+    return node, events(out)
+
+
+@case("touch.reports")
+def touch_reports(ctx):
+    """A touch set on the model reports X, Y and pressure as set: the raw X and Y, and the
+    tree's largest resistance less the touch's."""
+    max_rt = touch_props(ctx)
+    x, y, ohms = 1234, 2345, 600
+    node, ev = touch(ctx, f"{x} {y} {ohms}", "up")
+    pressed = ev[:next((i for i, e in enumerate(ev) if e == (EV_KEY, BTN_TOUCH, 0)), len(ev))]
+    got = {}
+    for t, code, v in pressed:  # the first report of each: the press as set
+        if t == EV_ABS:
+            got.setdefault(code, v)
+    key = [v for t, code, v in pressed if t == EV_KEY and code == BTN_TOUCH]
+    pressure = got.get(ABS_PRESSURE)
+    ok = key == [1] and got.get(ABS_X) == x and got.get(ABS_Y) == y and pressure is not None and abs(pressure - (max_rt - ohms)) <= 3
+    return ok, f"{node}: BTN_TOUCH {key}, X {got.get(ABS_X)}, Y {got.get(ABS_Y)}, pressure {pressure} (set {x} {y}, {ohms} ohms; the tree's max-rt {max_rt})"
+
+
+@case("touch.release")
+def touch_release(ctx):
+    """A release reports BTN_TOUCH 0 with pressure 0, after at most one report from the
+    driver's reading the release fell inside (its four conversions straddle it, so that one
+    report's pressure is anything up to the full; xz-emu's touch model changes at once)."""
+    max_rt = touch_props(ctx)
+    node, ev = touch(ctx, "1000 1000 600", "up")
+    keys = [v for t, code, v in ev if t == EV_KEY and code == BTN_TOUCH]
+    pressures = [v for t, code, v in ev if t == EV_ABS and code == ABS_PRESSURE]
+    held = max_rt - 600
+    after = pressures[len(pressures) - pressures[::-1].index(held):] if held in pressures else pressures
+    ok = keys == [1, 0] and held in pressures and after[-1:] == [0] and len(after) <= 2 and all(0 <= p <= max_rt for p in after)
+    return ok, f"{node}: BTN_TOUCH {keys}; pressures {pressures} (held at {held}; after it, before the key's release, at most one up to {max_rt}, then 0)"
+
+
+@case("leds.panel")
+def leds_panel(ctx):
+    """Every LED the tree names exists, starts off, and drives its line high when lit."""
+    found = ctx.tree(ctx.boot)
+    parents = [path for path, props in found if "gpio-leds" in tree.strings(props, "compatible") and tree.enabled(props)]
+    labels = [tree.text(props, "label") for path, props in found if "label" in props and any(path.startswith(p + "/") for p in parents)]
+    out = ctx.m.out("for l in /sys/class/leds/*; do echo ${l##*/} $(cat $l/brightness); done")
+    have = dict(line.split() for line in out.splitlines() if len(line.split()) == 2)
+    names = " ".join(labels)
+    lit = ctx.m.out(f"for l in {names}; do echo 1 > /sys/class/leds/$l/brightness; done; cat /sys/kernel/debug/gpio; "
+                    f"for l in {names}; do echo 0 > /sys/class/leds/$l/brightness; done")
+    high = [x for x in labels if re.search(rf"\|{re.escape(x)}\s*\)\s+out\s+hi", lit)]
+    ok = labels and all(have.get(x) == "0" for x in labels) and len(high) == len(labels)
+    return ok, f"{len(labels)} LEDs in the tree, {sum(1 for x in labels if x in have)} exist, {sum(1 for x in labels if have.get(x) == '0')} off at the start, {len(high)} drive their line high lit"
+
+
+@case("sound.card")
+def sound_card(ctx):
+    """The deck's card binds with its two links, a playback stream each and the record input."""
+    name = next(tree.text(p, "simple-audio-card,name") for _, p in ctx.tree(ctx.boot) if "simple-audio-card,name" in p)
+    out = ctx.m.out("cat /proc/asound/cards; ls /dev/snd/")
+    nodes = re.findall(r"pcmC0D\d+[pc]", out)
+    ok = name.replace(",", "") in out.replace(",", "") and len([n for n in nodes if n.endswith("p")]) == 2 and any(n.endswith("c") for n in nodes)
+    return ok, f"the tree's card {name!r} in /proc/asound/cards: {name.replace(',', '') in out.replace(',', '')}; nodes {' '.join(sorted(nodes))}"
+
+
+def usb_devices(ctx):
+    out = ctx.m.out("for d in /sys/bus/usb/devices/*; do [ -e $d/idVendor ] && echo ${d##*/} $(cat $d/idVendor $d/idProduct $d/speed); done")
+    return {w[0]: w[1:] for w in (line.split() for line in out.splitlines()) if len(w) == 4}
+
+
+@case("usb.hub")
+def usb_hub(ctx):
+    """The hub driver releases the hub; 0451:8027 at high speed behind the host port."""
+    released = ctx.m.qmp.get("/machine/tusb4020", "released")
+    devs = usb_devices(ctx)
+    ok = released and devs.get("1-1", [])[:3] == ["0451", "8027", "480"]
+    return ok, f"released: {released}; 1-1 is {' '.join(devs.get('1-1', ['nothing']))}"
+
+
+def plug(ctx, image):
+    m = ctx.m
+    m.qmp.cmd("blockdev-add", driver="raw", **{"node-name": "xzstick"}, file={"driver": "file", "filename": str(image)})
+    m.qmp.cmd("device_add", driver="usb-storage", drive="xzstick", id="xzstick", bus="usb-bus.1", removable=True)
+
+
+def pull(ctx):
+    m = ctx.m
+    m.qmp.cmd("device_del", id="xzstick")
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        try:
+            m.qmp.cmd("blockdev-del", **{"node-name": "xzstick"})
+            return
+        except RuntimeError:
+            time.sleep(0.2)
+
+
+def wait_disk(ctx, present, seconds=20):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        there = ctx.m.sh("test -b /dev/sda")[0] == 0
+        if there == present:
+            return True
+        time.sleep(0.5)
+    return False
+
+
+@case("usb.stick")
+def usb_stick(ctx):
+    """A stick behind the hub is a disk at high speed; pulled, it goes, and plugged again it
+    comes back."""
+    image = ctx.m.run / "stick.img"
+    with open(image, "wb") as f:
+        f.truncate(16 << 20)
+    plug(ctx, image)
+    first = wait_disk(ctx, True)
+    devs = usb_devices(ctx)
+    port = next((k for k in devs if k.startswith("1-1.")), None)
+    size = ctx.m.out("cat /sys/block/sda/size 2>/dev/null")
+    pull(ctx)
+    gone = wait_disk(ctx, False)
+    plug(ctx, image)
+    again = wait_disk(ctx, True)
+    pull(ctx)
+    wait_disk(ctx, False)
+    image.unlink(missing_ok=True)
+    ok = first and port is not None and devs[port][2] == "480" and size == str((16 << 20) // 512) and gone and again
+    return ok, (f"a disk: {first}, at {port} {' '.join(devs.get(port, []))}, {size} sectors; pulled, gone: {gone}; "
+                f"plugged again, back: {again}")
+
+
+@case("usb.midi-host")
+def usb_midi_host(ctx):
+    """A MIDI device behind the hub is a raw MIDI node, bytes both ways (kernel.usb-midi)."""
+    m = ctx.m
+    path = m.run / "midi"
+    m.qmp.cmd("chardev-add", id="xzmidi", backend={"type": "socket", "data": {
+        "addr": {"type": "unix", "data": {"path": str(path)}}, "server": True, "wait": False}})
+    m.qmp.cmd("device_add", driver="xdj-xz-usb-midi", bus="usb-bus.1", chardev="xzmidi", id="xzmidi")
+    peer = socket.socket(socket.AF_UNIX)
+    peer.connect(str(path))
+    peer.settimeout(5)
+    deadline = time.time() + 20
+    node = ""
+    while time.time() < deadline and not node:
+        node = m.out("ls /dev/snd/ | grep -m1 '^midiC'")
+        time.sleep(0.5)
+    out_bytes = bytes([0x90, 0x3C, 0x40])
+    m.out(f"printf '\\220\\074\\100' > /dev/snd/{node}") if node else None
+    heard = b""
+    try:
+        while len(heard) < 3:
+            chunk = peer.recv(16)
+            if not chunk:
+                break
+            heard += chunk
+    except OSError:
+        pass
+    bg = Background(ctx, f"timeout 5 dd if=/dev/snd/{node} bs=3 count=1 2>/dev/null | od -An -tx1")
+    time.sleep(0.8)
+    threading.Thread(target=lambda: peer.sendall(bytes([0x80, 0x3C, 0x00])), daemon=True).start()
+    _, got = bg.join()
+    peer.close()
+    m.qmp.cmd("device_del", id="xzmidi")
+    time.sleep(1)
+    try:
+        m.qmp.cmd("chardev-remove", id="xzmidi")
+    except RuntimeError:
+        pass
+    ok = bool(node) and heard[:3] == out_bytes and got.split() == ["80", "3c", "00"]
+    return ok, f"node {node or 'none'}; written on the guest, at the device: {heard.hex() or 'nothing'}; sent by the device, read on the guest: {got.strip() or 'nothing'}"
+
+
+@case("net.fec")
+def net_fec(ctx):
+    """The FEC comes up on its fixed link and passes packets: up at 100 Mb/s full duplex, and a
+    connection from the guest reaches the host."""
+    m = ctx.m
+    info = m.out("cd /sys/class/net/eth0 && echo $(basename $(readlink device/driver)) $(cat carrier speed duplex operstate)").split()
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    srv.settimeout(10)
+    port = srv.getsockname()[1]
+    bg = Background(ctx, f"echo xzemu-net | nc -w 3 10.0.2.2 {port}")
+    heard = b""
+    try:
+        conn, _ = srv.accept()
+        conn.settimeout(5)
+        heard = conn.recv(64)
+        conn.close()
+    except OSError:
+        pass
+    srv.close()
+    bg.join()
+    ok = info == ["fec", "1", "100", "full", "up"] and heard.strip() == b"xzemu-net"
+    return ok, f"eth0: driver, carrier, speed, duplex, state {' '.join(info)}; a connection to the host carried {heard.strip().decode(errors='replace') or 'nothing'}"
+
+
+def drm_card(ctx):
+    return ctx.m.out("for c in /sys/class/drm/card[0-9]; do [ \"$(basename $(readlink $c/device/driver))\" = imx-drm ] && echo /dev/dri/${c##*/}; done")
+
+
+def read_ppm(path):
+    data = path.read_bytes()
+    fields, pos = [], 0
+    while len(fields) < 4:
+        while data[pos:pos + 1].isspace():
+            pos += 1
+        end = pos
+        while not data[end:end + 1].isspace():
+            end += 1
+        fields.append(data[pos:end])
+        pos = end
+    w, h = int(fields[1]), int(fields[2])
+    return w, h, data[pos + 1:pos + 1 + w * h * 3]
+
+
+@case("display.scanout")
+def display_scanout(ctx):
+    """A mode set and a frame reach the IPU's scan-out: the picture the IPU scans out is the
+    frame's, pixel for pixel where looked at."""
+    m = ctx.m
+    card = drm_card(ctx)
+    bg = Background(ctx, f"xzt drm {card} 3000 0")
+    deadline = time.time() + 10
+    while time.time() < deadline and not m.qmp.get("/machine/ipu1", "scanning"):
+        time.sleep(0.2)
+    time.sleep(0.5)
+    scanning = m.qmp.get("/machine/ipu1", "scanning")
+    dump = m.run / "scanout.ppm"
+    m.qmp.cmd("screendump", filename=str(dump), device="ipu1")
+    _, out = bg.join()
+    w, h, img = read_ppm(dump)
+    points = [(0, 0), (17, 3), (200, 100), (w - 1, h - 1), (w // 2, h // 3)]
+    wrong = []
+    for x, y in points:
+        i = (y * w + x) * 3
+        got = (img[i], img[i + 1], img[i + 2])
+        if got != (x & 255, y & 255, 0x40):
+            wrong.append(f"({x},{y}) {got}")
+    dump.unlink(missing_ok=True)
+    ok = out.startswith("mode ") and scanning and not wrong
+    return ok, f"{card}: {out.splitlines()[0] if out else 'nothing'}; scanning {scanning}; the scan-out {w}x{h}, " + \
+        (f"the frame's pixels at {len(points)} points" if not wrong else "differing at " + ", ".join(wrong))
+
+
+@case("display.vblank")
+def display_vblank(ctx):
+    """The flip event's sequence rises by one a flip, at the panel's rate: 60 flips, each
+    waited for, against the machine's frame time."""
+    m = ctx.m
+    out = m.out(f"xzt drm {drm_card(ctx)} 200 60", timeout=60)
+    flips = [tuple(map(int, line.split()[1:])) for line in out.splitlines() if line.startswith("flip ")]
+    frame_ns = m.qmp.get("/machine/ipu1", "frame-ns")
+    steps = [b[0] - a[0] for a, b in zip(flips, flips[1:], strict=False)]
+    times = [s * 1_000_000 + us for _, s, us in flips]
+    gaps = sorted(b - a for a, b in zip(times, times[1:], strict=False))
+    median = gaps[len(gaps) // 2] if gaps else 0
+    ok = len(flips) == 60 and all(s == 1 for s in steps) and abs(median * 1000 - frame_ns) <= frame_ns * 0.05
+    return ok, (f"{len(flips)} flip events; sequence steps {sorted(set(steps))} ({sum(1 for s in steps if s != 1)} not one); "
+                f"median time between events {median} us against the machine's frame {frame_ns / 1000:.0f} us")
+
+
+SOUND_RECORD = struct.Struct("<QBBHII")
+SENT = 1
+
+
+def sound_capture(ctx, cmd, timeout=60):
+    """What the far end of the DSP's two links saw while `cmd` ran on the guest: (records, output)."""
+    m = ctx.m
+    with m.hearing:
+        m.heard["sound"].clear()
+    m.qmp.set("/machine/sound", "capture", True)
+    try:
+        status, out = m.sh(cmd, timeout)
+    finally:
+        m.qmp.set("/machine/sound", "capture", False)
+    time.sleep(0.5)
+    data = m.take("sound", 0)
+    whole = len(data) // SOUND_RECORD.size * SOUND_RECORD.size
+    return list(SOUND_RECORD.iter_unpack(data[:whole])), out
+
+
+@case("sound.playback")
+def sound_playback(ctx):
+    """A stream played reaches the link's far end: on each of the two links, the frames
+    written, every one, in order, as written."""
+    seen, ok = [], True
+    for link in (0, 1):
+        frames = 22050
+        recs, out = sound_capture(ctx, f"xzt pcm /dev/snd/pcmC0D{link}p p {frames}")
+        lefts = [(r[4], r[5], r[3]) for r in recs if r[1] == SENT and r[2] == link]
+        start = next((i for i, x in enumerate(lefts) if x[0] == 0x100000), None)
+        run = 0
+        if start is not None:
+            for k, (left, right, flags) in enumerate(lefts[start:]):
+                if left != 0x100000 + k or right != 0x200000 + k or flags:
+                    break
+                run += 1
+        # what stays in the buffer when the stream is closed is not played: up to its four periods
+        good = "wrote" in out and run >= frames - 4096
+        ok &= good
+        seen.append(f"link {link}: {' '.join(out.split()[-2:])}, {len(lefts)} frames at the far end, {run} of them the written ones in order from the first")
+    return ok, "; ".join(seen)
+
+
+@case("sound.capture")
+def sound_capture_case(ctx):
+    """The record input is captured from the far end: with the far end sending its count, the
+    frames read are that count, two a frame, the right word one past the left."""
+    m = ctx.m
+    m.qmp.set("/machine/sound", "record-ramp", True)
+    try:
+        out = m.out("xzt pcm /dev/snd/pcmC0D1c c 8192", timeout=60)
+    finally:
+        m.qmp.set("/machine/sound", "record-ramp", False)
+    frames = [tuple(map(int, line.split()[1:])) for line in out.splitlines() if line.startswith("frame ")]
+    steps = {(b[0] - a[0]) & 0xFFFFFF for a, b in zip(frames, frames[1:], strict=False)}
+    ok = "read 8192" in out and len(frames) == 8 and steps == {2} and all((r - left) & 0xFFFFFF == 1 for left, r in frames)
+    return ok, f"{' '.join(out.split()[:6])}; read {frames[:3]}...; steps between frames {sorted(steps)}"
+
+
+@case("sound.clock-stopped")
+def sound_clock_stopped(ctx):
+    """A link whose clock stops suspends its stream: the writer is told ESTRPIPE and the
+    driver says once that the link's clock has stopped."""
+    m = ctx.m
+    seen = len(m.console())
+    bg = Background(ctx, "xzt pcm /dev/snd/pcmC0D0p p 441000", timeout=90)
+    time.sleep(2.0)
+    m.qmp.set("/machine/sound", "clock-1", False)
+    try:
+        _, out = bg.join()
+    finally:
+        m.qmp.set("/machine/sound", "clock-1", True)
+    time.sleep(0.5)
+    said = [line for line in m.console()[seen:].splitlines() if "the link's clock has stopped" in line]
+    ok = "ESTRPIPE after" in out and len(said) == 1
+    return ok, f"the writer: {' '.join(out.split()[-3:])}; the driver said: {said[0].split('] ', 1)[-1] if said else 'nothing'} ({len(said)} lines)"
