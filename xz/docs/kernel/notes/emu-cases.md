@@ -1,135 +1,154 @@
 # The kernel's own emulator cases
 
 The owner's decision, 2026-11-22: the kernel carries its own cases on the emulator, granular,
-one property each, run on a key before it is handed to zlktr-xz. Until then the kernel's
-properties were checked inside xzii's whole check (xzii is archived at `bfd982e7`), mixed with
-the deck program's; zlktr-xz's `test-deck` checks what its programs need of the kernel, not the
-kernel itself. This note is the breakdown; the task is `kernel.emu-cases`.
+one property each, run on a key before it is handed to zlktr-xz. zlktr-xz's `test-deck` checks
+what its programs need of the kernel, not the kernel itself. This note is how the cases are
+made and what each checks; the task is `kernel.emu-cases`.
 
+    uv run --project xz xzemu KEY [CASE...] [--wait SECONDS] [--list]
+
+Every case, or the named ones (a name, or a group such as `link` or `nand.ecc`). One `PASS` or
+`FAIL` line a case with what it read, then the counts, the host's load at the start and the
+time taken; exit 0 only if every case passed. `--wait` queues that long for the emulator
+lease, which xz-emu takes itself (`XZII_HOLDER` names the holder). `--list` names every case
+with its property.
 
 ## The shape
 
 | Piece | What it is |
 |---|---|
-| Where | `xz/tests/emu/` in this repository: outside the key (like `xz/tests/`), so a case changes without a new kernel |
-| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`) from the store through `xzk path`, and for the recovery cases the `recovery` variant; the machine is xz-emu's, by `xz-emu direct`, under the emulator lease |
-| The guest | a test initramfs of our own, built here: busybox (static, armhf) and small static test programs in Zig for what a shell cannot do (ioctls, timing, mapped pages). No root of zlktr-xz's and no deck program: a case that needs the program's behaviour is zlktr-xz's |
-| The far ends | each case names the machine's sockets and monitor properties it drives: the five microcontrollers' sockets, the power controller's reply, the touch controller, the NAND chip's faults, the stick and MIDI devices on the hub |
-| A case | one property, one name, pass or fail with the lines it read; cases share a boot where they can and say so, so a failure names one property |
-| A run | `uv run --project xz xzemu KEY [CASE...]`: every case, or the named ones; it says how many passed and failed, and the host's load at the start |
+| Where | `xz/tests/emu/` in this repository: outside the key (like `xz/tests/`), so a case changes without a new kernel. `xzemu/` is the runner and the cases (a console script of `xz/pyproject.toml`), `guest/` the test root's own sources |
+| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `xz-emu direct` (the checkout beside the main checkout, or `$XZ_EMU`), with the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
+| The guest | the test root, built here and cached by the hash of its inputs in `xz/.cache/xzemu/` (below). No root of zlktr-xz's and no deck program: a case that needs the program's behaviour is zlktr-xz's |
+| Reaching the guest | the root's command agent on port 22, which xz-emu forwards: one shell command a connection, its output and exit status back. No login and no keys: it exists only in this root, on the emulator's user network |
+| The far ends | each case drives what it names of the machine: the five microcontrollers' sockets, the power controller's reply, the sound path's socket and `/machine/sound`, the touch controller, the NAND chip's cells and faults, the stick and the MIDI device on the hub, registers read over QMP |
+| What is read from where | what a device is (labels, buses, lines, partitions, LEDs, rails, the touch plate) from the tree the machine boots; the link lengths from the driver's own line at binding; the outputs call's frames from the key's `link.zig`; the fuse words and the revision from the machine's registers. Nothing restates another project's tables |
+| A case | one property, one name, pass or fail with what it read. The utility cases share one boot and run in a fixed order, each leaving the machine as it found it; the cases that end a run of the kernel (`cases/resets.py`) come last and each starts the machine again |
+| A run | every case takes about 2.5 minutes on the development host. A run directory under `xz/.cache/xzemu/runs/` is removed when its cases pass and kept, without its NAND image, when one fails |
+
+## The test root
+
+| Part | What it is, and how it is pinned |
+|---|---|
+| BusyBox | Alpine's `busybox-static` 1.38.0-r9 for armv7 (`https://dl-cdn.alpinelinux.org/alpine/v3.25/main/armv7/busybox-static-1.38.0-r9.apk`), a static PIE built with musl, checked against the SHA-256 in `xzemu/guest.py` before anything of it is used. A published binary of a stated version, with the applets the cases use (`mount`, `ifconfig`, `route`, `nanddump`, `nandwrite`, `od`, `base64`, `dd`, `nc`, `poweroff`, `reboot`) and no build of our own to keep. A new revision is a new pin, URL and SHA-256 together |
+| `xzt` | `guest/xzt.zig`, one static program built with `~/.local/bin/zig` for `arm-linux-musleabihf`, a verb for each thing a shell cannot do: the agent; the link nodes (records, writes, poll, the short read, the second reader, the 310-frame sequence); the outputs call; device events; input events; a spidev transfer; UBI volumes and direct writes; sleeps pinned and `SCHED_FIFO`; the watchdog; a DRM mode set and page flips; a PCM stream by ALSA's ioctls |
+| `init` | `guest/init`: the file systems (proc, sys, devtmpfs, tmpfs, debugfs, tracefs, pstore), `10.0.2.15` on `eth0` with `10.0.2.2` as the way out (QEMU's user network), the agent. It exits when `/tmp/panic` exists, which panics the kernel: the panic case's way in, since the kernel has no sysrq |
 
 ## The cases
 
-Each row is one case. "Record" names the archived xzii case it comes from, as the record of what was
-measured there; new ones have none.
-
 ### Boot and the tree
 
-| Case | Property | Record |
-|---|---|---|
-| `boot.cmdline` | the machine starts on the emulator tree's own `/chosen/bootargs`, with no word from anywhere else; `/proc/cmdline` equals it | startup, recovery |
-| `boot.tree` | the running tree's compatible and model are the emulator tree's | startup |
-| `boot.log-clean` | no kernel line at warning level or above, except those listed with why (`kernel.log-warnings`) | new |
-| `drivers.bound` | every device the emulator tree enables is bound, except those listed with why | bound |
-| `drivers.release` | without booting: every device the deck's tree enables has a driver in the release variant (`drivers.json`) | bound |
-| `config.variants` | without booting: every variant's configuration has what every consumer relies on (`IO_URING`, `SIGNALFD`, no `MODULES`, no `ATAGS`, `PANIC_TIMEOUT=10`, `WATCHDOG_HANDLE_BOOT_ENABLED`) | new (zlktr-xz checks two of these) |
-| `pmic.binds` | the PF0100 driver binds and its rails are registered | startup |
+| Case | Property |
+|---|---|
+| `drivers.release` | without booting: every device the deck's tree enables has a driver in the release variant, or is listed with why (the variant's `drivers.json`, which `xz/drivers.py` writes at the build) |
+| `config.variants` | without booting: every variant's configuration has what every consumer relies on (`IO_URING`, `SIGNALFD`, no `MODULES`, no `ATAGS`, `PANIC_TIMEOUT=10`, `WATCHDOG_HANDLE_BOOT_ENABLED`) |
+| `boot.cmdline` | the machine starts on the emulator tree's own `/chosen/bootargs`, with no word from anywhere else; `/proc/cmdline` equals it |
+| `boot.tree` | the running tree's compatible and model are the emulator tree's |
+| `boot.log-clean` | no kernel line at warning level or above, except those listed with why (`kernel.log-warnings`); listed: the bad block the cases' image marks |
+| `drivers.bound` | every device the emulator tree enables is bound, except those listed with why |
+| `pmic.binds` | the PF0100 driver binds and a regulator of its device is registered for every rail the tree names |
 
-### The SoC
+### The microcontroller links (mculink) and the power controller
 
-| Case | Property | Record |
-|---|---|---|
-| `fuses.words` | the fuse driver reads the machine's fuse words | fuses |
-| `fuses.revision` | the kernel names the unit's silicon revision | fuses |
-| `thermal.binds` | the thermal driver binds on the calibration word and reports a temperature | fuses |
-| `thermal.warmer` | a warmer die, set on the machine, reads warmer | fuses |
-| `pd.on-when-used` | the graphics supply is switched on through the power controller while a core is used | power |
-| `pd.off-when-idle` | off when neither graphics core is used, on again for the next use | power |
-| `pd.untouched-off` | no graphics core register is touched while its supply is off | power |
-| `timers.isolated-wake` | a thread alone on core 3 at real-time priority, sleeping one period at a time, wakes on time | timers |
-| `probing.kprobe` | a kprobe event counts a function's calls through tracefs and the kernel goes on | probing |
-| `probing.tracers` | the function tracer and the latency tracers are offered | probing |
-
-### The watchdog and resets
-
-| Case | Property | Record |
-|---|---|---|
-| `wdt.boot-handover` | a watchdog running at entry is kept alive until opened, for at most 30 s | new |
-| `wdt.reset` | kicks that stop reset the machine one period later | watchdog |
-| `panic.restart` | a panic restarts the machine 10 s later | recovery |
-| `ramoops.console` | the recovery kernel keeps the console of the boot before in the tree's ramoops region | recovery |
+| Case | Property |
+|---|---|
+| `link.nodes` | the five nodes exist, one per microcontroller, bound to mculink |
+| `link.polled-rate` | the polled two are asked every 2 ms, never faster (the count against the machine's clock, and the shortest gap in the driver's record of first transfers) |
+| `link.gated-idle` | a gated device with its line idle is not clocked |
+| `link.zeros-first` | zeros of the longer length until the first write, then the written frame on every transfer |
+| `link.changes-only` | a reply equal to the last delivered is not delivered; one after every open and after not answering |
+| `link.record` | a record is the header and exactly the read length, next in sequence, stamped |
+| `link.calls` | poll, a short buffer and a wrong-length write behave as the spec says |
+| `link.send-polled` | a frame for a polled device goes out with its next transfer and stays |
+| `link.send-gated` | a frame for a gated device waits for its line and goes out when it comes |
+| `link.ready-timeout` | a line that never comes is "not answering" after 500 ms, and other devices go on |
+| `link.writable` | while a frame waits the node is not writable and a non-blocking write is refused |
+| `link.sequence` | 310 distinct frames written without blocking reach the far end once each, in order, with a reader beside |
+| `link.state` | not answering and answering again are state records, in order with the frames |
+| `link.first` | the debugfs record of the first transfers holds them in its format |
+| `link.spidev` | handed to spidev, bytes cross both ways, a gated line asserts while bytes wait, and the shared bus's chip selects keep its two devices apart; given back, one device event each |
+| `power.switch-level` | the switch file reads `unknown` before a good reply, then `on` and `off` from byte 27 |
+| `power.switch-key` | switching off is one press of KEY_POWER; on raises none |
+| `power.outputs` | the outputs call puts the running and wound-down frames on the link, and reads back; it wants a node open for writing, 0 or 1, and the power controller's node |
+| `power.off-switch-on` | a power-off with the switch on restarts the machine, with the driver's line and no panic |
+| `power.off` | a power-off with the switch off sends the last frame and the machine shuts down |
 
 ### NAND
 
-| Case | Property | Record |
-|---|---|---|
-| `nand.identify` | gpmi-nand names the chip as the deck's part and sizes it | nand |
-| `nand.partitions` | the tree's partitions exist, read-only where the tree says | nand |
-| `nand.bad-block` | the block the image marks bad is found bad | nand |
-| `nand.raw` | raw pages read are the image's bytes in the driver's arrangement | nand |
-| `nand.dma` | mxs-dma binds to the APBH model, which refuses nothing | dma |
-| `nand.ecc-erased` | a blank page reads as erased | nand_ecc |
-| `nand.ecc-layout` | a page written with correction is where the layout puts it, a parity after each block | nand_ecc |
-| `nand.ecc-corrects` | up to eight flipped bits a block come back corrected and counted | nand_ecc |
-| `nand.ecc-uncorrectable` | nine in a block is an uncorrectable page, counted | nand_ecc |
-| `nand.fault-program` | a program that fails part way gives the writer an error | nand_faults |
-| `nand.fault-busy` | a chip that stays busy is a timed-out read; after a reset it answers | nand_faults |
-| `nand.fault-ubi-bad` | a block whose program and erase fail under UBI is marked bad | nand_faults |
+| Case | Property |
+|---|---|
+| `nand.identify` | gpmi-nand names the chip as the deck's part and sizes it |
+| `nand.partitions` | the tree's partitions exist, at its offsets and sizes, read-only where the tree says |
+| `nand.bad-block` | the block the image marks bad is found bad |
+| `nand.raw` | raw pages read are the image's bytes in the driver's arrangement |
+| `nand.dma` | mxs-dma binds to the APBH model, which refuses nothing |
+| `nand.ecc-erased` | a blank page reads as erased |
+| `nand.ecc-layout` | a page written with correction is where the layout puts it, a parity after each block |
+| `nand.ecc-corrects` | up to eight flipped bits a block come back corrected and counted |
+| `nand.ecc-uncorrectable` | nine in a block is an uncorrectable page, counted |
+| `nand.fault-program` | a program that fails part way gives the writer an error |
+| `nand.fault-busy` | a chip that stays busy is a timed-out read; after a reset it answers |
+| `nand.fault-ubi-bad` | a block whose erase and a page's program fail under UBI is marked bad, and UBI keeps the data. The faults persist (`times=always`): the erase on the whole block, the program on the page the write goes to, so the result does not depend on UBI's pending work and the bad-block mark can still be written |
 
-### The microcontroller links (mculink)
+### The SoC
 
-| Case | Property | Record |
-|---|---|---|
-| `link.nodes` | the five nodes exist, one per microcontroller, bound to mculink | devices |
-| `link.polled-rate` | the polled two are asked every 2 ms, never faster | link_receive |
-| `link.gated-idle` | a gated device with its line idle is not clocked | link_receive |
-| `link.zeros-first` | zeros of the longer length until the first write, then the written frame on every transfer | link_receive |
-| `link.changes-only` | a reply equal to the last delivered is not delivered; one after every open and after not answering | link_receive |
-| `link.record` | a record is the header and exactly the read length, next in sequence, stamped | link_receive |
-| `link.calls` | poll, a short buffer and a wrong-length write behave as the spec says | link_receive |
-| `link.send-polled` | a frame for a polled device goes out with its next transfer and stays | link_send |
-| `link.send-gated` | a frame for a gated device waits for its line and goes out when it comes | link_send |
-| `link.ready-timeout` | a line that never comes is "not answering" after 500 ms, and other devices go on | link_send |
-| `link.writable` | while a frame waits the node is not writable and a non-blocking write is refused | link_send |
-| `link.sequence` | 310 distinct frames written without blocking reach the far end once each, in order, with a reader beside | link_sequence |
-| `link.state` | not answering and answering again are state records, in order with the frames | link_receive |
-| `link.first` | the debugfs record of the first transfers holds them in its format | new |
-| `link.spidev` | handed to spidev, bytes cross both ways and the shared bus's chip selects keep its two devices apart | wire |
-| `power.switch-level` | the switch file reads `unknown` before a good reply, then `on` and `off` from byte 27 | power_switch |
-| `power.switch-key` | switching off is one press of KEY_POWER; on raises none | power_switch |
-| `power.outputs` | the outputs call puts the running and wound-down frames on the link, and reads back | outputs |
-| `power.off` | a power-off with the switch off sends the last frame and the machine shuts down | power_switch |
-| `power.off-switch-on` | a power-off with the switch on restarts the machine, with the driver's line and no panic | new (zlktr-xz's `restart`) |
+| Case | Property |
+|---|---|
+| `fuses.words` | the fuse driver reads the machine's 128 fuse words, as its shadow registers hold them |
+| `fuses.revision` | the kernel names the silicon revision the machine's revision word gives |
+| `thermal.binds` | the thermal driver binds on the calibration word and reports the temperature its formula gives |
+| `thermal.warmer` | a warmer die, set on the machine, reads warmer, and cools again |
+| `pd.on-when-used` | the graphics supply is switched on through the power controller while a core is used (its device held active) |
+| `pd.off-when-idle` | off when neither graphics core is used, on again for the next use |
+| `pd.untouched-off` | no graphics core register is touched while its supply is off |
+| `timers.isolated-wake` | a thread alone on core 3 at real-time priority, sleeping one period at a time, wakes on time |
+| `probing.kprobe` | a kprobe event counts a function's calls through tracefs and the kernel goes on |
+| `probing.tracers` | the function tracer and the latency tracers are offered |
+
+### The watchdog and resets
+
+| Case | Property |
+|---|---|
+| `wdt.reset` | kicks that stop reset the machine one period later |
+| `panic.restart` | a panic restarts the machine 10 s later |
+| `ramoops.console` | the recovery kernel keeps the console of the boot before in the tree's ramoops region |
 
 ### Display, input, sound, USB, network
 
-| Case | Property | Record |
+| Case | Property |
+|---|---|
+| `display.bound` | the IPU, the LDB and the panel's backlight bind |
+| `display.scanout` | a mode set and a frame reach the IPU's scan-out |
+| `display.vblank` | the flip event's sequence rises by one a flip, at the panel's rate |
+| `touch.reports` | a touch set on the model reports X, Y and pressure as set |
+| `touch.release` | a release reports BTN_TOUCH 0 with pressure 0, after at most one report from the reading it fell inside: xz-emu's touch changes at once, so that reading's four conversions straddle it and its pressure is anything up to the full (seen 3300 and 1944) |
+| `leds.panel` | every LED the tree names exists, starts off, and drives its line high when lit |
+| `sound.card` | the deck's card binds with its two links |
+| `sound.playback` | a stream played reaches the link's far end, on each link |
+| `sound.capture` | the record input is captured from the far end |
+| `sound.clock-stopped` | a link whose clock stops suspends its stream |
+| `usb.hub` | the hub driver releases the hub; 0451:8027 at high speed |
+| `usb.stick` | a stick behind the hub is a disk at high speed; pulled and plugged again |
+| `usb.midi-host` | a MIDI device behind the hub is a raw MIDI node, bytes both ways (`kernel.usb-midi`) |
+| `net.fec` | the FEC comes up on its fixed link and passes packets |
+
+### Not built
+
+| Case | Property | Why |
 |---|---|---|
-| `display.bound` | the IPU, the LDB and the panel's backlight bind | display |
-| `display.scanout` | a mode set and a frame reach the IPU's scan-out | display |
-| `display.vblank` | the flip event's sequence rises by one a flip, at the panel's rate | frames |
-| `touch.reports` | a touch set on the model reports X, Y and pressure as set | touch |
-| `touch.release` | a release reports BTN_TOUCH 0 (and the full-pressure report before it, as the driver does) | touch |
-| `leds.panel` | every LED the tree names exists, starts off, and drives its line high when lit | leds |
-| `sound.card` | the deck's card binds with its two links | audio |
-| `sound.playback` | a stream played reaches the link's far end | audio |
-| `sound.capture` | the record input is captured from the far end | ring_probe |
-| `sound.clock-stopped` | a link whose clock stops suspends its stream | clock_stopped |
-| `usb.hub` | the hub driver releases the hub; 0451:8027 at high speed | new |
-| `usb.stick` | a stick behind the hub is a disk at high speed; pulled and plugged again | new |
-| `usb.midi-host` | a MIDI device behind the hub is a raw MIDI node, bytes both ways (`kernel.usb-midi`) | new |
-| `net.fec` | the FEC comes up on its fixed link and passes packets | new |
+| `wdt.boot-handover` | a watchdog running at entry is kept alive until opened, for at most 30 s | `xz-emu direct` starts the kernel with the watchdog stopped, and a reset stops it with everything else: a kernel entered with it running needs a loader that leaves it running, or a kexec from the utility kernel (`kexec_load` with segments of its own; 32-bit ARM has no `kexec_file_load`). `kernel.emu-boot-handover` |
 
 Not the kernel's, and left with zlktr-xz: what the supervisor and the deck program do (start and
 stop, the heartbeat as the program runs it, the stick's configuration, identity, the screen's
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
-## Order
+## On key 667da933
 
-1. The harness: the runner, the initramfs, one boot, `boot.cmdline` and `drivers.bound`.
-2. The link cases and `power.*`: the kernel's own driver, and the far ends zlktr-xz's runner
-   already drives.
-3. NAND, the watchdog and resets, the SoC.
-4. Display, input, sound, USB, network.
-Each group, once it passes, is run on every key before it is handed over.
+`667da93315fd…` (commit `7bcec09f`), 2026-12-03, every case, on xz-emu's QEMU build of that day:
+65 passed and 1 failed in 166 s, the host's load 1.7 at the start. The failure is
+`boot.log-clean`: eight lines at warning or above. Seven are of the kinds `kernel.log-warnings`
+names from the unit (the L2 cache's aux control, two `usb_phy_generic` dummy supplies, three
+`imx-drm` planes with alpha and no blend mode, kernel memory protection not selected); the eighth
+is `ci_hdrc ci_hdrc.0: no supported roles`, from the ChipIdea controller whose device port the
+machine does not model (`drivers.bound` lists it). That task settles them.

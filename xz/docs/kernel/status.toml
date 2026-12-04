@@ -312,11 +312,18 @@ estimate = 3
 
 [[task]]
 id = "kernel.emu-cases"
-title = "The kernel's own emulator cases, granular, one property each, run on every key before it is handed to zlktr-xz (the owner's decision, 2026-11-22): the harness in xz/tests/emu (outside the key), a test initramfs of our own, the far ends driven by the case; the breakdown and the order in notes/emu-cases.md"
-state = "todo"
+title = "The kernel's own emulator cases, granular, one property each, run on every key before it is handed to zlktr-xz (the owner's decision, 2026-11-22): the harness in xz/tests/emu (outside the key), a test initramfs of our own, the far ends driven by the case; notes/emu-cases.md. Built: 66 cases, `uv run --project xz xzemu KEY`; on key 667da93315fd, 65 passed and boot.log-clean failed (kernel.log-warnings). Not built: wdt.boot-handover (kernel.emu-boot-handover)"
+state = "done"
 session = "linux"
 phase = "bring-up"
 estimate = 8
+
+[[task]]
+id = "kernel.emu-boot-handover"
+title = "The emulator case wdt.boot-handover (notes/emu-cases.md): a watchdog running when the kernel is entered is kept alive until it is opened, for at most 30 s. xz-emu's direct start enters the kernel with the watchdog stopped and a reset stops it, so the case needs a way in with it running: a kexec from the utility kernel by kexec_load (segments of its own: the zImage, a tree whose /chosen names the test root, the root), or a start through a loader that leaves it running"
+state = "todo"
+phase = "bring-up"
+estimate = 2
 
 [[task]]
 id = "kernel.flip-early"
