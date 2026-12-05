@@ -48,7 +48,9 @@ deck's software project, zlktr-xz, consumes it: it pins one build by its key and
 
 Our commits to upstream code are few and each says why. By subject they cover: quieter DMA
 set-up (the SDMA engine on its ROM scripts, SPI buses that name no DMA channel); the LVDS
-driver's missing Kconfig `select`; display vblank counting once per enable; a small driver
+driver's missing Kconfig `select`; display vblank counting once per enable; a flip's event
+ordered against the frames' ends, and none taken from while the interrupt was off; the planes'
+blend mode; an interrupt thread of a chained domain on its interrupt's processors; a small driver
 that releases the USB-A hub over I2C, and no autosuspend for that hub; the GPU driver's hang
 check skipped when the job had finished; the display hand-over from the loader (clock, IPU,
 LDB, imx-drm and backlight changes); the D810 codec driver and its stopped-clock signal; and a
@@ -257,8 +259,14 @@ and reset. Each step acts only on what it finds running, so a kernel started wit
 off starts it from nothing, as before. The sequence, and what was measured on the unit and seen
 by eye, is in [The display from loader B](kernel/spec/README.md#the-display-from-loader-b).
 
+**Page flips.** A flip's event goes out at the first frame's end after its commit: the
+end-of-frame interrupt counts each frame's end in interrupt context, and the thread that sends
+events compares that count with the one the commit noted. The unit's IPU takes the new buffer
+0.48 ms after that interrupt, in the blanking. Measured on the unit with and without the
+change: [Page flips](kernel/spec/README.md#page-flips).
+
 On the emulator the display path is the deck's too: xz-emu's machine models IPU1, the LDB and
-the backlight.
+the backlight, and takes a flipped buffer 0.48 ms after the frame's end, as the unit does.
 
 ## Storage and the root on flash
 
@@ -373,7 +381,7 @@ The full option lists, and why each is there, are in the kernel spec's
 | the build's own checks | every fragment option in the final configuration; the same compiler in every variant | `xz/build.sh` |
 | `xz/tests/test_store.py` | the store with a stand-in build, no container and no kernel: publishing once, the consumer's checks, refusing a dirty tree, the per-variant trees, a tooling change keeping the key | `uv run --project xz pytest -q xz/tests` |
 | `xz/pads.py --check` | the tree's pins against the stock pad table | by hand |
-| the kernel's emulator cases | one property each, 68 of them: the boot and the tree, every device bound, the release variant's drivers and every variant's configuration (without booting), the microcontroller links and the power controller, NAND with its correction and the chip's faults, the SoC's fuses, temperature, power domain, timers and tracing, the watchdog, a panic, both power-offs, the recovery kernel's console kept, the display, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. A key's utility and recovery kernels on xz-emu's machine with a test root built here (BusyBox and `xz/tests/emu/guest/xzt.zig`), the far ends driven by the cases ([emu-cases](kernel/notes/emu-cases.md)) | `uv run --project xz xzemu KEY`, before every hand-over |
+| the kernel's emulator cases | one property each, 71 of them: the boot and the tree, every device bound, the release variant's drivers and every variant's configuration (without booting), the microcontroller links and the power controller, NAND with its correction and the chip's faults, the SoC's fuses, temperature, power domain, timers and tracing, the watchdog, a panic, both power-offs, the recovery kernel's console kept, the display, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. A key's utility and recovery kernels on xz-emu's machine with a test root built here (BusyBox and `xz/tests/emu/guest/xzt.zig`), the far ends driven by the cases ([emu-cases](kernel/notes/emu-cases.md)) | `uv run --project xz xzemu KEY`, before every hand-over |
 
 Before a key is handed over its emulator cases pass, or the hand-over names each failure and
 its reason ([AGENTS.md](../../AGENTS.md), "How a kernel change lands").
@@ -409,13 +417,9 @@ the detail and the task.
   the key was never pressed in a capture. Its byte in the reply, and stock's standby sequence,
   are unknown (`mculink.standby`).
 - **Audio:** the unknowns are in the [Audio](#audio) section and the audio spec's Gaps.
-- **Display:** the backlight's levels follow the schematic and the LED driver's datasheet, and
-  have not been looked at on the unit since the tree's table was turned over
-  (`kernel.backlight`). A page flip's event can go out a
-  refresh early; a first change for it cost a refresh a flip on the unit and is backed out
-  (`kernel.flip-early`). Twelve kernel log lines at warning level or above were
-  read on the unit, and the task is to clear them (`kernel.log-warnings`).
-- **The tree's `ASSUMED` entries:** the glass size, the backlight enable pulse, the panel
+- **The kernel's log:** six lines at warning level or above on the unit, none of them the
+  display's; the task is to clear them (`kernel.log-warnings`).
+- **The tree's `ASSUMED` entries:** the panel
   controller's request-line polarity, and which PMIC rails are used (`kernel.dts-assumptions`).
   Whether to scale the core rails with the CPU's speed is open.
 - **Never exercised on the unit:** the USB device side, the second USB-A port, both ports'

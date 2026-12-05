@@ -34,7 +34,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.dts-assumptions"
-title = "Settle the device tree's ASSUMED entries against the unit"
+title = "Settle the device tree's ASSUMED entries against the unit: PNL_REQ's polarity and the PMIC's rail use (the glass size and the backlight's enable line are settled: kernel.backlight, and the service manual's LCDB sheet)"
 state = "todo"
 phase = "bring-up"
 needs = ["bench.pmic-registers", "kernel.backlight"]
@@ -178,8 +178,8 @@ estimate = 1
 
 [[task]]
 id = "kernel.backlight"
-title = "The backlight on the unit, by eye, with the tree's levels as the schematic gives them (the PWM is the LED driver's current trim, so the light falls as the duty rises; kernel spec, The backlight; the emulator case backlight.levels holds the registers): the light rising with the level at stock's six settings (levels 10, 20, 42, 89, 159, 248), a step while lit (the datasheet gives the trim a delay of several milliseconds), and whether a start with the backlight off needs stock's enable pulse (high 2 ms, low 50 ms, high). The step from 159 to 200 that left the panel dimmer on 2026-11-20 was, with the table the other way up, a rise of duty from 64 % to 81 %; whether that is all of what was seen then is part of this"
-state = "todo"
+title = "The backlight's levels as the schematic gives them: the PWM is the LED driver's current trim, so the light falls as the duty rises, and the tree's levels rise with the light (kernel spec, The backlight; the emulator case backlight.levels holds the registers). Seen on the unit by the owner's eye, 2026-12-05: the light rising with the level at stock's six settings (levels 10, 20, 42, 89, 159, 248), each step taking while lit; and from off (level 0 for 3 s) the light back at once at the level asked, at 89 and at 248, with no flicker, so the enable line's single rising edge starts the LED driver and stock's pulse (high 2 ms, low 50 ms, high) is not needed. The step from 159 to 200 that left the panel dimmer on 2026-11-20 was, with the table the other way up, a rise of duty from 64 % to 81 %"
+state = "done"
 phase = "bring-up"
 needs = ["kernel.xz-dts"]
 estimate = 1
@@ -255,9 +255,8 @@ estimate = 2
 
 [[task]]
 id = "kernel.display-handoff"
-title = "The display from loader B to Linux without a dark interval (kernel spec, The display from loader B): written with xz-uboot and xzii's Display/GPU; to show on the unit: the picture held from B to the program's first mode set, and how long the mode set disturbs it"
-state = "active"
-session = "linux"
+title = "The display from loader B to Linux without a dark interval (kernel spec, The display from loader B): written with xz-uboot and xzii's Display/GPU. Shown on the unit: 2026-11-20 (the picture held by eye; the takeover's reset 9,110 us) and 2026-12-05, a restart through the installed loader 386283b6 into key 488803d9aad8's utility: the PLL kept, simpledrm on the loader's framebuffer at 0.294 s, the IPU's display kept at 0.296 s, the takeover at the program's mode set at 1.768 s with a reset of 8,419 us, and by the owner's eye no dark interval and no change of brightness"
+state = "done"
 phase = "bring-up"
 estimate = 3
 
@@ -270,7 +269,7 @@ estimate = 1
 
 [[task]]
 id = "kernel.log-warnings"
-title = "The kernel log on the unit has no line at warning level or above: read on the utility variant of key a897c633fe69 it has twelve (two usb_phy_generic dummy-supply lines, a bad erase block, six imx-drm lines about a pixel format with alpha and no blend mode (gone from key b430ae7172f1 on: the planes say how their alpha is blended; not yet read again on the unit), the L2 cache's, the Ethernet driver's invalid-address line before an address is given, and kernel memory protection not selected); each is settled as fixed in the tree or configuration, or stated as expected with its reason. busybox's dmesg has no -l: read with dmesg -r and the level prefix. One more appears only when someone reads an SSI's regmap file in debugfs (fsl-ssi-dai: using zero-initialized flat cache): the reader's doing, not the boot's"
+title = "The kernel log on the unit has no line at warning level or above: read on the utility variant of key a897c633fe69 it has twelve (two usb_phy_generic dummy-supply lines, a bad erase block, six imx-drm lines about a pixel format with alpha and no blend mode (gone from key b430ae7172f1 on: the planes say how their alpha is blended; read on the unit on key 488803d9aad8, 2026-12-05: none, and six lines left: the L2 cache's, the two usb_phy_generic dummy supplies, a bad erase block, the Ethernet driver's invalid address, kernel memory protection not selected), the L2 cache's, the Ethernet driver's invalid-address line before an address is given, and kernel memory protection not selected); each is settled as fixed in the tree or configuration, or stated as expected with its reason. busybox's dmesg has no -l: read with dmesg -r and the level prefix. One more appears only when someone reads an SSI's regmap file in debugfs (fsl-ssi-dai: using zero-initialized flat cache): the reader's doing, not the boot's"
 state = "todo"
 phase = "bring-up"
 estimate = 2
@@ -305,14 +304,14 @@ estimate = 3
 
 [[task]]
 id = "kernel.stock-image"
-title = "The stock 3.0.101 kernel started by the modern loader's FIT at power-on or reset and by kexec from recovery or utility, behind a shim that turns the tree it is handed into the tags a 3.0 kernel needs (notes/stock-image.md; the build is xzii-services' stock/, nothing of the store or a key changes). Start sequences by a power cycle into it: cold for the microcontrollers, through our loader for the SoC. What the kernel position reads under it: kernel.unit-controller-registers, kernel.backlight, kernel.key-led-levels, kernel.dts-assumptions, kernel.lan-switch, the USB-A hub's six other registers, the touch controller's reports around a release, and for mculink the power controller's first exchange, the second key and stock's switch-off"
+title = "The stock 3.0.101 kernel started by the modern loader's FIT at power-on or reset and by kexec from recovery or utility, behind a shim that turns the tree it is handed into the tags a 3.0 kernel needs (notes/stock-image.md; the build is xzii-services' stock/, nothing of the store or a key changes). Start sequences by a power cycle into it: cold for the microcontrollers, through our loader for the SoC. What the kernel position reads under it: kernel.unit-controller-registers, kernel.key-led-levels, kernel.dts-assumptions, kernel.lan-switch, the USB-A hub's six other registers, the touch controller's reports around a release, and for mculink the power controller's first exchange, the second key and stock's switch-off"
 state = "todo"
 phase = "instrument"
 estimate = 3
 
 [[task]]
 id = "kernel.emu-cases"
-title = "The kernel's own emulator cases, granular, one property each, run on every key before it is handed to zlktr-xz (the owner's decision, 2026-11-22): the harness in xz/tests/emu (outside the key), a test initramfs of our own, the far ends driven by the case; notes/emu-cases.md. Built: 68 cases, `uv run --project xz xzemu KEY`; on key b430ae7172f1, 67 passed and boot.log-clean failed (kernel.log-warnings). Not built: wdt.boot-handover (kernel.emu-boot-handover)"
+title = "The kernel's own emulator cases, granular, one property each, run on every key before it is handed to zlktr-xz (the owner's decision, 2026-11-22): the harness in xz/tests/emu (outside the key), a test initramfs of our own, the far ends driven by the case; notes/emu-cases.md. Built: 71 cases, `uv run --project xz xzemu KEY`; on key d69f3a776058, 70 passed and boot.log-clean failed (kernel.log-warnings). Not built: wdt.boot-handover (kernel.emu-boot-handover)"
 state = "done"
 session = "linux"
 phase = "bring-up"
@@ -327,8 +326,8 @@ estimate = 2
 
 [[task]]
 id = "kernel.flip-early"
-title = "A page flip's event can go out one refresh before the IPU takes the new buffer: the end-of-frame handler, a thread under PREEMPT_RT, running late after a flip that followed its frame's end, sends that flip's event at once (seen by zlktr-xz's screen session as 1 flip in 150 on the emulator; the emulator case display.flip-taken makes it happen and fails while it stands). A first change held the event while a buffer-ready bit of the plane's channel stood; it was right on the emulator and wrong on the unit, where it cost every flip a refresh (2026-12-05, the deck's draw line: 31 frames a second, every frame repeated, commit to shown 32250 us on key b430ae7172f1, against 61.5 and 15998 us on key 667da93315fd), and is backed out: the real IDMAC clears the bit after its end-of-frame interrupt, some time in the following frame, where xz-emu's model clears it at the frame's end. To do: read on the unit when the bit clears and the current buffer changes after an event (xzt flips, through /dev/mem on the utility variant), and tell xz-emu; and a change that does not look at the bit: the handler sends an armed event only if a frame has ended since the commit armed it, shown on the emulator and then on the unit (61 frames a second, no early event) before it is handed over. zlktr-xz's screen keeps its three buffers and its twice-shown wait meanwhile"
-state = "todo"
+title = "A page flip's event went out a refresh before the IPU took the new buffer when the end-of-frame handler, a thread under PREEMPT_RT, ran late after a commit that followed its frame's end, or when a frame's end from while the interrupt was off was delivered as a commit switched it on (seen by zlktr-xz's screen session as 1 flip in 150 on the emulator). Changed: the interrupt counts each frame's end in interrupt context, never masked for the thread; a commit notes the count as it arms its event and the thread sends it only once the count has moved; a frame's end from while the interrupt was off is dropped (kernel spec, Page flips). Shown on the unit, 2026-12-05, by xzt flips reading the IPU's ready bits: without the changes (key 667da93315fd) 20 of 20 held flips early, 10 of 10 with the thread kept from running over a frame, 10 of 10 after the interrupt was off; with them (keys 488803d9aad8 and d69f3a776058) none, the deck at 61.6 frames a second with no refresh repeated. On the emulator the cases display.flip-taken, .flip-starved, .flip-idle and .vblank hold it. A first change, holding the event while a ready bit stood, halved the rate on the unit (key b430ae7172f1) and was reverted: the unit's IPU takes a buffer 0.48 ms after the end-of-frame interrupt, which xz-emu models since 1a48cc9"
+state = "done"
 phase = "bring-up"
 estimate = 2
 
@@ -404,8 +403,8 @@ estimate = 1
 
 [[task]]
 id = "kernel.irq-thread-affinity"
-title = "Interrupt threads of chained domains reach the isolated core: the two imx_drm interrupt threads (irq/*-imx_drm) are allowed on processors 0-3, core 3 included, under isolcpus=3 nohz_full=3 irqaffinity=0-1 (read from /proc/<tid>/status Cpus_allowed_list by the emulator case display.flip-taken, utility variant of keys 667da933 and 8e6b61651231; not read on the unit). As read in the code, not measured: irq_thread_check_affinity (kernel/irq/manage.c) copies the interrupt's effective affinity, and the IPU's interrupts are a chained domain on a generic chip (drivers/gpu/ipu-v3/ipu-common.c) with no irq_set_affinity, so irqaffinity= never narrows them. Find every chained domain's threads (the GPIO banks' too), and keep them off core 3: in the driver, or by the supervisor pinning them (zlktr-xz's, with kernel.net-rt's layout). Found by the display session, 2026-12-04"
-state = "todo"
+title = "The thread of a chained domain's interrupt was allowed on every processor, the isolated one included: no chip sets such an interrupt's effective affinity, irq_thread_check_affinity (kernel/irq/manage.c) copied the empty mask, set_cpus_allowed_ptr refused it and the thread stayed as made. Six threads on the deck under isolcpus=3 nohz_full=3 irqaffinity=0-1: the IPU's two imx_drm (four on the unit), spi1.0, spi2.0, spi4.0 and tsc2007. Changed in the interrupt core: an empty effective affinity gives way to the interrupt's own affinity mask, the default the command line gives. The emulator case irq.threads-placed: 6 of 28 threads allowed on 0-3 on key 488803d9aad8, none on d69f3a776058. On the unit, key d69f3a776058, 2026-12-05: of 31 interrupt threads 22 on processor 0, 8 on 0-1 (those), and SDMA's on 3, where zlktr-xz's supervisor puts the audio interrupt; the five links clean after it (errors, dropped, bad-check and realigned all 0)"
+state = "done"
 session = "linux"
 phase = "before-unit"
 estimate = 1

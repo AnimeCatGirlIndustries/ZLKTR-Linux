@@ -30,6 +30,9 @@ is imported.
 | `drm/imx: ipuv3-crtc: turn vblank on only at the enabling commit` | the display controller's driver switches vblanks on in the commit that enables the CRTC, not in every commit | upstream calls `drm_crtc_vblank_on` at every commit, and each call adds one to the vblank count: with a flip a frame the flip event's sequence rose by two a frame on the unit (924 flips, 1846 counts, the interrupt once a frame), so a gap in it no longer meant a frame shown again, which is what the deck program reads from it (zlktr-xz's [screen spec](../../../../../zlktr-xz/docs/components/deck/spec/screen.md#the-units-display): refreshes skipped between two flips are counted in `repeated`). The emulator's display is another driver and never showed it. With the change the sequence rises by one a flip on the unit ([how it is checked](#how-it-is-checked)) |
 | `usb: misc: a driver that releases a TUSB4020B hub configured over SMBus` | a new small I2C driver, `USB_HUB_TUSB4020_SMBUS`, matching `ti,tusb4020b`: at probe and on resume it writes 1 to the hub's Device Status and Command register (0xf8), which clears `cfgActive` | the deck's USB-A hub is strapped for configuration over I2C1 and, by its data sheet, does not connect on its upstream port while `cfgActive` is set; stock clears it from a start-up script, upstream has no driver that does. The hub's reset defaults are kept: the six other registers stock writes are not needed for it to appear |
 | `usb: hub: no autosuspend for the TI TUSB4020B (0451:8027)` | the deck's USB-A hub joins TI's TUSB8041 in the hub driver's `HUB_QUIRK_DISABLE_AUTOSUSPEND` list: it stays active with its ports empty | upstream autosuspends an empty hub at once (delay 0) and relies on it signalling remote wakeup for a connect; whether this part does is not shown, and on the emulator's model a stick plugged within 50 ms of the other port's being pulled was never seen. Its TI sibling is already listed for the same reason; the deck runs from the mains, so an idle hub's few milliwatts are nothing to save. Checked by zlktr-xz's test-deck on key `9f68b230790d`: the hub reads `active` with both ports empty, and a stick plugged tens of milliseconds after the other's pull is seen every time (both failed on the key before); not shown on the unit |
+| `drm/imx: ipuv3-crtc: a flip's event goes out at a frame's end that followed its commit` | the end-of-frame interrupt gets a handler in interrupt context (`IRQF_NO_THREAD`, not `IRQF_ONESHOT`) that counts each frame's end; a commit notes the count as it arms its event; the handler that does the work, now that interrupt's thread, sends the event only once the count has moved | upstream sends an armed event whenever the handler runs. Under `PREEMPT_RT` the handler is a thread: run late, after a commit that followed its frame's end, it sent that commit's event a refresh before the IPU took the buffer ([Page flips](#page-flips): 20 of 20 made on the unit, none with the change). The program takes the event's time for the refresh's and draws into the buffer the event frees |
+| `drm/imx: ipuv3-crtc: a frame's end from while the interrupt was off is not delivered when it is switched on` | the end-of-frame interrupt is masked at once when vblanks are switched off (`IRQ_DISABLE_UNLAZY`), and what the IPU's status register latched meanwhile is dropped before it is unmasked (`ipu_idmac_clear_channel_irq()`, new in the IPU's core) | a commit switches the interrupt on as it arms its event; a frame's end from the time it was off, re-sent by the interrupt core or still latched in the IPU, arrived right after and sent the event at once: the first flip after the display was left alone went a refresh early (10 of 10 on the unit, none with the change) |
+| `genirq: the thread of an interrupt with no effective affinity takes the interrupt's affinity` | when an interrupt's effective affinity is empty, its thread is put on the interrupt's own affinity mask | no chip sets an effective affinity for an interrupt of a chained domain (a GPIO bank's lines, the IPU's interrupts): the empty mask was refused and the thread left on every CPU, the isolated one included, whatever `irqaffinity=` said. Six threads on the deck: the IPU's two, the touch controller's, three link buses' |
 | `drm/imx: ipuv3-plane: say how a plane's alpha is blended` | each IPU plane gets DRM's "pixel blend mode" property with its one mode: `Coverage` on a plane the display processor combines (its equation takes colours not multiplied by their alpha: the SoC's reference manual, 37.4.9.3), `None` on a plane with no display processor | upstream's planes offer formats with alpha and no such property, and the DRM core warns once a plane at every boot; without the property a program takes the pixels for pre-multiplied, which the hardware does not do |
 | `drm/etnaviv: skip the hang check when the hardware finished the job` | the GPU driver's job-timeout handler bails out, before reading any register, when the job's hardware fence is signalled | a job's runtime PM reference is dropped at its completion interrupt, before the scheduler's worker signals the job's own fence; a worker late by more than the 200 ms autosuspend let the handler read the front end of a core whose power domain was off. The evidence is the emulator model's log of two such reads, from `etnaviv_sched_timedout_job`, and the source; no check forces the race (`emulator.gpu-power-order`). On a deck such a read is an access to an unpowered block |
 
@@ -252,7 +255,7 @@ only what a tree cannot know:
 | WDOG1 running, 60 s, started about 15 ms before entry (after the FIT is verified and the display is off) and not serviced by B again | `WATCHDOG_HANDLE_BOOT_ENABLED` keeps it alive until init opens it, for at most 30 s (`WATCHDOG_OPEN_TIMEOUT`); a boot that hangs before the supervisor's open is reset and comes back to the loader | xz-uboot `f16f9081` |
 | The ramoops region, 0x4d000000, 1 MiB, reserved (`no-map`) in B's control tree; B's check fails if its stack comes within 1 MiB of the region's end | the same range in `xz-recovery.dtsi`; `PSTORE_RAM` in the `recovery` variant. Both move together | xz-uboot `f16f9081` |
 | The LAN switch released from reset and its SoC port forced up over MDIO | none: the link is `fixed-link`, and the kernel does not talk to the switch | a kernel started by kexec relies on the loader that ran first |
-| The panel lit with B's picture at stock's luminance setting 3 (a duty of 64 %, `PWMSAR` 846 of 1320: the tree's default level, 89 of 248), and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | shown on the unit with B's hand-over build (below). B as committed in xz-uboot (`f16f9081`) still blanks the panel and stops the IPU before the jump, and then the kernel finds nothing running and starts the display as before |
+| The panel lit with B's picture at stock's luminance setting 3 (a duty of 64 %, `PWMSAR` 846 of 1320: the tree's default level, 89 of 248), and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | shown on the unit (below): the installed loader (`386283b6`, both copies) leaves the panel lit and the node enabled. A loader that blanks the panel and stops the IPU before the jump, as an earlier build of xz-uboot's did, leaves nothing running, and the kernel starts the display as before |
 | `/chosen/u-boot,bootconf` | none; user space reads it | |
 | `/bootstage`: B's boot-stage records, below | none: no driver binds it, and it stays readable under `/proc/device-tree`. The kernel must not reset the SNVS low-power counter the records are joined to: `RTC_CLASS` is off, so no driver touches it | a clock driver (`kernel.cmdline`'s gap) has to keep the counter running |
 | `SRC_GPR10` bit 30 cleared early in B | the recovery trees' `reboot-mode` sets it for a named `secondary` restart | |
@@ -299,8 +302,7 @@ simpledrm's card gone, exactly one reset at the program's first mode set, frames
 after it), first passed on key `af718bc9b3ab`.
 
 On the unit (2026-11-20, B's hand-over build, the utility variant of key `dca9316cdad0`, read by
-xz-uboot and xzii's Display/GPU from the running kernel; whether the eye sees the picture hold
-is not yet recorded):
+xz-uboot and xzii's Display/GPU from the running kernel):
 
 | Kernel time | What |
 |---|---|
@@ -320,6 +322,13 @@ takeover's line: 9,110 us on the unit.
 Seen by eye on the unit on key `7c90ab82b7b8` (2026-11-20): B's picture holds through the
 download and the kernel's start and goes straight to the program's view, with no blank and no
 change of brightness, at the default level throughout.
+
+On the unit again on 2026-12-05, a restart through the installed loader (`386283b6`) into the
+utility variant of key `488803d9aad8`: the video PLL kept at 0.000 s, simpledrm on the
+framebuffer at 0.294 s, the IPU's display kept at 0.296 s, imx-drm bound at 0.80 s, the
+program's mode set at 1.682 s and the takeover at 1.768 s, its reset 8,419 us;
+`/chosen/framebuffer`'s status read `okay`. By the owner's eye across that restart: no dark
+interval and no change of brightness.
 
 The backlight, as found on the way: pwm-backlight's probe applied a duty of zero to a PWM it
 found running before applying the level (changed: a PWM found enabled keeps its duty through
@@ -362,10 +371,60 @@ unit on 2026-11-20 a write of 200 where 159 stood, by xzii's supervisor about a 
 the boot, left the panel dimmer, with the PWM's registers exactly as set: that step was a
 rise of duty from 64 % to 81 %, near stock's setting 2. The record of that day also says the
 panel stayed dimmer than at either level until the backlight had been switched fully off and
-on; whether the table accounts for that too has not been looked at. That write went with
-xzii, and nothing in zlktr-xz's supervisor, program or root writes the level. Not yet seen on
-the unit with the table as it is now (`kernel.backlight`): the light rising with the level,
-a step while lit, and whether a start with the backlight off needs stock's enable pulse.
+on; with the table as it is now a step while lit shows nothing of the kind. That write went
+with xzii, and nothing in zlktr-xz's supervisor, program or root writes the level.
+
+Seen on the unit on 2026-12-05 by the owner's eye, with the table as it is now: at levels 10,
+20, 42, 89, 159 and 248 the light rises with the level, each step taking while lit; and from
+off (level 0, the enable line low for 3 s) the light comes back at once at the level asked,
+at 89 and at 248, with no flicker. So the enable line's single rising edge starts the LED
+driver, and stock's pulse (high 2 ms, low 50 ms, high) is not needed. A start with the panel
+dark at the jump has not occurred on the unit: the loader lights it.
+
+### Page flips
+
+A program flips by committing a new buffer to the plane and waiting for the flip's event.
+What the unit's IPU does with the commit, measured on 2026-12-05 by reading channel 23's
+buffer-ready bits and current-buffer bit through `/dev/mem` around each event (`xzt flips`,
+`xz/tests/emu/guest/xzt.zig`, run by the kernel position; the outputs are kept with that
+day's rollout record, `unit-probe`):
+
+| What | When |
+|---|---|
+| The end-of-frame interrupt | once the frame's last data has been read. The event's time is taken in its handler, tens of microseconds later |
+| A ready buffer taken | 0.48 ms after that interrupt, in the blanking: the ready bit clears and the current buffer changes in one step, 468 to 485 us after the event's time for every flip committed in mid-frame. The reference manual does not give the delay |
+| A commit inside those 0.48 ms | taken in that same blanking; its event still comes at the next frame's end |
+
+A flip's event goes out at the first frame's end after its commit, and the driver orders the
+two by counting. The interrupt has a handler of its own in interrupt context, never masked
+for the thread, that counts each frame's end; the commit notes the count as it arms the
+event, after the planes are written; the handler that does the work, a thread under
+`PREEMPT_RT`, sends the event only once the count has moved. The interrupt is on only while
+vblanks are wanted, and a frame's end from while it was off is dropped as it is switched on.
+Upstream sends the event from whichever run of the handler finds it armed: a refresh early
+when the thread runs late, or when a frame's end from before the commit is delivered after
+it.
+
+| On the unit, 2026-12-05 | Without the changes (key `667da93315fd`) | With them (keys `488803d9aad8` and `d69f3a776058`) |
+|---|---|---|
+| The deck's draw line | 61.5 frames a second, none repeated, commit to shown 15,998 us | 61.6 frames a second, none repeated, commit to shown 15,989 to 16,003 us |
+| 200 flips one after another | none early | none early |
+| 20 flips asked 1.6 ms after a frame's end whose thread was kept from running for 0.6 of a frame | 20 early: the event 8.2 to 8.4 ms after the flip was asked, the buffer taken 6.8 to 6.9 ms after the event | none: the event 14.6 ms after the flip was asked, the buffer taken 0.47 to 0.49 ms after it |
+| 10 flips with the thread kept from running across two frames' ends | 10 early | none |
+| 10 flips, each after 400 ms with the interrupt off | 10 early, the buffer taken 5.9 ms after the event | none |
+
+A first change held the event while a ready bit stood (key `b430ae7172f1`, since reverted).
+The handler always looks before the 0.48 ms have passed, so every event waited a frame more:
+31 frames a second on the unit, every frame shown twice, commit to shown 32,250 us. xz-emu's
+IPU then took the buffer with the interrupt, and every case passed on it; since xz-emu
+`1a48cc9` it takes the buffer 0.48 ms later, and `display.vblank` fails on that key.
+
+The display's interrupt threads may run where interrupts are sent (processors 0 and 1), not
+on the isolated one. The interrupt core gave the thread of a chained domain's interrupt no
+affinity at all (the `genirq` change above), which left the IPU's, the link buses' and the
+touch controller's threads on every processor. On the unit on key `d69f3a776058`, of 31
+interrupt threads: 22 on processor 0, 8 on 0-1 (those), and SDMA's on 3, where zlktr-xz's
+supervisor puts the audio interrupt.
 
 ## Behaviour
 
@@ -427,7 +486,7 @@ The fully pre-emptible kernel costs 4 KB over the pre-emptible one.
 |---|---|
 | The build's own report | every fragment option is in the final configuration, or the build stops; `link.zig`'s host tests pass |
 | `xz/drivers.py` at the build, its `drivers.json` read by the emulator case `drivers.release` | the release kernel holds a driver for each of the 100 devices the deck's tree enables, or the device is listed with why it needs none |
-| The kernel's emulator cases, `uv run --project xz xzemu KEY` ([emu-cases](../notes/emu-cases.md)): a key's utility and recovery kernels on xz-emu's machine with a test root built here | on key `b430ae7172f1`, 2026-12-04, 67 of 68 passed: the boot on the tree's own command line, every enabled device bound or listed, the PMIC's rails, every variant's configuration, NAND and its correction and faults (UBI marks a failing block bad and keeps the data), fuses, temperature, the graphics supply's domain, timers on the isolated core, tracing, the watchdog's reset, a panic's restart in 10 s, both power-offs, the recovery kernel's console kept in ramoops, the display's mode set and flips, a flip's event against the IPU's ready bits, the backlight's levels, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. Failed: `boot.log-clean`, five lines at warning or above (`kernel.log-warnings`) |
+| The kernel's emulator cases, `uv run --project xz xzemu KEY` ([emu-cases](../notes/emu-cases.md)): a key's utility and recovery kernels on xz-emu's machine with a test root built here | on key `d69f3a776058`, 2026-12-05, against xz-emu `1a48cc9`, 70 of 71 passed: the boot on the tree's own command line, every enabled device bound or listed, the PMIC's rails, every variant's configuration, NAND and its correction and faults (UBI marks a failing block bad and keeps the data), fuses, temperature, the graphics supply's domain, timers on the isolated core, every interrupt thread on the interrupts' processors, tracing, the watchdog's reset, a panic's restart in 10 s, both power-offs, the recovery kernel's console kept in ramoops, the display's mode set, a frame a refresh under a flipping client, a flip's event against the IPU's ready bits (at rest, with its thread kept from running, and after the interrupt was off), the backlight's levels, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. Failed: `boot.log-clean`, five lines at warning or above (`kernel.log-warnings`) |
 | `xz/pads.py --check` | all 182 pads of the XZ table and the 15 NAND pads are in the tree: 48 with the stock table's value, 2 with the unit's where it differs, and 147 that the stock table leaves to the boot loader stated |
 | xzii's archived `unit_capture/registers/compare_dts.py`, with the registers read off a unit (to come here: `kernel.register-reader`) | the built tree's mux mode, input select and pad value equal the unit's on all 189 pins of enabled devices; none is left alone |
 | On the unit, by probes run from RAM | SDMA on its ROM scripts (the SDMA and SPI changes): no warning or error line; SDMA holds transmit and receive for each SSI and no ECSPI holds a channel; both DSP links take silence, alone and together from two real-time threads, with no underrun and one SDMA interrupt a period. Every enabled device has its driver, with no deferred device. The log is not free of lines at warning level or above, as an earlier reading with a `dmesg` option this busybox lacks had it: twelve were read on key `a897c633fe69` (`kernel.log-warnings`). With the tree's policy words, core 3 is isolated and without a tick and every device interrupt is on cores 0 and 1. The twelve key LEDs are the keys the tree names. The touch controller reports raw X, Y and pressure 0 to 4095, X running right to left and Y top to bottom, about every 7 ms while touched, matching the stock program's reads. The TUSB4020B driver releases the USB-A hub at start, and the hub and a stick behind it appear with nothing run. The vblank change: the flip event's sequence rises by one a flip, and a refresh is 16.24 ms with the LVDS clock from the video PLL |
@@ -462,7 +521,7 @@ Those taken across the system while the deck's project was xzii are in its
 | The release kernel has never booted: the emulator needs the utility fragment, and the unit runs the utility variant. Unpack time with xz on the Cortex-A9, and whether `-Os` costs anything that matters, are **to measure** there | |
 | The logical volume manager (device mapper) was considered and is undecided; it is not in the configuration | |
 | On the unit, by xz-uboot's record: the recovery FIT starts through the loader by TFTP and from kernel slot B (`ebf48928`); the `utility` FIT starts by TFTP. The `release` variant has not started as a FIT | `kernel.loader-handoff` |
-| `ASSUMED` in the tree: the glass size, the backlight enable pulse (`kernel.backlight`), `PNL_REQ` polarity (it read low throughout on the unit and was never seen asserted), PMIC rail use. The touch plate's values are stock's, and the raw readings match stock's ([How it is checked](#how-it-is-checked)) | `kernel.dts-assumptions` |
+| `ASSUMED` in the tree: `PNL_REQ` polarity (it read low throughout on the unit and was never seen asserted), PMIC rail use. The touch plate's values are stock's, and the raw readings match stock's ([How it is checked](#how-it-is-checked)) | `kernel.dts-assumptions` |
 | The sound card's gaps (the codec driver unseen on the unit, what the DSP receives, the links' clocking, first sound, the wake from the device, a stopped clock) are in [audio](../../audio/spec/README.md#gaps) | its `status.toml` |
 | The SDMA interrupt lands on core 0 on the unit (343 of 343); stock keeps its audio SDMA interrupt on core 3, the audio core here too. zlktr-xz's supervisor now puts the audio interrupt at FIFO 85 on core 3 at its start (its supervisor spec, The start, step 8); not measured on the unit | zlktr-xz's supervisor |
 | The twelve key LEDs are on or off: the tree gives each line to `leds-gpio` (brightness 0 or 1), as stock drives them (it rewrites every line about every 20 ms with its present value; USB 1 and MIDI blink at about 247 ms). A key that is off still glows faintly. The program will want three levels a key (off, dim, full), each on its own and changed within a frame, as a brightness range on each LED class device | `kernel.key-led-levels` |

@@ -31,7 +31,7 @@ with its property.
 | Part | What it is, and how it is pinned |
 |---|---|
 | BusyBox | Alpine's `busybox-static` 1.38.0-r9 for armv7 (`https://dl-cdn.alpinelinux.org/alpine/v3.25/main/armv7/busybox-static-1.38.0-r9.apk`), a static PIE built with musl, checked against the SHA-256 in `xzemu/guest.py` before anything of it is used. A published binary of a stated version, with the applets the cases use (`mount`, `ifconfig`, `route`, `nanddump`, `nandwrite`, `od`, `base64`, `dd`, `nc`, `poweroff`, `reboot`) and no build of our own to keep. A new revision is a new pin, URL and SHA-256 together |
-| `xzt` | `guest/xzt.zig`, one static program built with `~/.local/bin/zig` for `arm-linux-musleabihf`, a verb for each thing a shell cannot do: the agent; the link nodes (records, writes, poll, the short read, the second reader, the 310-frame sequence); the outputs call; device events; input events; a spidev transfer; UBI volumes and direct writes; sleeps pinned and `SCHED_FIFO`; the watchdog; a DRM mode set and page flips; flips against the IPU's buffer-ready bits, with the display's interrupt thread held back; a PCM stream by ALSA's ioctls |
+| `xzt` | `guest/xzt.zig`, one static program built with `~/.local/bin/zig` for `arm-linux-musleabihf`, a verb for each thing a shell cannot do: the agent; the link nodes (records, writes, poll, the short read, the second reader, the 310-frame sequence); the outputs call; device events; input events; a spidev transfer; UBI volumes and direct writes; sleeps pinned and `SCHED_FIFO`; the watchdog; a DRM mode set and page flips; flips against the IPU's buffer-ready and current-buffer bits read through `/dev/mem`, at rest, with the display's interrupt thread kept from running, and after the interrupt was off (the same verb is the probe run on the unit); a PCM stream by ALSA's ioctls |
 | `init` | `guest/init`: the file systems (proc, sys, devtmpfs, tmpfs, debugfs, tracefs, pstore), `10.0.2.15` on `eth0` with `10.0.2.2` as the way out (QEMU's user network), the agent. It exits when `/tmp/panic` exists, which panics the kernel: the panic case's way in, since the kernel has no sysrq |
 
 ## The cases
@@ -102,6 +102,7 @@ with its property.
 | `pd.off-when-idle` | off when neither graphics core is used, on again for the next use |
 | `pd.untouched-off` | no graphics core register is touched while its supply is off |
 | `timers.isolated-wake` | a thread alone on core 3 at real-time priority, sleeping one period at a time, wakes on time |
+| `irq.threads-placed` | every interrupt thread may run only where the kernel's interrupts are sent (the command line's `irqaffinity`), the threads of a chained domain's interrupts included: none on the isolated processor |
 | `probing.kprobe` | a kprobe event counts a function's calls through tracefs and the kernel goes on |
 | `probing.tracers` | the function tracer and the latency tracers are offered |
 
@@ -119,8 +120,10 @@ with its property.
 |---|---|
 | `display.bound` | the IPU, the LDB and the panel's backlight bind |
 | `display.scanout` | a mode set and a frame reach the IPU's scan-out |
-| `display.vblank` | the flip event's sequence rises by one a flip, at the panel's rate |
-| `display.flip-taken` | a flip's event does not come before the IPU takes the flip's buffer: after the event the channel's buffer-ready bits and current-buffer bit, read from the IPU's registers through `/dev/mem`, show the buffer taken within a quarter of a frame, for 20 flips at rest and for 20 asked just after a frame's end whose interrupt thread has not yet run (every processor it may run on is kept busy above it until after the flip, and the flip is a commit made in the case's own thread). The quarter of a frame is there because the unit's IPU takes the buffer some time after its end-of-frame interrupt (`kernel.flip-early`); xz-emu's takes it at the frame's end. It fails while the early event stands: on key `667da93315fd` all 20 held flips, the buffer taken 5.4 to 6.3 ms after the event |
+| `display.vblank` | a client that flips at every event is shown a frame a refresh: 60 flips, the event's sequence rising by one a flip, the events a frame apart and as far apart in time as their sequence says. A flip the client itself asked for more than half a frame after the event before it is not held against the kernel; more than six and the run says nothing |
+| `display.flip-taken` | a flip's event does not come before the IPU takes the flip's buffer: the channel's buffer-ready bits, read from the IPU's registers through `/dev/mem` after the event, are never seen set more than a quarter of a frame after it (the IPU takes a buffer 0.48 ms after the frame's end). 20 flips at rest, and 20 asked just after a frame's end whose interrupt thread has not yet run: every processor it may run on is kept busy above it until after the flip, and the flip is a commit made in the case's own thread. A held flip the case came to ask too late made no race and is void; most must make it |
+| `display.flip-starved` | the same with the interrupt thread kept from running across two frames' ends, the flip asked after the second: 10 flips |
+| `display.flip-idle` | the first flip after the display's interrupt was off: 10 flips, each after 400 ms of nothing with DRM's vblank-off delay at 50 ms for the case. A frame's end from that time is not taken for one that followed the flip |
 | `backlight.levels` | the backlight's levels rise with the light, the PWM's duty falling: with the display on the default level is a sample of 846 of 1320 counts (64 %, stock's setting 3), the top level a duty of nothing, level 10 a sample of 1266 (96 %, stock's dimmest); level 0 is the PWM off and the enable line low |
 | `touch.reports` | a touch set on the model reports X, Y and pressure as set |
 | `touch.release` | a release reports BTN_TOUCH 0 with pressure 0, after at most one report from the reading it fell inside: xz-emu's touch changes at once, so that reading's four conversions straddle it and its pressure is anything up to the full (seen 3300 and 1944) |
@@ -145,19 +148,27 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
-## On key b430ae71
+## On key d69f3a77
 
-`b430ae7172f1…` (the key of commit `b779ab50`; built before that commit was rebased onto the
-branch, from the same inputs), 2026-12-04, every case, on xz-emu's QEMU build of that day: 67 passed and 1 failed in 171 s,
-the host's load 2.7 at the start. The failure is `boot.log-clean`: five lines at warning or
-above. Four are of the kinds `kernel.log-warnings` names from the unit (the L2 cache's aux
-control, two `usb_phy_generic` dummy supplies, kernel memory protection not selected); the
-fifth is `ci_hdrc ci_hdrc.0: no supported roles`, from the ChipIdea controller whose device
-port the machine does not model (`drivers.bound` lists it). That task settles them. The three
-`imx-drm` lines of key `667da93315fd` (planes with alpha and no blend mode) are gone: the
-planes have the property.
+`d69f3a776058…`, 2026-12-05, every case, on xz-emu `1a48cc9` (its IPU takes a flipped buffer
+0.48 ms after the frame's end, as the unit's does): 70 passed and 1 failed in 220 s, the
+host's load 3.7 at the start. The failure is `boot.log-clean`: five lines at warning or above.
+Four are of the kinds `kernel.log-warnings` names from the unit (the L2 cache's aux control,
+two `usb_phy_generic` dummy supplies, kernel memory protection not selected); the fifth is
+`ci_hdrc ci_hdrc.0: no supported roles`, from the ChipIdea controller whose device port the
+machine does not model (`drivers.bound` lists it). That task settles them.
 
-This key holds the first change for the flip event, since backed out: it passed
-`display.flip-taken` here and cost every flip a refresh on the unit (`kernel.flip-early`).
-New on this key too: `backlight.levels`, level 89 a sample of 846 of 1320, level 248 of 0, level 10 of 1266, level
-0 the PWM off and the enable line low.
+What the display and interrupt cases show on other keys, against the same xz-emu:
+
+| Key | What it is | Cases that fail |
+|---|---|---|
+| `e2ce2909918f` | no change for the flip event | `display.flip-taken` (19 or 20 of 20 held flips early), `display.flip-starved` (9 or 10 of 10), `display.flip-idle` (6 to 9 of 10), `irq.threads-placed` (6 of 28 threads allowed on processors 0-3) |
+| `b430ae7172f1` | the first change, which halved the rate on the unit | `display.vblank` (55.2 frames a second, seven flips taking two refreshes), and the flip cases. On xz-emu's earlier model, which took the buffer with the end-of-frame interrupt, every case passed on it |
+| `488803d9aad8` | the flip changes without the interrupt core's | `irq.threads-placed` |
+
+These are timing cases on an emulated machine: on a host busy enough to keep the guest from
+running they can fail on any key (a start-line load above about 6 has done it). The flip cases
+therefore go by readings, a ready bit seen set too long after the event and not the time
+the case came to look, and set aside a held flip they came to ask too late; `display.vblank`
+sets aside a flip its client asked late. On the unit the same probe needs none of that: its
+times repeat to within microseconds (kernel spec, Page flips).
