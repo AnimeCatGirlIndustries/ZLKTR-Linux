@@ -1,0 +1,128 @@
+# The power controller's protocol
+
+What the power controller (the `power` node: an M16C/64A on the standby rail) does with what
+the SoC sends it, and what it answers. This is the one statement of it: the driver
+(`drivers/misc/mculink/`), the emulator's model and zlktr-xz's program follow it and do not
+restate it.
+
+Where each statement comes from is marked:
+
+| Mark | Evidence |
+|---|---|
+| FW | the controller's firmware, read statically on 2026-12-05: [`../xz-vault/runs/xz-linux/20261205-erp-firmware-read/`](../../../../../xz-vault/runs/xz-linux/20261205-erp-firmware-read/) (its `README.md`; the routines' addresses are kept there, with the listing) |
+| SM | the service manual: RRV4698 p. 20 (the start and fault charts), RRV4699 (schematics), in [`../xz-vault/manuals/pioneer-dj/xdj-xz/`](../../../../../xz-vault/manuals/pioneer-dj/xdj-xz/) |
+| TR | a trace or a sitting on the unit, named where used |
+| HOST | zlktr-xz's static review of the stock host program (2026-11-24) |
+| INF | inferred; the reason is given |
+| NK | not known |
+
+Offsets are this driver's wire order, decimal, from 0.
+
+## The transfer
+
+| | | |
+|---|---|---|
+| The far end | a clock-synchronous serial port with the SoC's clock, most significant bit first; the chip select frames a transfer: after it has been high for about 0.4 ms the controller arms the next one. A transfer cut short is thrown away at the next arming | FW |
+| Length | 116 bytes in; the reply's bytes go out as they are clocked, the first 36 written by the controller | FW, TR |
+| The check, both ways | CRC-16/X-25; sent: over 0 to 111, at 112 and 113, high byte first, 114 and 115 not read; reply: over 0 to 31 at 32 and 33 | FW, TR |
+| A frame whose check fails | dropped whole: nothing in it is used, nothing is counted, the state before it stands. A frame of zeros is such a frame | FW |
+| No frames at all | nothing: there is no time-out on the link. The controller neither mutes, nor resets the SoC, nor powers down because the SoC is quiet | FW; TR (`kernel.stock-stop`) |
+| The SoC's reset | not seen by the controller: a warm reset, a watchdog reset and a kexec change none of its state. It holds the SoC's reset line only at its own start and power-down | FW |
+
+## The frame the SoC sends
+
+| Bytes | Field | Values | |
+|---|---|---|---|
+| 0 to 51 | deck 1's lights | 0 to 47: 48 levels, one a light (the pads and the grid of lights); 48: not read; 49: eight on/off flags, lights on the deck's two scanned lines; 50: not read; 51 bit 0: one more such light. Every one drives a light and nothing else | FW; SM (the nets); HOST (the two blocks) |
+| 52 to 103 | deck 2's lights | the same | FW |
+| 104 bit 0 | the standby light (the light of the second key, shared with REC) | the pin is driven to the bit's inverse; which value lights it: 1, by the firmware lighting it with the pin low in standby | FW; the sense INF |
+| 105 bits 7 and 6 | a level for the lights | stock sends `80` in every running frame | FW; TR |
+| 106, 107 | not read | | FW |
+| 108 | a mode for the controller's request and write lines | 0 as stock runs; 1 to 5 move those lines (used around updates) | FW |
+| 109 bit 0 | the request to release the analogue mute | 1: requested. Read only when the byte changes | FW; HOST ("mute off") |
+| 110 | `55`: the controller blanks its lights and enters its firmware update | never sent by this driver | FW |
+| 111 | `53`: power down. Any other value but 0 is latched and makes the controller deaf to a later `53` from the SoC until its next power-down by the switch or a fault | never sent but in the last frame | FW; TR (the last frame) |
+
+Light data (0 to 103) is ignored for the first 7 s after the controller starts the machine,
+during which it lights everything itself, and while a switch-off is waiting. FW.
+
+The frames stock sends, against these fields (TR:
+[`../xz-vault/sittings/20261124-stock-cold-start/start.trace.gz`](../../../../../xz-vault/sittings/20261124-stock-cold-start/),
+read again on 2026-12-05): its first transfer, 10.89 s after its kernel starts, is 36 bytes
+of zeros; from 11.00 s every frame passes its check and already carries byte 109 = `01`,
+the settled lights, 105 = `80`; the one thing that moves afterwards is byte 51 bit 0, on and
+off every quarter second until 17.08 s, then on. So stock asks for the release in its first
+frame and the controller times it. Stock's frame after the switch goes off has the lights
+dark (level 1 in every fourth level, no flag) and 109 still `01`; its last frame is zeros but
+109 = `01` and 111 = `53`.
+
+## The reply
+
+| Bytes | Field | |
+|---|---|---|
+| 0 to 1, 12 to 13 | two 16-bit values, high byte first | FW; what they measure NK |
+| 2 to 5, 14 to 17 | analogue readings, 16 bits each, high byte first | FW |
+| 6 to 11, 18 to 23 | keys; 7 and 19 are the eight pads of each deck, decided by level | FW |
+| 24 bit 0 | the second key (standby and wake), pressed, after 20 ms | FW; HOST (a key event) |
+| 25 bit 0 | one more key | FW; which NK |
+| 26 | 0 | FW |
+| 27 bit 0 | the power switch: 1 on | FW; TR |
+| 28 to 29 | `01 00` | FW |
+| 30 to 31 | 0 | FW |
+| 32 to 33 | the check | FW; TR |
+
+No byte reports the mute, the main supply, a fault or the controller's state. FW.
+
+## Its states
+
+| State | Is | Leaves on |
+|---|---|---|
+| standby | the main supply off, the mute closed, the link off. After a power-down asked with the switch on, or a fault: the standby light lit (a fault: blinking every 125 ms) | the switch off then on; with the switch on, the second key |
+| starting | the supply on, the resets held about half a second, then released; the link armed | the resets released |
+| running, muted | the link answered; the mute closed. A 10 s timer runs from the resets' release | the timer out and the release requested (109 bit 0 in an accepted frame) |
+| running, release pending | a 2 s timer runs; byte 109 is no longer read | the timer: the mute opens |
+| running, released | the mute open | only a power-down |
+| ending | the link off, the lights blanked, the mute closed at once; 310 ms later the supply goes and the resets are held | standby |
+
+FW throughout; the two-second wait after the request is also the service manual's start
+chart (SM).
+
+## The mute
+
+The line is `ERP_xAMUTE`: high, the mute is off; low, on (SM, the audio board's mute
+circuit). It is the controller's pin 100 (SM, RRV4699 UCOM 1/3), the pin the firmware
+drives as below. The audio board's circuit takes a second net, `MAS_VR_MUTE` (high: the
+master mute on): no microcontroller drives it; it is a comparator on the master level
+knob, which mutes with the knob at its least (SM). The controller has no other output on
+the audio path: no amplifier enable, relay, converter reset or rail enable (SM); what else
+it can do to the sound is the main supply and the resets.
+
+| When | The line | |
+|---|---|---|
+| The controller's own start; the main supply coming on | low | FW |
+| Running, muted: any frame, accepted or not, or none | low | FW |
+| The release | high 2 s after the first accepted frame with 109 bit 0 set that arrives once 10 s have passed since the resets' release; so: the later of (release of the resets + 10 s) and the request, plus 2 s | FW; SM |
+| Released: an accepted frame with 109 bit 0 clear, or with the lights dark | no change: nothing the SoC sends closes it again | FW; SM (the light fields reach lights only). On the unit the dark-lights frame standing was heard as silence (TR, 2026-11-20; 2026-12-05), which the controller does not explain: [the audit](../notes/power-controller-audit.md#what-closes-the-mute) |
+| A supply fault | low after 4 ms of the fault input; back as it was if the input recovers; after 50 ms the power-down | FW; SM |
+| A power-down: byte 111 = `53` accepted, or the switch off for 100 s with no `53`, or the switch off with no frame ever received | low at once, the supply off 310 ms later | FW |
+| In standby | low; 12.7 s after entering standby the firmware raises the pin with the supply off | FW; why NK |
+
+## The power switch, the second key, the power-down
+
+| | | |
+|---|---|---|
+| The switch goes off while running | reply byte 27 goes to 0, the lights are blanked, and the controller waits 100 s for `53`; then powers down by itself. With no frame ever received it powers down at once | FW; TR: the unit stayed up 81 s and went down on the last frame at 93 s |
+| The switch goes back on during that wait | a power-down, then the controller starts the machine again | FW |
+| `53` with the switch on | obeyed all the same: the machine powers down into standby with the standby light lit, and starts again on the second key or the switch off and on | FW. Not tried on the unit |
+| The second key while running | reported in reply byte 24; the controller does nothing of its own | FW |
+
+## What the driver does with this
+
+| The driver | Because |
+|---|---|
+| Composes the frame from fields (`PowerState` in `link.zig`): the two light blocks, the standby light, the release request; 105 = `80`; 108, 110, 111 zero | the fields above; stock's values for what it never varies |
+| Takes no written frame on this node (`EOPNOTSUPP`) | bytes 110 and 111 |
+| Unheld (from binding; whenever no file is open for writing): an accepted frame, the release not requested, the lights dark as stock sends them | zeros are dropped, so they said nothing; a controller still muted stays muted, and a program that died leaves nothing asked |
+| Held: its holder's fields | |
+| Ending (a restart, a kexec, a halt): the unheld frame, held on the link for 310 ms before any device is shut down | the controller's own time between closing its mute and removing the supply; on the unit a stop with the outputs down 245 ms before the last frame was silent, a reset 90 ms after "down" popped |
+| The kernel's power-off: the last frame (109 = `01`, 111 = `53`) on every transfer | stock's; the controller closes the mute itself, 310 ms before the supply goes |
