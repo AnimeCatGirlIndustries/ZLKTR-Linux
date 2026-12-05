@@ -256,6 +256,8 @@ pub const Pace = struct {
     tx_pending: bool = false,
     /// When the pending frame started waiting.
     tx_since_ns: u64 = 0,
+    /// When the last transfer started: a polled device's period runs from it, as stock's
+    /// timer, re-armed before each transfer, runs from one start to the next.
     last_transfer_ns: ?u64 = null,
     timeout_reported: bool = false,
 
@@ -299,11 +301,11 @@ pub const Pace = struct {
         return .{ .wait = null };
     }
 
-    /// A transfer ended at `now`; `sent` is whether it carried the waiting frame and worked,
-    /// so the frame has gone out and the slot is free. A gated device then waits for its
-    /// line to go away or be asserted anew.
-    pub fn transferred(p: *Pace, now: u64, sent: bool) void {
-        p.last_transfer_ns = now;
+    /// A transfer that started at `start` has ended; `sent` is whether it carried the waiting
+    /// frame and worked, so the frame has gone out and the slot is free. A gated device then
+    /// waits for its line to go away or be asserted anew.
+    pub fn transferred(p: *Pace, start: u64, sent: bool) void {
+        p.last_transfer_ns = start;
         p.armed = false;
         if (sent) p.tx_pending = false;
         p.timeout_reported = false;
@@ -566,7 +568,7 @@ pub const Link = struct {
     pub fn done(l: *Link, ok: bool, rx: []const u8, start: u64, edge: u64, after: u64) Done {
         // the waiting frame has gone out only if this transfer carried it and worked; a frame
         // written during the transfer, or one whose transfer failed, still waits
-        l.pace.transferred(after, ok and l.carrying);
+        l.pace.transferred(start, ok and l.carrying);
         if (ok and l.carrying and l.power and l.state_sent_ns == null) l.state_sent_ns = after;
         l.carrying = false;
         if (!ok) {
@@ -614,7 +616,8 @@ pub const Link = struct {
     }
 
     /// The partial transfer `step` asked for went out (or failed: then it is asked for again
-    /// by the next slipped replies).
+    /// by the next slipped replies). It is one word of a few bits, so its end stands for its
+    /// start in the period.
     pub fn realigned(l: *Link, ok: bool, after: u64) void {
         l.pace.transferred(after, false);
         if (!ok) {
@@ -996,10 +999,11 @@ test "a gated line that never goes away after a transfer stalls: clocked once mo
     var l: Link = .{};
     l.init(mixer, 0);
     var tx: [max_frame]u8 = undefined;
-    try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(0, true, &tx));
-    _ = l.done(true, &replyOf(mixer, 8), 0, 0, ms);
-    // asked again and again with the line held: idle until the stall, no transfer, no spin
-    for ([_]u64{ ms, 2 * ms, 100 * ms, ms + stall_ns - 1 }) |t|
+    try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(ms, true, &tx));
+    _ = l.done(true, &replyOf(mixer, 8), ms, 0, 2 * ms);
+    // asked again and again with the line held: idle until the stall, counted from
+    // the transfer's start: no transfer, no spin
+    for ([_]u64{ 2 * ms, 3 * ms, 100 * ms, ms + stall_ns - 1 }) |t|
         try testing.expectEqual(Link.Step{ .idle = ms + stall_ns }, l.step(t, true, &tx));
     try testing.expectEqual(@as(u64, 0), l.stalls);
     try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(ms + stall_ns, true, &tx));
@@ -1007,7 +1011,7 @@ test "a gated line that never goes away after a transfer stalls: clocked once mo
     try testing.expect(l.stalled);
     _ = l.done(true, &replyOf(mixer, 8), ms + stall_ns, 0, 2 * ms + stall_ns);
     // and again only after as long
-    try testing.expectEqual(Link.Step{ .idle = 2 * ms + 2 * stall_ns }, l.step(3 * ms + stall_ns, true, &tx));
+    try testing.expectEqual(Link.Step{ .idle = ms + 2 * stall_ns }, l.step(3 * ms + stall_ns, true, &tx));
     try testing.expectEqual(@as(u64, 1), l.stalls);
     // the line goes away and comes back: a transfer at once, no stall counted
     _ = l.step(4 * ms + stall_ns, false, &tx);
@@ -1021,6 +1025,16 @@ test "a polled device transfers at once and then every period, line or no line" 
     p.transferred(7 * ms, false);
     try testing.expectEqual(Pace.Action{ .wait = 9 * ms }, p.decide(8 * ms));
     try testing.expectEqual(Pace.Action.transfer, p.decide(9 * ms));
+}
+
+test "a polled device's period runs from a transfer's start, as stock's: a 1 ms transfer is followed by the next 2 ms after the first began" {
+    var l: Link = .{};
+    l.init(panel, 0);
+    var tx: [max_frame]u8 = undefined;
+    try testing.expectEqual(Link.Step{ .transfer = 20 }, l.step(10 * ms, false, &tx));
+    _ = l.done(true, &replyOf(panel, 1), 10 * ms, 0, 11 * ms);
+    try testing.expectEqual(Link.Step{ .idle = 12 * ms }, l.step(11 * ms, false, &tx));
+    try testing.expectEqual(Link.Step{ .transfer = 20 }, l.step(12 * ms, false, &tx));
 }
 
 test "a frame written to a gated device waits for its line; a line that never comes is reported once" {

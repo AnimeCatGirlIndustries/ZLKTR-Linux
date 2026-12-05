@@ -238,16 +238,23 @@ def gap_range(ctx, label, sending=False):
 
 @case("link.polled-rate")
 def link_polled_rate(ctx):
-    """The polled two are asked every 2 ms, never faster."""
+    """The polled two are asked every 2 ms from one transfer's start to the next, as stock
+    paces them, never faster. The driver's record has each transfer's end, which is its start
+    and its duration: two ends can be closer than 2 ms when the first transfer took longer,
+    so the record is asked for a mean of 2 ms or more between ends and no two ends within
+    1 ms (two transfers inside one period), and the count for no more than a period's."""
     rebind(ctx, *POLLED)
     time.sleep(0.5)
     asked, seconds = rates(ctx, POLLED)
     periods = seconds / 0.002
     # the gaps between transfers, from the kernel's own record of when each ended
-    gaps = {label: gap_range(ctx, label)[0] for label in POLLED}
-    ok = all(periods * 0.5 <= c <= periods + 2 for c in asked.values()) and all(g >= 2_000_000 for g in gaps.values())
-    return ok, (f"{asked} transfers in {seconds:.2f} s of the machine's time ({periods:.0f} periods); the shortest gap "
-                f"between two transfers' ends in the driver's record: " + ", ".join(f"{k} {v / 1e6:.3f} ms" for k, v in gaps.items()))
+    times = {label: [r[0] for r in first_records(ctx, label) if r[3]] for label in POLLED}
+    least = {label: min((b - a for a, b in zip(t, t[1:], strict=False)), default=0) for label, t in times.items()}
+    mean = {label: (t[-1] - t[0]) / (len(t) - 1) if len(t) > 1 else 0 for label, t in times.items()}
+    ok = all(periods * 0.5 <= c <= periods + 2 for c in asked.values()) \
+        and all(g >= 1_000_000 for g in least.values()) and all(v >= 1_990_000 for v in mean.values())
+    return ok, (f"{asked} transfers in {seconds:.2f} s of the machine's time ({periods:.0f} periods); between two transfers' ends "
+                f"in the driver's record, the shortest and the mean: " + ", ".join(f"{k} {least[k] / 1e6:.3f} and {mean[k] / 1e6:.3f} ms" for k in POLLED))
 
 
 @case("link.gated-pace")
