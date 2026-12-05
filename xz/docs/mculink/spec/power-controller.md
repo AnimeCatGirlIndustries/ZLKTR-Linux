@@ -39,9 +39,9 @@ Offsets are this driver's wire order, decimal, from 0.
 | 105 bits 7 and 6 | a level for the lights | stock sends `80` in every running frame | FW; TR |
 | 106, 107 | not read | | FW |
 | 108 | a mode for the controller's request and write lines | 0 as stock runs; 1 to 5 move those lines (used around updates) | FW |
-| 109 bit 0 | the request to release the analogue mute | 1: requested. Read only when the byte changes | FW; HOST ("mute off") |
+| 109 bit 0 | `bMuteOff` (the stock host's name): the request to release the analogue mute | 1: requested. Read only when the byte changes | FW; HOST |
 | 110 | `55`: the controller blanks its lights and enters its firmware update | never sent by this driver | FW |
-| 111 | `53`: power down. Any other value but 0 is latched and makes the controller deaf to a later `53` from the SoC until its next power-down by the switch or a fault | never sent but in the last frame | FW; TR (the last frame) |
+| 111 | the standby request (the stock host's name; its `goStandby` path): `53`: power down. Any other value but 0 is latched and makes the controller deaf to a later `53` from the SoC until its next power-down by the switch or a fault | never sent but in the last frame | FW; TR (the last frame) |
 
 Light data (0 to 103) is ignored for the first 7 s after the controller starts the machine,
 during which it lights everything itself, and while a switch-off is waiting. FW.
@@ -102,7 +102,7 @@ it can do to the sound is the main supply and the resets.
 | The controller's own start; the main supply coming on | low | FW |
 | Running, muted: any frame, accepted or not, or none | low | FW |
 | The release | high 2 s after the first accepted frame with 109 bit 0 set that arrives once 10 s have passed since the resets' release; so: the later of (release of the resets + 10 s) and the request, plus 2 s | FW; SM |
-| Released: an accepted frame with 109 bit 0 clear, or with the lights dark | no change: nothing the SoC sends closes it again | FW; SM (the light fields reach lights only). On the unit the dark-lights frame standing was heard as silence (TR, 2026-11-20; 2026-12-05), which the controller does not explain: [the audit](../notes/power-controller-audit.md#what-closes-the-mute) |
+| Released: an accepted frame with 109 bit 0 clear, or with the lights dark | no change: nothing the SoC sends closes it again | FW; SM (the light fields reach lights only). What was heard on the unit as the dark-lights frame muting (TR, 2026-11-20; 2026-12-05) is not the controller's doing: [the audit](../notes/power-controller-audit.md#what-closes-the-mute) |
 | A supply fault | low after 4 ms of the fault input; back as it was if the input recovers; after 50 ms the power-down | FW; SM |
 | A power-down: byte 111 = `53` accepted, or the switch off for 100 s with no `53`, or the switch off with no frame ever received | low at once, the supply off 310 ms later | FW |
 | In standby | low; 12.7 s after entering standby the firmware raises the pin with the supply off | FW; why NK |
@@ -124,5 +124,5 @@ it can do to the sound is the main supply and the resets.
 | Takes no written frame on this node (`EOPNOTSUPP`) | bytes 110 and 111 |
 | Unheld (from binding; whenever no file is open for writing): an accepted frame, the release not requested, the lights dark as stock sends them | zeros are dropped, so they said nothing; a controller still muted stays muted, and a program that died leaves nothing asked |
 | Held: its holder's fields | |
-| Ending (a restart, a kexec, a halt): the unheld frame, held on the link for 310 ms before any device is shut down | the controller's own time between closing its mute and removing the supply; on the unit a stop with the outputs down 245 ms before the last frame was silent, a reset 90 ms after "down" popped |
-| The kernel's power-off: the last frame (109 = `01`, 111 = `53`) on every transfer | stock's; the controller closes the mute itself, 310 ms before the supply goes |
+| A restart, a kexec, a halt: nothing | the controller cannot know of them and closes a released mute at nothing the SoC sends; the outputs stay as the last release left them |
+| The kernel's power-off: first the mixer's standby request and its "standby prepared" (the mixer then holds the DSP in reset: the mixer's firmware, [`../xz-vault/vendor/pioneer-dj/xdj-xz/extracted/v1.26-review-20261124/mixer-protocol-20261205/findings.md`](../../../../../xz-vault/vendor/pioneer-dj/xdj-xz/extracted/v1.26-review-20261124/mixer-protocol-20261205/findings.md)); then the last frame (109 = `01`, 111 = `53`) on every transfer until the supply goes | stock's order; the controller closes the mute itself, 310 ms before the supply goes, with its switch on too |

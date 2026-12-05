@@ -18,9 +18,9 @@ and today's sitting
 |---|---|---|
 | 1 | Zeros are not "muted". The controller drops a frame whose check fails, and zeros are one: from binding to the program's call the driver was saying nothing at all. After a warm reset the controller simply kept the state it had | fixed: an accepted frame from the first transfer (unheld) |
 | 2 | The release of the mute is one bit (byte 109 bit 0), timed by the controller itself (not before 10 s after it released the resets, then 2 s), and once released nothing the SoC sends closes it: only a power-down does. Both recorded frames carry that bit, and their other differences are lights, by the firmware and the schematic together. So "the wound-down frame mutes" is not something the controller does, though the unit was heard quiet with it | open, and to measure on the line: [below](#what-closes-the-mute) |
-| 3 | A program that died left the outputs asked up; a restart reset the SoC 90 ms after the program's "down", and popped | fixed: unheld again when the node's last writer closes; ending holds every restart, kexec and halt 310 ms with the unheld frame out, before any device is shut down |
+| 3 | A program that died left the outputs asked up; a restart reset the SoC 90 ms after the program's "down", and popped | unheld again when the node's last writer closes. For the reset: nothing the SoC can do closes a released mute, so the driver does nothing at a restart, a kexec or a halt (a 310 ms hold was built on key `09b4d2fb3f24` and removed) |
 | 4 | A frame written to the node could carry byte 110 = `55` (the controller's firmware update) or a byte 111 other than `53` (which blocks every later power-down from the SoC) | fixed: the node takes no written frame; the driver composes |
-| 5 | A power-off asked with the switch on is obeyed by the controller: the machine goes to standby (the standby light lit; back on the second key or the switch). The spec said the controller keeps the supply, and the driver's answer was to wait 3 s and restart; the emulator's model ignores the last frame with the switch on | the spec corrected; the driver's 3 s restart stays as the answer to a supply that does not go, and is not reached on the unit for this reason (by the firmware; not tried). The model is xz-emu's to change |
+| 5 | A power-off asked with the switch on is obeyed by the controller: the machine goes to standby (the standby light lit; back on the second key or the switch). The spec said the controller keeps the supply, and the driver's answer was to wait 3 s and restart; the emulator's model ignores the last frame with the switch on | fixed: the power-off is stock's order (the mixer's standby request and its answer, then the last frame until the supply goes), with no restart; xz-emu's model obeys the last frame with the switch on |
 | 6 | The second key is reply byte 24 bit 0; the standby light is sent byte 104 bit 0; neither had been read on the unit | the light is a field of the state call; the key reaches the program in the node's records. Both to see on the unit |
 | 7 | One transfer of zeros makes the mixer's reply drop byte 0 from `08` to `00`; it comes back about 0.74 s after the program's first frame (2.317 s today; 694 transfers on 2026-11-21). Silence does not drop it: the first reply after the loader's seconds still had `08`. Stock never clocks the mixer zeros | open: [below](#the-click-at-a-boot) |
 | 8 | The reply carries no acknowledgement of the mute, the supply or a fault: "in effect" can only be time since the frame went out | the outputs call's state read says asked and in effect, by that time |
@@ -31,11 +31,11 @@ and today's sitting
 |---|---|---|---|
 | Binding to the program's call | zeros every 2.8 ms | every frame dropped; its state as before the reset. Today's `power.first`: 3,363 transfers of zeros to 10.004 s, the reply the same 36 bytes throughout 45 s | the unheld frame from the first transfer |
 | The outputs call, up | stock's settled frame, whole | the release requested (if not yet released: the controller's own 10 s and 2 s); the lights lit | the same frame, composed; returns at once, `MCULINK_IOC_OUTPUTS_STATE` says when it is on the wire |
-| The outputs call, down | stock's wound-down frame | the lights dark; byte 109 still set, so by the firmware no change to the mute | the unheld frame (the lights dark and the request cleared); in effect 310 ms after it went out |
+| The outputs call, down | stock's wound-down frame | the lights dark; byte 109 still set, so by the firmware no change to the mute | the unheld frame (the lights dark and the request cleared); by the firmware it closes nothing once the mute was released |
 | A frame written to the node | sent as written | whatever it held, bytes 110 and 111 included | refused |
 | The program dies | the last frame stays | as it was | the unheld frame |
-| A restart, a kexec, a halt | the link stops at a frame's end, whatever stood on it | unchanged across the reset | the unheld frame, 310 ms, then the link stops at a frame's end |
-| The kernel's power-off | the last frame; 3 s; restart if the supply stays | mute closed at once, the supply off 310 ms later, with the switch on too | unchanged |
+| A restart, a kexec, a halt | the link stops at a frame's end, whatever stood on it | unchanged across the reset | the same: the controller cannot know |
+| The kernel's power-off | the last frame; 3 s; restart if the supply stays | mute closed at once, the supply off 310 ms later, with the switch on too | the mixer's standby request and "standby prepared" first, then the last frame until the supply goes; no restart |
 
 Across today's restart (`stop-lines.log`, `dmesg-after-restart.log`): the program's "down"
 at 286.4039 s, the restart asked at 286.5051 s, the watchdog's shutdown line at 286.5174 s:
@@ -112,15 +112,16 @@ On `/dev/mcu-power`; the frame is the driver's.
 | Call | |
 |---|---|
 | `MCULINK_IOC_OUTPUTS` `_IOW(0xd8, 1, int)` | 1 up, 0 down; returns at once |
-| `MCULINK_IOC_OUTPUTS_STATE` `_IOR(0xd8, 2, int)` | bit 0: what was asked; bit 1: in effect (up: on the wire; down: on the wire for 310 ms) |
+| `MCULINK_IOC_OUTPUTS_STATE` `_IOR(0xd8, 2, int)` | bit 0: what was asked; bit 1: a transfer has carried it |
 | `MCULINK_IOC_POWER_SET` `_IOW(0xd8, 3, struct)` | every field at once: `u8 lights[2][52]; u8 unmute; u8 standby_light; u8 reserved[2]` |
 | `MCULINK_IOC_POWER_GET` `_IOR(0xd8, 4, struct)` | the fields as they stand |
-| `MCULINK_IOC_OUTPUTS_WAIT` `_IOW(0xd8, 5, int)` | as the first, returning when in effect; for a caller that is leaving. `ETIMEDOUT` if the link carried nothing for 500 ms, `EINTR` |
+| `MCULINK_IOC_OUTPUTS_WAIT` `_IOW(0xd8, 5, int)` | as the first, returning when a transfer has carried it; for a caller that is leaving. `ETIMEDOUT` if the link carried nothing for 500 ms, `EINTR` |
 | `poll` | writable again once the state last set has gone out on the wire; on every node, once the frame last written has |
 | `write` | refused, `EOPNOTSUPP` |
 
-The driver's own states are three: unheld (nobody has the node open for writing), held
-(its holder's fields), ending (a reset under way). The machine's states (starting, running,
+The driver's own states are two: unheld (nobody has the node open for writing) and held
+(its holder's fields); at the kernel's power-off it sends the mixer's standby request and
+then the last frame. The machine's states (starting, running,
 standby, stopping) are the program's, built from these fields.
 
 What a node is sent after it is closed: the power controller, the unheld frame; the panel,
@@ -139,6 +140,9 @@ off frames first, and one that died leaves its lights until it is started again.
 - Its wait before "up": after a cold start the controller's own timing covers the first
   seconds; after a warm restart or a program restart only the program's settle does.
 - A power-off asked with the switch on ends in standby on the unit, not in a restart.
+- The mixer's standby request (its frame's byte 0 bit 7) is the driver's, at the kernel's
+  power-off only; the program never sends it at a stop or a restart, since the mixer then
+  holds the DSP in reset until a power cycle.
 
 ## To do on the unit
 
