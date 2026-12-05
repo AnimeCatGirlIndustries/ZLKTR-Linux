@@ -95,7 +95,7 @@ static const struct mculink_kind kind_jog = {
  */
 struct mculink_power_state {
 	__u8 lights[2][52];	/* the two decks' light blocks, sent bytes 0 to 51 and 52 to 103 */
-	__u8 unmute;		/* 1: the analogue mute's release is requested */
+	__u8 mute_off;		/* byte 109 bit 0, bMuteOff. 1: the analogue mute's release is requested */
 	__u8 standby_light;	/* 1: the standby light is lit */
 	__u8 reserved[2];	/* zero */
 };
@@ -517,10 +517,13 @@ static __poll_t mculink_poll(struct file *file, poll_table *wait)
  * The power controller's state, on its node only: its frame is composed by the driver from
  * these fields and is never written whole.
  *
- *   MCULINK_IOC_OUTPUTS        write an int: 1 up, 0 down; the file must be open for writing.
+ *   MCULINK_IOC_OUTPUTS        write an int: 1 up (bMuteOff set: the mute's release requested),
+ *                              0 down (bMuteOff cleared: the request taken back; it closes
+ *                              no mute the controller has released, the firmware has no
+ *                              request to mute). The file must be open for writing.
  *                              Returns at once: the frame is set and goes out with the next
  *                              transfer
- *   MCULINK_IOC_OUTPUTS_STATE  read an int: bit 0 what was asked (1 up), bit 1 set once a
+ *   MCULINK_IOC_OUTPUTS_STATE  read an int: bit 0 what was asked (bMuteOff, 1 up), bit 1 set once a
  *                              transfer has carried it to the controller. What the controller
  *                              then does is its own: it releases the mute 2 s after the
  *                              request and not before 10 s from its start, and once it has

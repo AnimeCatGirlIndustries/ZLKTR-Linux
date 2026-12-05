@@ -70,12 +70,6 @@ pub const mixer_standby_byte0: u8 = 0xa0;
 /// firmware writes the bit alone; the byte's other bits are not the switch.
 pub const switch_at = 27;
 pub const switch_bit: u8 = 0x01;
-/// The frame stock sends last, after which the power controller removes the supply: zeros
-/// but these two bytes, and the check over the first `last_frame_check_at` bytes.
-pub const last_frame_one_at = 109;
-pub const last_frame_mark_at = 111;
-pub const last_frame_mark: u8 = 0x53;
-
 /// The power controller's frame is composed here from named fields; the program never writes
 /// it whole. What each byte is comes from reading the controller's firmware and from stock's
 /// frames (xz/docs/mculink/notes/power-controller-audit.md); offsets are wire order.
@@ -83,9 +77,10 @@ pub const last_frame_mark: u8 = 0x53;
 ///   0..51, 52..103  the two decks' light blocks: 48 levels, a byte unread, eight on/off
 ///                   flags (49), a byte unread, one more flag (51 bit 0). The program's.
 ///   104 bit 0       the standby light (the one beside the second key, shared with REC)
-///   105 bits 7..6   the lights' level; stock sends 0x80 in every running frame
+///   105 bits 7..6   a level for the lights; stock sends 0x80 in every running frame
 ///   108             a mode for the controller's request and write lines: 0, as stock runs
-///   109 bit 0       the request to release the analogue mute. The controller releases it
+///   109 bit 0       bMuteOff (the stock host's name): the request to release the analogue
+///                   mute. The firmware has no request to close it. The controller releases it
 ///                   2 s after the first accepted frame that carries it, and not before 10 s
 ///                   after it let the SoC out of reset; once released, nothing in a frame
 ///                   closes it again: only the controller's own power-down does
@@ -100,9 +95,14 @@ pub const last_frame_mark: u8 = 0x53;
 pub const lights_len = 52;
 pub const power_frame_len = 116;
 pub const power_standby_light_at = 104;
-pub const power_level_at = 105;
-pub const power_level: u8 = 0x80;
-pub const power_unmute_at = 109;
+pub const light_level_at = 105;
+pub const light_level: u8 = 0x80;
+pub const mute_off_at = 109;
+/// The last frame, which stock sends at its power-off and after which the controller closes
+/// the mute and removes the supply 310 ms later: zeros but bMuteOff (1) and the power-down
+/// (0x53 at 111), with its check.
+pub const power_down_at = 111;
+pub const power_down: u8 = 0x53;
 
 /// A deck's lights dark, as stock sends them once the power switch is off: level 1 in every
 /// fourth of the 48 levels, no flag.
@@ -118,15 +118,16 @@ pub const lights_dark: [lights_len]u8 = blk: {
 pub const PowerState = extern struct {
     /// the two decks' light blocks, sent bytes 0..51 and 52..103
     lights: [2][lights_len]u8,
-    /// 1: the analogue mute's release is requested; 0: it is not
-    unmute: u8,
+    /// byte 109 bit 0, bMuteOff. 1: the analogue mute's release is requested; 0: it is not
+    /// (which does not close a mute the controller has released)
+    mute_off: u8,
     /// 1: the standby light is lit
     standby_light: u8,
     reserved: [2]u8,
 
     /// Unheld: the state the driver holds by itself, from binding and whenever no program
     /// holds the node open for writing. The mute's release not requested, every light dark.
-    pub const unheld: PowerState = .{ .lights = .{ lights_dark, lights_dark }, .unmute = 0, .standby_light = 0, .reserved = .{ 0, 0 } };
+    pub const unheld: PowerState = .{ .lights = .{ lights_dark, lights_dark }, .mute_off = 0, .standby_light = 0, .reserved = .{ 0, 0 } };
 };
 
 /// The power controller's frame for a state, with its check.
@@ -135,8 +136,8 @@ pub fn powerFrame(state: *const PowerState, out: *[power_frame_len]u8) void {
     @memcpy(out[0..lights_len], &state.lights[0]);
     @memcpy(out[lights_len..][0..lights_len], &state.lights[1]);
     out[power_standby_light_at] = @intFromBool(state.standby_light != 0);
-    out[power_level_at] = power_level;
-    out[power_unmute_at] = @intFromBool(state.unmute != 0);
+    out[light_level_at] = light_level;
+    out[mute_off_at] = @intFromBool(state.mute_off != 0);
     const c = crc16(out[0 .. power_frame_len - 4]);
     out[power_frame_len - 4] = @truncate(c >> 8);
     out[power_frame_len - 3] = @truncate(c);
@@ -425,7 +426,7 @@ pub const Link = struct {
     /// `writable` knows the state has gone out.
     pub fn setPower(l: *Link, state: PowerState, now: u64) void {
         l.state = state;
-        l.state.unmute = @intFromBool(state.unmute != 0);
+        l.state.mute_off = @intFromBool(state.mute_off != 0);
         l.state.standby_light = @intFromBool(state.standby_light != 0);
         l.state.reserved = .{ 0, 0 };
         l.state_sent_ns = null;
@@ -498,8 +499,8 @@ pub const Link = struct {
                 }
                 if (l.powering_off) {
                     @memset(tx_out[0..l.write_len], 0);
-                    tx_out[last_frame_one_at] = 1;
-                    tx_out[last_frame_mark_at] = last_frame_mark;
+                    tx_out[mute_off_at] = 1;
+                    tx_out[power_down_at] = power_down;
                     const c = crc16(tx_out[0 .. l.write_len - 4]);
                     tx_out[l.write_len - 4] = @truncate(c >> 8);
                     tx_out[l.write_len - 3] = @truncate(c);
@@ -611,31 +612,30 @@ pub const Link = struct {
         return .taken;
     }
 
-    /// The program's call for the machine's outputs (the power controller only). Up: the
-    /// mute's release requested, and, for a program that has set no state of its own, the
-    /// lights of stock's settled frame, so that what is sent is that frame byte for byte: the
-    /// one with which the outputs were heard open. Down: the starting state's mute field, and
-    /// for such a program its dark lights, with which they were heard muted. (The firmware
-    /// reads the mute from byte 109 alone and never closes it again; on the unit the dark
-    /// lights were heard to mute. Which holds is the audit's open measurement, and until it
-    /// is made the call moves every byte the two heard frames differ in.) False if this is
-    /// not the power controller.
+    /// The program's call for the machine's outputs (the power controller only). Up: bMuteOff
+    /// set, the mute's release requested, and, for a program that has set no state of its
+    /// own, the lights of stock's settled frame, so that what is sent is that frame byte for
+    /// byte. Down: bMuteOff cleared, the release request taken back, and for such a program
+    /// the dark lights of the unheld state. Down closes nothing: the firmware has no request
+    /// to mute, and once it has released the mute nothing in a frame closes it again, only
+    /// its own power-down does.
+    /// False if this is not the power controller.
     pub fn outputs(l: *Link, up: bool, now: u64) bool {
         if (!l.power) return false;
         var s = l.state;
-        s.unmute = @intFromBool(up);
+        s.mute_off = @intFromBool(up);
         if (!l.lights_set) s.lights = if (up) lights_stock_settled else PowerState.unheld.lights;
         l.setPower(s, now);
         return true;
     }
 
-    /// What was asked of the outputs and whether the controller has it: bit 0 the mute field
-    /// as it stands (1: its release requested); bit 1 set once a transfer has carried the
+    /// What was asked of the outputs and whether the controller has it: bit 0 bMuteOff as
+    /// it stands (1: the mute's release requested); bit 1 set once a transfer has carried the
     /// frame. What the controller then does is its own: a release 2 s after the request and
     /// not before 10 s from its start; and once it has released, a request taken back
     /// closes nothing (only its power-down does).
     pub fn outputsState(l: *const Link) u8 {
-        return l.state.unmute | (@as(u8, @intFromBool(l.state_sent_ns != null)) << 1);
+        return l.state.mute_off | (@as(u8, @intFromBool(l.state_sent_ns != null)) << 1);
     }
 
     /// The machine's power is about to go (the mixer only): the frame last written is sent
@@ -714,7 +714,7 @@ export fn mculink_link_add(index: u32, kind: *const Kind, now: u64) c_int {
     if (index >= max_links) return -EINVAL;
     if (kind.read_len < state_len or kind.read_len > max_frame or kind.write_len < 4 or kind.write_len > max_frame) return -EINVAL;
     if (kind.check_len + 2 > kind.read_len) return -EINVAL;
-    if (kind.power and (kind.read_len <= switch_at or kind.write_len <= last_frame_mark_at + 4)) return -EINVAL;
+    if (kind.power and (kind.read_len <= switch_at or kind.write_len <= power_down_at + 4)) return -EINVAL;
     links[index].init(kind.*, now);
     return 0;
 }
@@ -780,8 +780,8 @@ export fn mculink_link_outputs(index: u32, up: bool, now: u64) c_int {
     return if (l.outputs(up, now)) 0 else -EINVAL;
 }
 
-/// What was asked of the outputs (bit 0) and whether it is in effect (bit 1); -1 if this is
-/// not the power controller.
+/// What was asked of the outputs (bit 0, bMuteOff) and whether a transfer has carried it
+/// (bit 1); -1 if this is not the power controller.
 export fn mculink_link_outputs_state(index: u32) c_int {
     const l = slot(index) orelse return -1;
     return if (l.power) l.outputsState() else -1;
@@ -791,7 +791,7 @@ export fn mculink_link_outputs_state(index: u32) c_int {
 /// or a reserved byte is not zero.
 export fn mculink_link_power_set(index: u32, state: *const PowerState, now: u64) c_int {
     const l = slot(index) orelse return -EINVAL;
-    if (state.unmute > 1 or state.standby_light > 1 or state.reserved[0] != 0 or state.reserved[1] != 0) return -EINVAL;
+    if (state.mute_off > 1 or state.standby_light > 1 or state.reserved[0] != 0 or state.reserved[1] != 0) return -EINVAL;
     return if (l.power_set(state, now)) 0 else -EINVAL;
 }
 
@@ -992,11 +992,11 @@ test "the power controller is sent a frame it accepts from its first transfer: t
     for ([_]u64{ 0, 10_000 * ms, 3_600_000 * ms }) |t| {
         try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(t, false, &tx));
         try testing.expect(checkPasses(tx[0..116], 112));
-        try testing.expectEqual(@as(u8, 0), tx[power_unmute_at]);
+        try testing.expectEqual(@as(u8, 0), tx[mute_off_at]);
         try testing.expectEqualSlices(u8, &lights_dark, tx[0..52]);
         try testing.expectEqualSlices(u8, &lights_dark, tx[52..104]);
         // stock's frame with the lights dark, but for the mute's request
-        for (tx[0..112], 0..) |b, i| try testing.expectEqual(if (i == power_unmute_at) @as(u8, 0) else stock_wound_down[i], b);
+        for (tx[0..112], 0..) |b, i| try testing.expectEqual(if (i == mute_off_at) @as(u8, 0) else stock_wound_down[i], b);
         // never the bytes that start the controller's update or ask for the power-down
         try testing.expectEqualSlices(u8, &[_]u8{ 0, 0 }, tx[110..112]);
         _ = l.done(true, &replyOf(power, 1), t, 0, t);
@@ -1005,7 +1005,7 @@ test "the power controller is sent a frame it accepts from its first transfer: t
     var frame: [116]u8 = @splat(0x33);
     try testing.expectEqual(Link.Write.composed, l.write(&frame, 3_600_001 * ms));
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(3_600_010 * ms, false, &tx));
-    try testing.expectEqual(@as(u8, 0), tx[power_unmute_at]);
+    try testing.expectEqual(@as(u8, 0), tx[mute_off_at]);
 }
 
 test "a write to the power controller is refused as composed whatever its length; another kind's wrong length is refused as such" {
@@ -1024,7 +1024,7 @@ test "the outputs call: up is stock's settled frame byte for byte, down the star
     var tx: [max_frame]u8 = @splat(0xff);
     var l: Link = .{};
     l.init(power, 0);
-    try testing.expectEqual(@as(u8, 0), l.state.unmute);
+    try testing.expectEqual(@as(u8, 0), l.state.mute_off);
     // the starting frame goes out; until it has, the node is not writable
     try testing.expect(!l.writable());
     _ = l.step(0, false, &tx);
@@ -1040,7 +1040,7 @@ test "the outputs call: up is stock's settled frame byte for byte, down the star
         _ = l.done(true, &replyOf(power, 1), t, 0, t);
         try testing.expect(l.writable());
     }
-    try testing.expectEqual(@as(u8, 1), l.state.unmute);
+    try testing.expectEqual(@as(u8, 1), l.state.mute_off);
     try testing.expectEqual(@as(u8, 3), l.outputsState()); // up, and on the wire
     // down: the unheld frame again
     try testing.expect(l.outputs(false, 25 * ms));
@@ -1053,7 +1053,7 @@ test "the outputs call: up is stock's settled frame byte for byte, down the star
     try testing.expectEqual(@as(u8, 2), l.outputsState());
     // the fields compose stock's other frame too: the lights dark with the request standing
     var s = PowerState.unheld;
-    s.unmute = 1;
+    s.mute_off = 1;
     try testing.expect(l.power_set(&s, 31 * ms));
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(40 * ms, false, &tx));
     try testing.expectEqualSlices(u8, &stock_wound_down, tx[0..112]);
@@ -1064,7 +1064,7 @@ test "the outputs call: up is stock's settled frame byte for byte, down the star
     s.lights[0] = @splat(0x11);
     s.lights[1] = @splat(0x22);
     s.standby_light = 1;
-    s.unmute = 0;
+    s.mute_off = 0;
     try testing.expect(l.power_set(&s, 41 * ms));
     try testing.expect(l.outputs(true, 42 * ms));
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(50 * ms, false, &tx));
@@ -1085,7 +1085,7 @@ test "the outputs call: up is stock's settled frame byte for byte, down the star
     // the kernel's power-off: the last frame, whatever was asked for
     l.powering_off = true;
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(80 * ms, false, &tx));
-    try testing.expectEqual(last_frame_mark, tx[last_frame_mark_at]);
+    try testing.expectEqual(power_down, tx[power_down_at]);
     // not for another kind, which keeps its last written frame when its writer closes
     var m: Link = .{};
     m.init(mixer, 0);
