@@ -465,8 +465,8 @@
  *                       pull-down at the SoC. firmware: held low as the deck runs; it moves
  *                       only under the mode byte of the SoC's own frame (byte 108: at 3 it
  *                       copies ERP_CONT, at 4 it is high), which stock leaves 0 and our
- *                       driver never sends: the factory's port test. unit: low throughout,
- *                       across a switch-off too. So: active high, and never asserted.
+ *                       driver never sends. unit: low throughout, across a switch-off
+ *                       too. So: active high, and never asserted.
  *   PNL_REQ   gpio5_16  an output of the panel's microcontroller (P6_0). manual (MAIN 1/15,
  *                       7/15): no pull anywhere, so its level is the microcontroller's.
  *                       firmware: held low as the deck runs; in a test mode set through
@@ -481,14 +481,15 @@
  *                       driven.
  *   ERP_WRITE gpio3_30  an output of the power controller (P6_4) to the SoC, the mixer's
  *                       microcontroller and both jogs at once. manual (MAIN 8/15): 4.7k
- *                       pull-down at the SoC. firmware: low as the deck runs; raised, with
- *                       ERP_PNL_WRITE, when the power controller finds one of three
- *                       combinations of its inputs at its start (the update and test
- *                       starts), and under mode byte 5 it copies ERP_CONT. The mixer
- *                       reports its level (reply byte 11 bit 7). ERP_PNL_WRITE itself
- *                       reaches only the panel's microcontroller, which goes to its updater
- *                       on it; the SoC sees it as bit 0 of byte 14 of the panel's reply.
- *                       An input here.
+ *                       pull-down at the SoC. firmware: low as the deck runs. The power
+ *                       controller raises it, with ERP_PNL_WRITE, in one step of starting
+ *                       the machine if it finds one of three combinations of its inputs
+ *                       then (which inputs, and what the three starts are for, is not
+ *                       read), and under mode byte 5 it copies ERP_CONT. The mixer reports
+ *                       its level (reply byte 11 bit 7). ERP_PNL_WRITE itself reaches only
+ *                       the panel's microcontroller, which goes to its updater when it
+ *                       starts with that line high; the SoC sees it as bit 0 of byte 14 of
+ *                       the panel's reply. An input here.
  *
  * `request-gpios` states each node's REQ line as wiring; the driver does not take it.
  */
@@ -699,8 +700,8 @@
  *
  * manual (MAIN 6/15): the authentication IC (H337S3959, IC1101) is on this bus too, address
  * not read. Its reset, AUTH_xRST on gpio1_2, is active low with a 10k pull-down at the
- * chip: left alone, as here, the chip stays in reset (stock drives the line low and says
- * the same). The deck does not need it.
+ * chip: left alone, as here, the chip stays in reset (stock drives the line low). The deck
+ * does not need it.
  */
 &i2c2 {
 	clock-frequency = <100000>;
