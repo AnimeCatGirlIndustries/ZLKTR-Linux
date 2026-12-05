@@ -386,8 +386,8 @@ dark at the jump has not occurred on the unit: the loader lights it.
 A program flips by committing a new buffer to the plane and waiting for the flip's event.
 What the unit's IPU does with the commit, measured on 2026-12-05 by reading channel 23's
 buffer-ready bits and current-buffer bit through `/dev/mem` around each event (`xzt flips`,
-`xz/tests/emu/guest/xzt.zig`, run by the kernel position; the outputs are kept with that
-day's rollout record, `unit-probe`):
+`xz/tests/emu/guest/xzt.zig`, run by the kernel position; the outputs are kept in
+`../xz-vault/sittings/20261205-rollout-display/`):
 
 | What | When |
 |---|---|
