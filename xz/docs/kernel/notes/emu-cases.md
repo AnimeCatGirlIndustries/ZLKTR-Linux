@@ -18,7 +18,7 @@ with its property.
 | Piece | What it is |
 |---|---|
 | Where | `xz/tests/emu/` in this repository: outside the key (like `xz/tests/`), so a case changes without a new kernel. `xzemu/` is the runner and the cases (a console script of `xz/pyproject.toml`), `guest/` the test root's own sources |
-| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `xz-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20261205-4`, xz-emu `b8f5d2a`), taken from the emulator's store (`/Volumes/PMD/build/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$XZ_EMU` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. `XZII_SERVICES`, by which xz-emu finds its lease, is set to the checkout `xzk` uses if it is not set. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
+| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `xz-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20261205-5`, xz-emu `d70e604`), taken from the emulator's store (`/Volumes/PMD/build/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$XZ_EMU` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. `XZII_SERVICES`, by which xz-emu finds its lease, is set to the checkout `xzk` uses if it is not set. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
 | The guest | the test root, built here and cached by the hash of its inputs in `xz/.cache/xzemu/` (below). No root of zlktr-xz's and no deck program: a case that needs the program's behaviour is zlktr-xz's |
 | Reaching the guest | the root's command agent on port 22, which xz-emu forwards: one shell command a connection, its output and exit status back. No login and no keys: it exists only in this root, on the emulator's user network |
 | The far ends | each case drives what it names of the machine: the five microcontrollers (below), the sound path's socket and `/machine/sound`, the touch controller, the NAND chip's cells and faults, the stick and the MIDI device on the hub, registers read over QMP |
@@ -194,11 +194,15 @@ uboot's case, through its own route.
 
 ## On key c011bf6b
 
-`c011bf6b00b6…`, 2026-12-05, every case, on xz-emu `v20261205-4` (`b8f5d2a`: the five
-microcontrollers as models of their firmware): 75 passed and none failed in 327 s, the host's
-load 8.9 at the start.
+`c011bf6b00b6…`, 2026-12-05, every case, on xz-emu `v20261205-5` (`d70e604`: the five
+microcontrollers as models of their firmware): 75 passed and none failed in 289 s, the host's
+load 5.1 at the start; on `v20261205-4` (`b8f5d2a`) before it, the same in 327 s at a load of 8.9.
 
-The same cases on that key and build with the host's load 15.2 at the start: 71 passed and 4
+On the unit, the key's utility kernel by kexec, 2026-12-05: at 89 s the PMIC's VGEN1, 2, 3, 4
+and 6 disabled and the rest on, the five links counting with no error, both sound streams
+running, Ethernet up, the USB-A hub present, the flash volumes mounted, the deck program running.
+
+The same cases on that key and `v20261205-4` with the host's load 15.2 at the start: 71 passed and 4
 failed in 390 s, all four by time: `link.polled-rate` (551 and 576 transfers in 1125 periods,
 under the half it asks), `display.vblank`, `display.flip-taken` and `display.flip-starved`.
 On key `d818480b65cd` with the load at 18.5, `timers.isolated-wake` (a worst wake of 188 ms).
