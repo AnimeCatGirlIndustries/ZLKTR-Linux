@@ -10,25 +10,61 @@ same numbers in imx6q-pinfunc.h (matching on numbers, never on names), and print
 leaves at NO_PAD_CTRL comes out as 0x80000000, mainline's "do not touch the pad register":
 a place to fill with the running unit's value, since the deck's tree states every pad.
 
-    uv run kernel/dts/pads.py <linux-3.0.101> <mainline linux> [array]
-    uv run kernel/dts/pads.py <linux-3.0.101> <mainline linux> --check file.dts
+    uv run --project xz python xz/pads.py <linux-3.0.101> <mainline linux> [array]
+    uv run --project xz python xz/pads.py <linux-3.0.101> <mainline linux> --check file.dts
+
+The stock tree is the vendor's GPL release, kept in the vault
+(../xz-vault/vendor/pioneer-dj/xdj-xz/gpl-sources/pioneerdj_xdj_xz.tar.bz2); the three
+headers read are under pioneerdj_xdj_xz/BUILD/linux-3.0.101/ in it. --check reads the one
+file it is given and follows no #include: give it the deck's tree,
+arch/arm/boot/dts/nxp/imx/imx6q-xdj-xz.dts.
 
 The array defaults to mx6q_xdj_pads_rev8 (the XDJ-XZ). With --check, every pad of the stock
 table has to appear in the .dts with the same macro. Where the stock table gives a value the
-tree's has to equal it, unless the pad is listed in FROM_UNIT. Where the stock table gives
-none the tree has to state one (never 0x80000000) and keep the forced-input bit as the stock
-table has it; those values are the unit's, held against its registers by
-unit_capture/registers/compare_dts.py. The exit status says whether all of that holds.
+tree's has to equal it, unless the pad is listed in FROM_UNIT or FROM_BOARD, where the tree
+has the value listed there. Where the stock table gives none the tree has to state one (never
+0x80000000) and keep the forced-input bit as the stock table has it; those values are the
+unit's, but for the pads in FROM_BOARD. The unit's values were held against its registers by
+xzii's unit_capture/registers/compare_dts.py (xzii is archived and read-only; the reader is to
+come here as kernel.register-reader). The exit status says whether all of that holds.
 """
 import re, sys
 
 # Pads where the running unit's register is not what the stock table says, and the tree
-# follows the unit: docs/components/kernel/notes/board-values.md#pads-and-gpio.
+# follows the unit: xz/docs/kernel/notes/board-values.md#pads-and-gpio.
 # By stock array.
 FROM_UNIT = {
     "mx6q_xdj_pads_rev8": {
         "MX6QDL_PAD_GPIO_3__I2C3_SCL": 0x4001F8B1,
         "MX6QDL_PAD_GPIO_6__I2C3_SDA": 0x4001F8B1,
+    },
+}
+
+# Pads whose pull the tree sets to agree with the board, where the stock table's value or the
+# unit's register works against it: xz/docs/kernel/notes/board-values.md (pads.pulls_from_board)
+# and the tree's comment at each. Pad control: PKE bit 12, PUE bit 13, PUS bits 15:14 (00 100k
+# down, 10 100k up); only the pull differs from the value it replaces.
+# By stock array.
+FROM_BOARD = {
+    "mx6q_xdj_pads_rev8": {
+        # ECSPI1, not used: "Config: GPIO, Pull Down", 4.7k to ground (R1507). Unit 0x1b0b0.
+        "MX6QDL_PAD_EIM_D16__GPIO3_IO16": 0x130B0,
+        "MX6QDL_PAD_EIM_D17__GPIO3_IO17": 0x130B0,
+        "MX6QDL_PAD_EIM_D18__GPIO3_IO18": 0x130B0,
+        "MX6QDL_PAD_EIM_D19__GPIO3_IO19": 0x130B0,
+        # ERP_REQ, ERP_WRITE: high active, 4.7k pull-downs at the SoC. Unit 0x1b0b0.
+        "MX6QDL_PAD_SD1_DAT0__GPIO1_IO16": 0x130B0,
+        "MX6QDL_PAD_EIM_D30__GPIO3_IO30": 0x130B0,
+        # ERP_CONT, PNL_CONT: "high active" inputs of the microcontrollers, their pull-downs
+        # not fitted. Unit 0x1b0b0.
+        "MX6QDL_PAD_SD1_CMD__GPIO1_IO18": 0x130B0,
+        "MX6QDL_PAD_DISP0_DAT21__GPIO5_IO15": 0x130B0,
+        # PNL_REQ: high active, no pull on the board. Unit 0x1b0b0.
+        "MX6QDL_PAD_DISP0_DAT22__GPIO5_IO16": 0x130B0,
+        # xRDY2, xRDY1: the jogs' ready lines, low when ready, no pull on the main board; the
+        # pull-up reads not-ready while a jog is in reset. Stock table 0x100b1.
+        "MX6QDL_PAD_EIM_D24__GPIO3_IO24": 0x1B0B1,
+        "MX6QDL_PAD_DISP0_DAT3__GPIO4_IO24": 0x1B0B1,
     },
 }
 
@@ -117,7 +153,8 @@ def main():
         dts = read(check)
         have = {m.group(1): int(m.group(2), 16) for m in re.finditer(r"(MX6QDL_PAD_\w+)\s+(0x[0-9a-fA-F]+)", dts)}
         unit = dict(FROM_UNIT.get(array, {}))
-        from_unit = len(unit)
+        board = dict(FROM_BOARD.get(array, {}))
+        from_unit, from_board = len(unit), len(board)
         stated = 0
         for group, note, ml, value in rows:
             where = f"({group} {note})"
@@ -126,6 +163,11 @@ def main():
             elif ml in unit:
                 if have[ml] != unit[ml]:
                     print(f"{ml}: unit {unit[ml]:#x}, tree {have[ml]:#x}   {where}"); failed += 1
+            elif ml in board:
+                if have[ml] != board[ml]:
+                    print(f"{ml}: board {board[ml]:#x}, tree {have[ml]:#x}   {where}"); failed += 1
+                elif (have[ml] ^ value) & SION:
+                    print(f"{ml}: forced input {'on' if value & SION else 'off'} in the stock table, tree {have[ml]:#x}   {where}"); failed += 1
             elif value & NO_PAD_TREE:
                 stated += 1
                 if have[ml] & NO_PAD_TREE:
@@ -135,14 +177,18 @@ def main():
             elif have[ml] != value:
                 print(f"{ml}: stock {value:#x}, tree {have[ml]:#x}   {where}"); failed += 1
             unit.pop(ml, None)
+            board.pop(ml, None)
         for ml in unit:
             print(f"{ml}: listed in FROM_UNIT and not in the stock table"); failed += 1
+        for ml in board:
+            print(f"{ml}: listed in FROM_BOARD and not in the stock table"); failed += 1
         for ml in sorted(set(have) - {r[2] for r in rows}):
             if have[ml] & NO_PAD_TREE:
                 print(f"{ml}: not in the stock table, and the tree states no pad value"); failed += 1
-        print(f"{len(rows)} stock pads: {len(rows) - stated - from_unit} equal to the stock table's value, "
+        print(f"{len(rows)} stock pads: {len(rows) - stated - from_unit - from_board} equal to the stock table's value, "
               f"{stated} where the stock table gives none and the tree states the unit's, "
-              f"{from_unit} taken from the unit's registers instead; {failed} differ")
+              f"{from_unit} taken from the unit's registers instead, "
+              f"{from_board} with the pull the board asks for instead; {failed} differ")
     else:
         last = None
         for group, note, ml, value in rows:

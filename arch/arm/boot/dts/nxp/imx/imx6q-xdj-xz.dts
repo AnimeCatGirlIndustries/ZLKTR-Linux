@@ -146,9 +146,13 @@
 	/*
 	 * stock: all twelve key LEDs are driven high at boot ("Turn on all LEDs"). manual (MAIN
 	 * 1/15, 7/15): LED_L1 to L12 go to the display board on CN103, through 47 ohm; the
-	 * sheet's table of their names is stock's. The two debug LEDs (IMX_IND_LED1 red,
-	 * IMX_IND_LED2 green) with their transistors are drawn "for debug" and not fitted;
-	 * unit (stock): the green one's line is an input, never driven.
+	 * sheet's table of their names is stock's.
+	 *
+	 * Not described: the two debug LEDs (IMX_IND_LED1 red on gpio4_29, IMX_IND_LED2 green on
+	 * gpio4_28). manual (MAIN 7/15): they, their transistors and base resistors (D1301,
+	 * D1302, Q1301, Q1302, R1347, R1348) are drawn "for debug" and not fitted, so the two
+	 * pads reach nothing and are parked with the unused ones (&iomuxc). unit (stock): the
+	 * green one's line is an input, never driven.
 	 */
 	leds {
 		compatible = "gpio-leds";
@@ -226,18 +230,6 @@
 			gpios = <&gpio4 20 GPIO_ACTIVE_HIGH>;
 			default-state = "off";
 		};
-
-		led-12 {
-			label = "xz:debug-green";
-			gpios = <&gpio4 28 GPIO_ACTIVE_HIGH>;
-			default-state = "off";
-		};
-
-		led-13 {
-			label = "xz:debug-red";
-			gpios = <&gpio4 29 GPIO_ACTIVE_HIGH>;
-			default-state = "off";
-		};
 	};
 
 	/*
@@ -267,7 +259,7 @@
 	 * output (I2S_REC_DATA) comes back from another into AUD5.
 	 *
 	 * Not described: the stock card's capture on link 0, which is a dummy (manual, MAIN
-	 * 7/15: AUD3's receive pad is not connected).
+	 * 7/15: AUD3's receive pad is drawn "(NC)", ending at a test point).
 	 */
 	dsp: audio-codec {
 		compatible = "pioneerdj,d810";
@@ -412,7 +404,8 @@
  * the manual, and that it keeps these four nets is taken from the links working
  * (xz/docs/mculink/spec/jog.md). manual (MAIN 1/15, 7/15, 8/15): each bus crosses to the
  * UCOM board on CN105 and from there to its jog; neither ready line has a pull on the main
- * board (the pull-ups drawn at CN105 are not fitted).
+ * board (the pull-ups drawn at CN105 are not fitted), so the pad pulls each up: with a jog
+ * in reset or not connected, its pin floating, the line reads not ready.
  */
 &ecspi2 {	/* stock: bus 1, "JOG LCD 2 (R)"; manual (MAIN 8/15): JU2_SCLK, JU2_MOSI, JU2_MISO, xRDY2 */
 	pinctrl-names = "default";
@@ -468,7 +461,8 @@
  *                       driver never sends. unit: low throughout, across a switch-off
  *                       too. So: active high, and never asserted.
  *   PNL_REQ   gpio5_16  an output of the panel's microcontroller (P6_0). manual (MAIN 1/15,
- *                       7/15): no pull anywhere, so its level is the microcontroller's.
+ *                       7/15): no pull on the board, so its level is the microcontroller's,
+ *                       and the pad's pull-down while that is in reset.
  *                       firmware: held low as the deck runs; in a test mode set through
  *                       the mixer's link it copies PNL_CONT or is driven high, and in the
  *                       update it is half of a hand-shake. unit: low throughout. So: active
@@ -477,8 +471,9 @@
  *                       manual (MAIN 1/15): "ERP_CONT: high active"; the pull-downs drawn
  *                       at the SoC are not fitted. firmware: read only in those test modes
  *                       and in the update's hand-shake. stock leaves both as inputs with
- *                       the pad's own pull-up and so does this tree: nothing needs them
- *                       driven.
+ *                       the pad's pull-up on, which holds them asserted; this tree leaves
+ *                       them inputs with the pad's pull-down, not asserted: nothing needs
+ *                       them driven.
  *   ERP_WRITE gpio3_30  an output of the power controller (P6_4) to the SoC, the mixer's
  *                       microcontroller and both jogs at once. manual (MAIN 8/15): 4.7k
  *                       pull-down at the SoC. firmware: low as the deck runs. The power
@@ -847,8 +842,10 @@
  * kernel, no assignment here): the selector kept its reset value, mmdc_ch1_axi at 528 MHz.
  * The kernel registers this selector read-only and moves it only while it sets the clocks
  * up, from this assignment, so it cannot be chosen later; the LVDS driver's rate request
- * then passes up to the PLL. No mode has been set on a deck with this yet:
- * xz/docs/kernel/notes/board-values.md (clk.ldb_di0_parent). A further clock
+ * then passes up to the PLL. unit (2026-11-15): with this, a mode set gives the PLL 840 MHz
+ * and the panel 30 MHz, and the panel has run so since; what of the move itself is still
+ * unverified there is in xz/docs/kernel/notes/board-values.md (clk.video_pll_hz,
+ * clk.ldb_di0_parent). A further clock
  * assignment extends these two lists: a second &clks block would replace them.
  */
 &clks {
@@ -898,9 +895,13 @@
  * both redrivers not fitted, the data lines passing round them. The stock kernel raises the
  * hub's reset and pulses the first redriver's (low 50 us, then high); the second's is
  * commented out there and marked NC. Here the hub's and the first redriver's are simply
- * held high: unit (2026-11-16), the hub and a stick come up with them so. Whether this
- * unit's board carries the first redriver is not known, so its line is still held; with no
- * part there it does nothing.
+ * held high: unit (2026-11-16), the hub and a stick come up with them so.
+ *
+ * The first redriver's hog: the schematic (MAIN 10/15) draws IC1807 not fitted, its reset
+ * net USB_RE1_xRST pulled to ground by R1865 (4.7k), so by the drawing the hog drives that
+ * resistor and the capacitor at the empty place's reset pin, and nothing else. It stays
+ * until a stick on jack 1 is shown working on the unit with the line low
+ * (kernel.dts-unit-checks); then it goes.
  *
  * gpio3_29 is a strap, "for judgment USB HUB IC", pulled down by 4.7k with a test point
  * (TP1501): how a board would say which hub part it carries. Nothing here reads it. The hub
@@ -1059,11 +1060,19 @@
 		/* stock: pads the board file parks as GPIO: not connected, test points, spares */
 		pinctrl_hog: hoggrp {
 			fsl,pins = <
-				/* ECSPI1 (NC) */
-				MX6QDL_PAD_EIM_D16__GPIO3_IO16          0x1b0b0	/* NC */
-				MX6QDL_PAD_EIM_D17__GPIO3_IO17          0x1b0b0	/* NC */
-				MX6QDL_PAD_EIM_D18__GPIO3_IO18          0x1b0b0	/* NC */
-				MX6QDL_PAD_EIM_D19__GPIO3_IO19          0x1b0b0	/* NC */
+				/* ECSPI1, not used. manual (MAIN 8/15): "Config: GPIO, Pull Down", each
+				 * pad 4.7k to ground (R1507), so the pad pulls down too, where the unit
+				 * (the stock loader) has its pull-up on (0x1b0b0) against the resistor.
+				 * xz/pads.py: FROM_BOARD */
+				MX6QDL_PAD_EIM_D16__GPIO3_IO16          0x130b0	/* NC */
+				MX6QDL_PAD_EIM_D17__GPIO3_IO17          0x130b0	/* NC */
+				MX6QDL_PAD_EIM_D18__GPIO3_IO18          0x130b0	/* NC */
+				MX6QDL_PAD_EIM_D19__GPIO3_IO19          0x130b0	/* NC */
+				/* The debug LEDs' lines (IMX_IND_LED2 green, IMX_IND_LED1 red), as the
+				 * unit has them: manual (MAIN 7/15), the LEDs and their transistors are
+				 * not fitted, so nothing is on them (&leds) */
+				MX6QDL_PAD_DISP0_DAT7__GPIO4_IO28       0x1b0b0	/* NM */
+				MX6QDL_PAD_DISP0_DAT8__GPIO4_IO29       0x1b0b0	/* NM */
 				/* Test pin */
 				MX6QDL_PAD_SD1_DAT1__GPIO1_IO17         0x10	/* TP1301 */
 				MX6QDL_PAD_SD1_DAT2__GPIO1_IO19         0x1b0b0	/* TP1304 */
@@ -1202,8 +1211,11 @@
 				MX6QDL_PAD_EIM_CS0__ECSPI2_SCLK         0x130b1
 				MX6QDL_PAD_EIM_CS1__ECSPI2_MOSI         0x100b1
 				MX6QDL_PAD_EIM_OE__ECSPI2_MISO          0x100b1
-				/* JOG-LCD 2 R uCOM RDY */
-				MX6QDL_PAD_EIM_D24__GPIO3_IO24          0x100b1
+				/* JOG-LCD 2 R uCOM RDY: xRDY2, low when ready, with no pull on the main
+				 * board. The pad pulls up (stock 0x100b1, no pull), so the line reads
+				 * not ready while the jog is in reset or not connected, as the mixer's
+				 * does by its 4.7k pull-up. xz/pads.py: FROM_BOARD */
+				MX6QDL_PAD_EIM_D24__GPIO3_IO24          0x1b0b1
 			>;
 		};
 
@@ -1213,8 +1225,8 @@
 				MX6QDL_PAD_DISP0_DAT0__ECSPI3_SCLK      0x130b1
 				MX6QDL_PAD_DISP0_DAT1__ECSPI3_MOSI      0x100b1
 				MX6QDL_PAD_DISP0_DAT2__ECSPI3_MISO      0x100b1
-				/* JOG-LCD 1 L uCOM RDY */
-				MX6QDL_PAD_DISP0_DAT3__GPIO4_IO24       0x100b1
+				/* JOG-LCD 1 L uCOM RDY: xRDY1, pulled up as xRDY2 is (&pinctrl_ecspi2) */
+				MX6QDL_PAD_DISP0_DAT3__GPIO4_IO24       0x1b0b1
 			>;
 		};
 
@@ -1226,18 +1238,26 @@
 				MX6QDL_PAD_EIM_D22__ECSPI4_MISO         0x100b1
 				/* ERP uCOM CS */
 				MX6QDL_PAD_EIM_D20__GPIO3_IO20          0x1b0b0
+				/* The side lines pull down, where the unit (the stock loader) has the
+				 * pull-up on (0x1b0b0); xz/pads.py: FROM_BOARD. Each is high active
+				 * (&ecspi4). ERP_REQ and ERP_WRITE: 4.7k pull-downs at the SoC, which
+				 * the pad now agrees with. ERP_CONT and PNL_CONT: inputs of the
+				 * microcontrollers, their pull-downs not fitted, so the pad's pull is
+				 * the line's level: low, not asserted. PNL_REQ: no pull on the board, so
+				 * with the panel's microcontroller in reset the line reads low, not
+				 * asserted */
 				/* ERP uCOM REQ */
-				MX6QDL_PAD_SD1_DAT0__GPIO1_IO16         0x1b0b0
+				MX6QDL_PAD_SD1_DAT0__GPIO1_IO16         0x130b0
 				/* ERP uCOM CONT */
-				MX6QDL_PAD_SD1_CMD__GPIO1_IO18          0x1b0b0
+				MX6QDL_PAD_SD1_CMD__GPIO1_IO18          0x130b0
 				/* ERP uCOM WRITE */
-				MX6QDL_PAD_EIM_D30__GPIO3_IO30          0x1b0b0
+				MX6QDL_PAD_EIM_D30__GPIO3_IO30          0x130b0
 				/* PNL uCOM CS */
 				MX6QDL_PAD_CSI0_VSYNC__GPIO5_IO21       0x1b0b0
 				/* PNL uCOM REQ */
-				MX6QDL_PAD_DISP0_DAT22__GPIO5_IO16      0x1b0b0
+				MX6QDL_PAD_DISP0_DAT22__GPIO5_IO16      0x130b0
 				/* PNL uCOM CONT */
-				MX6QDL_PAD_DISP0_DAT21__GPIO5_IO15      0x1b0b0
+				MX6QDL_PAD_DISP0_DAT21__GPIO5_IO15      0x130b0
 			>;
 		};
 
@@ -1316,16 +1336,14 @@
 				 * gives SCL 0x1b8b1 and no value for SDA */
 				MX6QDL_PAD_GPIO_3__I2C3_SCL             0x4001f8b1
 				MX6QDL_PAD_GPIO_6__I2C3_SDA             0x4001f8b1
-				/* AK4187VN INT */
+				/* TCP_xINT: the touch controller's (TSC2007) pen line; stock calls it
+				 * "AK4187VN INT" after the part the manual shows */
 				MX6QDL_PAD_KEY_COL4__GPIO4_IO14         0x1b0b0
 			>;
 		};
 
 		pinctrl_leds: ledsgrp {
 			fsl,pins = <
-				/* LED (debug) */
-				MX6QDL_PAD_DISP0_DAT7__GPIO4_IO28       0x1b0b0	/* GREEN */
-				MX6QDL_PAD_DISP0_DAT8__GPIO4_IO29       0x1b0b0	/* RED */
 				/* LED */
 				MX6QDL_PAD_CSI0_DAT12__GPIO5_IO30       0x1b0b0	/* LED_L1 QUANTIZE */
 				MX6QDL_PAD_CSI0_DAT13__GPIO5_IO31       0x1b0b0	/* LED_L2 USB2 */
@@ -1359,13 +1377,13 @@
 			fsl,pins = <
 				/* USB-A HUB RST */
 				MX6QDL_PAD_EIM_D31__GPIO3_IO31          0x130b0
-				/* USB-A 1 OCS */
+				/* USB2_OCS (stock: "USB-A 1 OCS") */
 				MX6QDL_PAD_GPIO_17__GPIO7_IO12          0x1b0b0
-				/* USB-A 2 OCS */
+				/* USB1_OCS (stock: "USB-A 2 OCS") */
 				MX6QDL_PAD_DISP0_DAT9__GPIO4_IO30       0x1b0b0
-				/* USB-A 1 REDRIVER RST */
+				/* USB_RE1_xRST */
 				MX6QDL_PAD_EIM_D27__GPIO3_IO27          0x1b0b0
-				/* USB-A 2 REDRIVER RST */
+				/* USB_RE2_xRST */
 				MX6QDL_PAD_DI0_PIN15__GPIO4_IO17        0x1b0b0	/* NC */
 			>;
 		};

@@ -70,7 +70,9 @@ assumed. The pin settings are generated from the stock pad table by `xz/pads.py`
 pads by register offset and mux mode, never by name. `pads.py --check` holds the tree to that
 table. Where the stock table left a pad to the boot loader, the tree states the value read off
 the running unit, so the tree does not depend on which loader ran
-([board values](kernel/notes/board-values.md)).
+([board values](kernel/notes/board-values.md)). Where the stock value or the unit's pull works
+against the board's own pull or the line's meaning, the tree sets the pull the board asks for,
+and `pads.py` lists each such pad (`FROM_BOARD`).
 
 What the tree describes:
 
@@ -83,10 +85,10 @@ What the tree describes:
 | Sound | a `simple-audio-card` with two links to the DSP, the audio mux and both SSIs ([Audio](#audio)) |
 | Display | IPU1, the LDB's channel 0, an LVDS panel and a PWM backlight ([The display](#the-display)) |
 | Touch | a TSC2007 touch controller at 0x48 on I2C3 |
-| USB | host 1 with the USB-A hub, released over I2C1 at 0x44; two GPIO hogs hold the hub's and the first redriver's resets high; the OTG port as a USB device only |
-| Ethernet | RMII with a fixed 100 Mbit full-duplex link to the board's switch, which has no driver |
-| LEDs | twelve key LEDs and two debug LEDs as `gpio-leds`, named `xz:<name>`, off at boot |
-| PMIC | a PF0100 on I2C2; every rail is always-on, because which rails the board uses is not known |
+| USB | host 1 with the USB-A hub, released over I2C1 at 0x44; two of the tree's three GPIO hogs hold the hub's and the first redriver's resets high; the OTG port as a USB device only |
+| Ethernet | RMII with a fixed 100 Mbit full-duplex link to the board's switch, which has no driver; the third GPIO hog holds the switch's reset high |
+| LEDs | the twelve key LEDs as `gpio-leds`, named `xz:<name>`, off at boot; the two debug LEDs are not fitted and not described |
+| PMIC | a PF0100 on I2C2; by the schematic, the eight rails that feed something are always-on and the six that feed nothing (SW4, VGEN1 to VGEN4, VGEN6) are not |
 | SD | disabled: the board has no socket |
 
 The command line is the tree's `/chosen/bootargs`, and the tree is the one place it is written.
@@ -121,7 +123,8 @@ the second loader copy and writes nothing to NAND.
 
 The emulator's tree, `imx6q-xdj-xz-emu.dts`, is the deck's tree for xz-emu's machine and is
 never for a deck. It turns off the blocks the machine does not model: the vector graphics core,
-the second IPU and the video codec. It adds eight virtio-mmio transports for the network.
+the second IPU and the video codec. It adds eight virtio-mmio transports, of which the machine
+fills one, with its entropy source; its network is the deck's own Ethernet (the FEC).
 Everything else stays the deck's: the display path, the sound card, the touch controller, the
 USB-A hub and the five microcontrollers.
 
@@ -362,14 +365,14 @@ on an isolated core, and core isolation. It adds the display, the GPU, touch, th
 USB audio and MIDI, the key LEDs, sticks and SD, USB host and gadget, and IPv6.
 
 `xz-utility` adds only development and inspection on top of release: virtio for the emulator's
-network, spidev and the GPIO character device for the emulator check, debugfs, symbol names,
+entropy source (its network driver is built too, and the machine gives it no device), spidev and the GPIO character device for the emulator check, debugfs, symbol names,
 tracing and probes, kexec (with suspend and CPU hotplug only as its dependencies), I2C from user
 space and `/dev/mem` limited to device pages. So the utility image is the release image plus
 one fragment.
 
 `xz-recovery` shares only the common fragment with the others. It has no display, audio, touch
 or stick drivers, and no real-time kernel (a 100 Hz tick). It adds kexec, the reset mode,
-debugfs, I2C and GPIO from user space, and virtio for the emulator's network. `xz-recovery-fit`
+debugfs, I2C and GPIO from user space, and virtio for the emulator's entropy source (with the network driver, as utility). `xz-recovery-fit`
 adds the RAM console kept across a reset (pstore on the ramoops region) and the early console.
 The full option lists, and why each is there, are in the kernel spec's
 [Configuration](kernel/spec/README.md#configuration).

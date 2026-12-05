@@ -41,7 +41,7 @@ unit, with where it is recorded), **emulator** (measured on xz-emu's machine), *
 | The time stamp's clock | `CLOCK_MONOTONIC` when asked for by `SNDRV_PCM_IOCTL_TTSTAMP`: the clock the link driver stamps a microcontroller's frame with | source; not run on the unit |
 
 Not offered: a 32-bit format, any other rate, mono, capture on device 0 (the stock card's is a
-dummy: the pad goes to a test point), a mixer control of any kind (the DSP's settings are the
+dummy: the pad is drawn "(NC)", ending at a test point), a mixer control of any kind (the DSP's settings are the
 mixer microcontroller's).
 
 ### Device tree
@@ -311,7 +311,7 @@ from the tables above.
 |---|---|
 | The DSP has a codec driver of ours, though it has nothing to control | the generic route cannot say what the links are. `simple-audio-card` takes one codec a link, so a transmitter stub leaves the record output without a stream; and the stubs accept every rate and format while `fsl_ssi` as clock slave accepts a continuous range, so a wrong request was played at the DSP's clock instead of refused. The driver is tables, one check and the watch on the streams' pointers |
 | One codec device with a DAI a link, not a device a link | it is one DSP; the cell says which link |
-| Capture is stated on link 1 only | link 0's receive pad goes to a test point. The tree states the board |
+| Capture is stated on link 1 only | link 0's receive pad is drawn "(NC)", ending at a test point (MAIN 7/15). The tree states the board |
 | Two channels exactly | `fsl_ssi` changes the SSI's mode for one channel; the links are stereo |
 | The format's inversion and clock roles are checked by the codec | they are facts of the DSP, and a wrong card should fail at probe, not play noise |
 

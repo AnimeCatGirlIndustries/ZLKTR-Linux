@@ -6,7 +6,9 @@
  *   - blocks with no model are turned off, so their drivers neither wait for hardware
  *     that will not answer nor register half-working devices: the vector graphics core,
  *     the second IPU and the VPU;
- *   - eight virtio-mmio transports stand in for the network. They are not on the deck.
+ *   - eight virtio-mmio transports, of which the machine fills one, with its entropy source.
+ *     They are not on the deck. The machine's network is the deck's own Ethernet (the FEC),
+ *     not a virtio device.
  *
  * The display path is the deck's: IPU1, the LDB, the panel and its backlight. The machine
  * holds their registers, answers the IPU's resets, raises the display channel's end of
