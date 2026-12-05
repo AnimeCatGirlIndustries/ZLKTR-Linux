@@ -29,11 +29,17 @@ estimate = 3
 
 [[task]]
 id = "mculink.frame-layouts"
-title = "Frame layouts adopted from the panel reference with replay fixtures (lengths and check known; per-control fields as bench.control-map finds them)"
-state = "blocked"
+title = "Each link's frames as its microcontroller's firmware and the stock host have them, one file a link (spec/power-controller.md, panel.md, mixer.md, jog.md): fields with the host's names, states, what each controls, the emulator's model. Read statically on 2026-12-05, each statement marked with its evidence; the panel's and the mixer's first replies agree with the traced stock starts. What is left is mculink.frame-layouts-rest"
+state = "done"
 phase = "bring-up"
-needs = ["bench.bus-captures"]
-blocked_by = "bus captures from the unit"
+estimate = 5
+
+[[task]]
+id = "mculink.frame-layouts-rest"
+title = "What the links' files leave unread or unshown, by link. panel: nothing on the SoC's link (its update's protocol and its link to the mixer's microcontroller are not the SoC's). mixer: the reply's effects' state (28 to 39), switches (10, 11) and keys (16, 17) by name and their writer; the host's settings 140 to 143 by name; the DSP's parameter words; the play state's values and the beat records' unit; which converter is which; reply byte 0 bit 3 falling on our kernel, unexplained; the tick and the standby's times on the unit. jog: what the display draws for header 0 bits 0 and 1, byte 3 and some status flags; the LoopIn light's blink; cue marker kind 2 and the key's tables; the 6 s start and the counts a turn, to measure; the SH board's firmware, unread. power: its file's own list. Standby and test requests are one-way on the mixer and the jogs: not to be tried on the unit without the owner's word"
+state = "todo"
+phase = "instrument"
+needs = ["mculink.frame-layouts"]
 estimate = 5
 
 [[task]]

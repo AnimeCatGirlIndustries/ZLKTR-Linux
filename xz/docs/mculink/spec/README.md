@@ -9,9 +9,23 @@ separate device with its own job:
 | Name | Part | Job on the deck |
 |---|---|---|
 | `power` | ERP microcontroller (M16C), on the standby rail | standby and power controller: switches the main supply, holds the resets of the other microcontrollers and, by its net name, of the SoC |
-| `panel` | PNL microcontroller (M16C) | panel controls and lights |
-| `mixer` | mixer microcontroller (SH7269) | the mixer section's controls; host of the DSP |
-| `jog-l`, `jog-r` | jog display microcontrollers (SH7269) | a jog wheel and its display |
+| `panel` | PNL microcontroller (M16C; PANELM in the update, the host's "Sub micon") | scans the mixer section's keys and knobs and drives its lights, for the mixer's microcontroller: none of it travels on the SoC's link |
+| `mixer` | mixer microcontroller (SH7269) | host of the DSP: its reset, start and parameters; the converters, the master attenuator, the faders, the level meters; the panel microcontroller's master |
+| `jog-l`, `jog-r` | jog display microcontrollers (on this unit the i.MX RT variant of the board, by its configuration and version; the original board's is an SH7269) | a jog wheel, its touch, PLAY and CUE, four key lights, the ring and the display |
+
+What each microcontroller does with its frames, field by field, with the stock program's
+names, its states, and what an emulator's model must do, is one file a link. They are the
+one statement of it for the driver, the emulator and zlktr-xz's program:
+
+| Link | Its protocol | How far it is established (2026-12-05) |
+|---|---|---|
+| `power` | [power-controller.md](power-controller.md) | from its firmware: the frame, the reply, the states, the mute and the power-down. Not known: two reply words, one key |
+| `panel` | [panel.md](panel.md) | from its firmware and the host, whole: three constant blocks out, their echo back; both replies seen in the traced stock starts. Not read: its update's protocol, its link to the mixer's microcontroller |
+| `mixer` | [mixer.md](mixer.md) | from its firmware (two readings) and the host: the transfer, every sent field's use, the states (start-up flag, one-way standby, test), what it controls. Partly: the reply (the effects' state, some switches and keys not named), four settings not named, the DSP's parameters. One trace not explained (reply byte 0 bit 3 on our kernel) |
+| `jog-l`, `jog-r` | [jog.md](jog.md) | from the RT firmware and the host: the transfer, the header, both records, the six kinds, the status record, the reply, the states. Partly: what the display draws for some fields, a few status fields. Not read: the SH board's firmware. Not measured: its start's 6 s, the counts a turn |
+
+Everything in them marked FW or HOST was read statically and not run; what was also seen on
+the unit is marked TR there. The tasks for what is still unread: `mculink.frame-layouts-rest`.
 
 The driver gives the deck program one device node per microcontroller, carrying that
 microcontroller's frames in both directions with the time each arrived. It knows how to
@@ -83,9 +97,9 @@ it does not interpret one.
 
 ### What the microcontrollers require
 
-From the stock program's traffic and our transfers on the unit; the frames' contents, as the
-program uses them, are in zlktr-xz's [links spec](../../../../../zlktr-xz/docs/components/deck/spec/links.md), and the stock
-protocol as read off the unit in xzii's [panel protocol reference](../../../../../xzii/docs/boards/xdj-xz/panel-protocol.md) (the record).
+From the stock program's traffic and our transfers on the unit. What each microcontroller
+does with a frame is in its own file ([the table above](#purpose)); the stock protocol as
+first read off the unit is in xzii's [panel protocol reference](../../../../../xzii/docs/boards/xdj-xz/panel-protocol.md) (the record).
 
 | Requirement | Why it is so |
 |---|---|
@@ -326,14 +340,14 @@ power controller's and the panel's, polled every 2 ms, about thirty-three.
 | Gap | Task |
 |---|---|
 | Nothing the SoC sends closes the analogue mute once it was released (the controller's firmware, read twice independently, and the schematic); what was heard on the unit as the wound-down frame muting is not the controller's doing and is unexplained by it. The firmware is being run in a harness to show it by execution; [the audit](../notes/power-controller-audit.md#what-closes-the-mute) has what settles it | `mculink.power-fields` |
-| The mixer's reply holds byte 0 = `08` while it takes the host for present: `08` under stock from its first frame; on our kernel dropped by one transfer of zeros and back about a second (694 transfers) after the program's frames begin. Read from one warm start; what the mixer and the DSP do from a cold power-on is not recorded | `mculink.on-unit` |
+| The mixer's reply byte 0 bit 3 (`08`) is the mixer's idle flag, not a sign that it takes the host for present ([mixer.md](mixer.md)). On our kernel it was seen to fall after one transfer of zeros and return about a second (694 transfers) after the program's frames began, from one warm start: the firmware has no path for that, and under stock it holds from the second reply on. Not explained | `mculink.frame-layouts-rest` |
 | The click 1.6 to 1.8 s into a boot and the pop at a reset (2026-12-05), and the history of what was heard since 2026-11-20 against the controller's own timing (a release not before 10 s from its start, then 2 s; none needed again after a warm reset): [the audit](../notes/power-controller-audit.md#the-click-at-a-boot). The composed frame, the unheld state and the power-off in stock's order are built; on the unit the test is the power switch off and on | `mculink.power-fields` |
-| What each frame holds is the program's, not this driver's; the fields found so far are in zlktr-xz's [links spec](../../../../../zlktr-xz/docs/components/deck/spec/links.md) and [jog display spec](../../../../../zlktr-xz/docs/components/deck/spec/jog-display.md) | `mculink.frame-layouts` |
+| What each frame holds: [panel.md](panel.md), [mixer.md](mixer.md), [jog.md](jog.md), [power-controller.md](power-controller.md). What is still unread or unnamed is listed at the end of each | `mculink.frame-layouts-rest` |
 | On all five links the transfer on the wire is as the driver assumes ([what the microcontrollers require](#what-the-microcontrollers-require)). The clock and the wire itself have not been looked at with an instrument | `mculink.on-unit` |
 | The first exchange after boot is lost on the jog links (7 bits out of step) and on `power` (the reply all ones); `mixer` and `panel` answered from the first. The cause is not established, and the driver does not count it; that it stays the only one is to see with the driver on the unit | `mculink.on-unit` |
-| The power switch and the last frame are built and shown on the emulator; on the unit they are shown only through spidev ([hardware](../../../../../xzii/docs/boards/xdj-xz/hardware.md#power-reset-and-the-power-switch)). To see with the driver there: the key on a press, the supply going at a power-off, and a power-off with the switch on ending in standby (the firmware's answer; the emulator's controller ignores that frame and is to follow [the protocol](power-controller.md)) | `kernel.power-controller-driver` |
-| The stock program's mixer and jog frames carry a counter that moves with every frame it writes; the driver resends the last written frame unchanged, so the counter moves only when the program writes. Whether those microcontrollers mind is to see on the unit | `mculink.on-unit` |
-| `CONT` on `power` and `panel` (SoC outputs of unknown meaning) is not driven | `mculink.frame-layouts` |
+| The power switch and the last frame are built and shown on the emulator; on the unit they are shown only through spidev ([hardware](../../../../../xzii/docs/boards/xdj-xz/hardware.md#power-reset-and-the-power-switch)). To see with the driver there: the key on a press, the supply going at a power-off, zeros held for longer than stock's fraction of a second. Unmeasured on the unit: a last frame sent with the switch on (the emulator's controller ignores it, a guess), which of the last frame's bytes matter, a time limit beyond 93 s | `kernel.power-controller-driver` |
+| The stock program's mixer and jog frames carry a counter that moves with every frame it writes; the driver resends the last written frame unchanged. By their firmware neither microcontroller minds: the mixer skips bytes 10 to 91 of a frame whose counter stands still and still takes bytes 0 to 7 ([mixer.md](mixer.md)); a jog passes over a record whose sequence it has seen ([jog.md](jog.md)). Not seen on the unit | `mculink.on-unit` |
+| `CONT` on `power` and `panel` is not driven. The panel's is read by its firmware only in a factory test mode and in its update, and its request line is held low as stock runs ([panel.md](panel.md)): nothing to drive. The power controller's: [power-controller.md](power-controller.md), sent byte 108 | `mculink.frame-layouts-rest` |
 | The transfer path shares a mutex with readers and runs on a work queue, not a real-time thread; jitter on the jog path is **to measure** | `mculink.rt-path` |
 | Counters are unreadable on the release kernel (debugfs only) | `mculink.counters` |
 | The per-kind numbers are split between `dev.c` and `link.zig` | `mculink.kinds-table` |
