@@ -137,6 +137,20 @@ below 4). Only the crossfader's term waits: a change must stand 250 ms. The flag
 only while the mixer's tasks run. So bytes 24 and 25 are not "the fader off its bottom
 stop" alone, as zlktr-xz's links spec has them.
 
+## The traced stock starts against this
+
+Two stock starts with nothing touched (TR: xzii's
+`docs/components/bench/reference/stock-start-links.json`, 2026-11-16 and 2026-11-17; about
+110,000 replies each, every check passing, five distinct replies, the same five in both):
+
+| Transfer | The reply | Against the firmware's reading |
+|---|---|---|
+| the first | zero but 31 = `02` and 48 to 49 = `01 16` | as read: byte 0 = `00`, only its own version set. Byte 31 is of the effects' state |
+| the second on | 0 = `08`, 20 = `80`, 40 to 41 = `01 10`, 44 to 45 = `01 00`, 46 to 47 = `07 10` | as read: the idle flag from the second reply, the selector's count at `8000`, the DSP's, the panel's and the XPAD's versions |
+| the fourth and fifth | the effects' state fills (29 to 39) | the effects' task runs: stock's frames carry the start-up flag from the first, more than 7 s after the supply came on |
+| about the 254th | 25 and 26 become `01` | on-air flags appear a quarter of a second into running; INF: the crossfader term's 250 ms |
+| all after | no change; byte 0 = `08` throughout | the idle flag never falls with nothing touched and no sound |
+
 ## Its states
 
 | State | Is | Leaves on | |
@@ -228,7 +242,7 @@ use, the XPAD's bytes.
 
 | | One says | Another says |
 |---|---|---|
-| Reply byte 0 bit 3 | this spec until today, from one warm start on the unit: `08` "while it takes the host for present", dropped by one transfer of zeros, back about a second (694 transfers) after the program's frames began (TR) | FW-M: an idle flag fed by the meters and the controls, with no path from the SoC's frames; FW-F: 0 then 1 after the first reply. The trace's fall is not explained by the firmware. INF: the program's first frame carried bit 5, the mixer's tasks started, and their first scan and meters counted as activity for about a second. To see: reply byte 0 against the first frame with bit 5, faders still, no sound |
+| Reply byte 0 bit 3 | this spec until today, from one warm start on the unit: `08` "while it takes the host for present", dropped by one transfer of zeros, back about a second (694 transfers) after the program's frames began (TR) | FW-M: an idle flag fed by the meters and the controls, with no path from the SoC's frames; FW-F: 0 then 1 after the first reply. The trace's fall is not explained by the firmware. It is not the mixer's tasks starting: under stock the bit holds 1 from the second reply through that start ([the traced stock starts](#the-traced-stock-starts-against-this)). To see: reply byte 0 against each sent frame on our kernel, faders still, no sound |
 | Sent byte 1 bits 4, 3 | HOST, FW-F: port state | FW-M: read only in test mode, as a test code for the panel |
 | Sent byte 10 bits 1, 0 | HOST: set by the host always | FW-M: the link flags of players 2 and 1, like bits 3 and 2 |
 | Reply 4 to 7 | HOST: the last key | FW-M: no writer found |
