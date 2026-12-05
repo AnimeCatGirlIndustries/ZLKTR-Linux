@@ -89,6 +89,10 @@
 //!                                           placement processor OWN ok|ERROR fifo ok|ERROR
 //!                                             busy-threads PLACED of ASKED
 //!                                           flips N early E early-at-rest R void V placed P
+//!   xzt listen DEV MS FILE                record a capture device for MS to FILE (S24_LE, two
+//!                                         channels, 44,100 Hz): "start NS" (the first frame,
+//!                                         on the kernel's clock), "floor P", "at NS peak P
+//!                                         frame F" for each block well above the floor
 //!   xzt pcm DEV p|c FRAMES               a stream of the sound card's PCM node, S24_LE, two
 //!                                         channels, 44,100 Hz, periods of 1,024 frames, by
 //!                                         the kernel's ioctls: played, frame i is left
@@ -147,6 +151,8 @@ const Timespec = extern struct { sec: i64, nsec: c_long };
 
 const O_RDONLY = 0;
 const O_WRONLY = 1;
+const O_CREAT = 0o100;
+const O_TRUNC = 0o1000;
 const O_RDWR = 2;
 const O_NONBLOCK = 0o4000;
 const O_CLOEXEC = 0o2000000;
@@ -776,6 +782,72 @@ fn pcm(dev: [*:0]const u8, dir: [*:0]const u8, frames: u32) u8 {
     return 0;
 }
 
+/// Record a capture device to a file while something else happens, to see what an event puts
+/// on the DSP's record output: S24_LE, two channels, 44,100 Hz, for `ms`. The file is the
+/// samples as read (two 32-bit words a frame, little endian). Printed: "start NS", the
+/// kernel's monotonic time of the first frame (the time the first read returned, less the
+/// frames it held); "floor P", the largest sample of the first half second; then a line
+/// "at NS peak P frame F" for every block of 1,024 frames whose largest sample is more than
+/// four times the floor (and at least 64), NS being the block's first frame; "frames N" last.
+fn listen(dev: [*:0]const u8, ms: i64, out_path: [*:0]const u8) u8 {
+    const fd = C.open(dev, O_RDWR);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    const out = C.open(out_path, O_WRONLY | O_CREAT | O_TRUNC, @as(c_uint, 0o644));
+    if (out < 0) return fail("create {s}", .{errName(errno())});
+    var p: [604]u8 = @splat(0);
+    for (0..8) |m| @memset(p[4 + m * 32 .. 4 + m * 32 + 32], 0xff);
+    for (8..20) |i| interval(&p, i, 0, 0xffffffff);
+    @memset(p[4..100], 0);
+    put32(&p, 4, 1 << 3);
+    put32(&p, 36, 1 << FORMAT_S24_LE);
+    put32(&p, 68, 1);
+    interval(&p, 10, 2, 2);
+    interval(&p, 11, 44100, 44100);
+    interval(&p, 13, 1024, 1024);
+    interval(&p, 15, 4, 4);
+    put32(&p, 512, 0xffffffff);
+    if (C.ioctl(fd, PCM_HW_PARAMS, &p) < 0) return fail("hw_params {s}", .{errName(errno())});
+    if (C.ioctl(fd, PCM_PREPARE, @as(usize, 0)) < 0) return fail("prepare {s}", .{errName(errno())});
+    const frame_ns: i64 = 22676; // 1e9 / 44100, rounded
+    var buf: [1024 * 2]i32 = undefined;
+    var frames: i64 = 0;
+    var start: i64 = 0;
+    var floor: i32 = 0;
+    const want: i64 = @divTrunc(ms * 441, 10);
+    while (frames < want) {
+        var x: [12]u8 = @splat(0);
+        put32(&x, 4, @intCast(@intFromPtr(&buf)));
+        put32(&x, 8, 1024);
+        if (C.ioctl(fd, PCM_READI, &x) < 0) {
+            say("{s} after {d}\n", .{ errName(errno()), frames });
+            flush();
+            return 1;
+        }
+        const n: usize = get32(&x, 0);
+        if (frames == 0) {
+            start = now() - @as(i64, @intCast(n)) * frame_ns;
+            say("start {d}\n", .{start});
+        }
+        var peak: i32 = 0;
+        for (buf[0 .. 2 * n]) |w| {
+            const v: i32 = (w << 8) >> 8; // 24 bits, sign extended
+            const a: i32 = if (v < 0) -v else v;
+            if (a > peak) peak = a;
+        }
+        if (frames < 22050) {
+            if (peak > floor) floor = peak;
+            if (frames + @as(i64, @intCast(n)) >= 22050) say("floor {d}\n", .{floor});
+        } else if (peak > 4 * floor and peak >= 64) {
+            say("at {d} peak {d} frame {d}\n", .{ start + frames * frame_ns, peak, frames });
+        }
+        _ = C.write(out, @ptrCast(&buf), 8 * n);
+        frames += @intCast(n);
+    }
+    say("frames {d}\n", .{frames});
+    flush();
+    return 0;
+}
+
 // ---- the display: a mode set and page flips through the kernel's DRM interface ----
 const DRM_GETRESOURCES: c_ulong = 0xc04064a0;
 const DRM_GETCONNECTOR: c_ulong = 0xc05064a7;
@@ -1171,6 +1243,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
         if (eql(what, "second")) return linkSecond(label);
         if (eql(what, "sequence") and rest.len == 4) return linkSequence(label, num(usize, rest[2]), num(u32, rest[3]));
     }
+    if (eql(verb, "listen") and rest.len == 3) return listen(rest[0], num(i64, rest[1]), rest[2]);
     if (eql(verb, "outputs") and (rest.len == 3 or rest.len == 4)) return outputs(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
     if (eql(verb, "power") and (rest.len == 3 or rest.len == 4)) return powerState(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
     if (eql(verb, "uevents") and rest.len == 2) return uevents(num(i64, rest[0]), rest[1]);

@@ -9,7 +9,7 @@ import time
 
 from .. import nand as image
 from . import case
-from .links import at_rest, power_reply
+from .links import at_rest, facts, on_wire, power_reply, reply, stamp
 from .nand import mtds, scratch
 
 BOOT_S = 240
@@ -68,23 +68,45 @@ def panic_restart(ctx):
 
 @case("power.off-switch-on")
 def power_off_switch_on(ctx):
-    """A power-off with the switch on restarts the machine, with the driver's line and no
-    panic."""
+    """A power-off with the switch on is a power-off all the same, in stock's order: the mixer
+    is asked to stand by (its last frame with byte 0 bit 7, its check good) and answers
+    prepared; then the last frame goes to the power controller, which removes the supply
+    whatever its switch says. No restart, no panic."""
     m = ctx.m
+    f = facts(ctx)
     m.send("power", power_reply(ctx, on=True))
     time.sleep(0.2)
-    resets, frames = m.resets(), last_frames(m)
+    m.drain()
+    frames = last_frames(m)
     seen = len(m.console())
     detached(ctx, "poweroff -f")
-    took = m.wait_reset(resets, 30)
-    text = m.console()[seen:]
+    # the mixer transfers when its line asks: answer until the request is seen, then prepared
+    asked = b""
+    deadline = time.time() + 15
+    while time.time() < deadline and not (len(asked) >= 96 and asked[0] & 0x80):
+        m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", b"\x08")))
+        asked = m.recv("mixer", f["mixer"]["wire"], timeout=0.5)
+    before = last_frames(m) - frames
+    m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", b"\x88")))
+    status = ""
+    deadline = time.time() + 20
+    while time.time() < deadline and status != "shutdown":
+        time.sleep(0.2)
+        status = m.status()
     sent = last_frames(m) - frames
-    up = back(ctx)
+    text = m.console()[seen:]
+    request = len(asked) >= 96 and bool(asked[0] & 0x80) and stamp(asked[:96]) == asked[:96]
+    prepared = "the mixer is prepared for standby" in text
     going = "power-off: the last frame is going to the power controller" in text
-    stayed = "the supply is still on after 3000 ms: restarting" in text
-    ok = going and stayed and "Kernel panic" not in text and took is not None and sent > 0 and up
-    return ok, (f"the last frame said: {going}, sent {sent} times; 'still on after 3000 ms: restarting': {stayed}; panic: "
-                f"{'Kernel panic' in text}; reset {took if took is None else round(took, 1)} s after; started again: {up}")
+    m.send("power", power_reply(ctx, on=True))
+    up = m.reboot(BOOT_S)
+    if up:
+        at_rest(ctx)
+    ok = request and before == 0 and prepared and going and sent > 0 and status == "shutdown" \
+        and "restarting" not in text and "Kernel panic" not in text and up
+    return ok, (f"the mixer asked to stand by with a frame that passes its check: {request}, no last frame before it: {before == 0}; "
+                f"'prepared' said: {prepared}; the last frame said: {going}, sent {sent} times; the machine {status}; "
+                f"a restart or a panic: {'restarting' in text or 'Kernel panic' in text}; started again: {up}")
 
 
 @case("nand.fault-busy")

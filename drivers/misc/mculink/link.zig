@@ -52,7 +52,19 @@ pub const Kind = extern struct {
     gap_ns: u32,
     /// The power controller: its reply carries the power switch, and it takes the last frame.
     power: bool,
+    /// The mixer: it takes the standby request before the machine's power goes.
+    mixer: bool,
 };
+
+/// The mixer's standby request and its answer, as the stock host names them: sent byte 0
+/// bit 7 "standby request", reply byte 0 bit 7 "standby prepared". While the request stands
+/// the mixer winds down: it answers prepared after some ticks and then holds the DSP in
+/// reset, which powers the converters down, and nothing but a power cycle lets the DSP go
+/// again. So the request is sent at the kernel's power-off only, before the power
+/// controller's last frame, and never at a restart, a kexec or a halt.
+pub const standby_bit: u8 = 0x80;
+/// Stock's byte 0 with the request: the request and the start-up flag (bit 5).
+pub const mixer_standby_byte0: u8 = 0xa0;
 
 /// The power controller's reply: where the power switch is (1 on, 0 off).
 pub const switch_at = 27;
@@ -89,12 +101,6 @@ pub const power_standby_light_at = 104;
 pub const power_level_at = 105;
 pub const power_level: u8 = 0x80;
 pub const power_unmute_at = 109;
-
-/// How long the frame that does not ask for the release stands on the link before the
-/// outputs count as down: the controller's own power-down gives its mute 310 ms before it
-/// takes the supply away, and on the unit a stop with the outputs down 245 ms before the last
-/// frame was silent where one 90 ms before the reset popped. dev.c's MCULINK_MUTE_GUARD_MS.
-pub const mute_guard_ns: u64 = 310_000_000;
 
 /// A deck's lights dark, as stock sends them once the power switch is off: level 1 in every
 /// fourth of the 48 levels, no flag.
@@ -343,6 +349,9 @@ pub const Link = struct {
     write_len: usize = 0,
     check_len: usize = 0,
     power: bool = false,
+    mixer: bool = false,
+    /// The mixer: its last good reply says "standby prepared".
+    standby_prepared: bool = false,
     pace: Pace = .{},
     queue: Queue = .{ .record_len = 0 },
     /// The frame last written, sent on every transfer once there is one (`written`). One
@@ -397,6 +406,7 @@ pub const Link = struct {
             .write_len = kind.write_len,
             .check_len = kind.check_len,
             .power = kind.power,
+            .mixer = kind.mixer,
             .pace = .{ .period_ns = kind.period_ns, .gap_ns = kind.gap_ns },
             .queue = .{ .record_len = header_len + kind.read_len },
             .state_since_ns = now,
@@ -554,6 +564,7 @@ pub const Link = struct {
         l.slip = 0;
         l.slip_run = 0;
         var result: Done = .{};
+        if (l.mixer) l.standby_prepared = reply[0] & standby_bit != 0;
         if (l.power) {
             const on = reply[switch_at] != 0;
             result.switch_changed = l.switch_on == null or l.switch_on.? != on;
@@ -615,13 +626,33 @@ pub const Link = struct {
         return true;
     }
 
-    /// What was asked of the outputs and whether it is in effect: bit 0 the mute field as it
-    /// stands (1: its release requested); bit 1 set once that is effective on the link: up,
-    /// when a transfer has carried the frame; down, when it has stood for `mute_guard_ns`.
-    pub fn outputsState(l: *const Link, now: u64) u8 {
-        const sent = l.state_sent_ns orelse return l.state.unmute;
-        const effective = l.state.unmute != 0 or now >= sent + mute_guard_ns;
-        return l.state.unmute | (@as(u8, @intFromBool(effective)) << 1);
+    /// What was asked of the outputs and whether the controller has it: bit 0 the mute field
+    /// as it stands (1: its release requested); bit 1 set once a transfer has carried the
+    /// frame. What the controller then does is its own: a release 2 s after the request and
+    /// not before 10 s from its start; and once it has released, a request taken back
+    /// closes nothing (only its power-down does).
+    pub fn outputsState(l: *const Link) u8 {
+        return l.state.unmute | (@as(u8, @intFromBool(l.state_sent_ns != null)) << 1);
+    }
+
+    /// The machine's power is about to go (the mixer only): the frame last written is sent
+    /// with the standby request in byte 0 and its check stamped again, or, if no program
+    /// ever wrote one, a frame of zeros with stock's byte 0. The frame's counter is left as
+    /// it is: the mixer reads byte 0 whether or not the counter has moved. False if this is
+    /// not the mixer.
+    pub fn standby(l: *Link, now: u64) bool {
+        if (!l.mixer) return false;
+        if (!l.written) {
+            @memset(l.tx[0..l.write_len], 0);
+            l.tx[0] = mixer_standby_byte0;
+        } else l.tx[0] |= standby_bit;
+        const c = crc16(l.tx[0 .. l.write_len - 4]);
+        l.tx[l.write_len - 4] = @truncate(c >> 8);
+        l.tx[l.write_len - 3] = @truncate(c);
+        l.written = true;
+        l.pace.tx_since_ns = now;
+        l.pace.tx_pending = true;
+        return true;
     }
 
     /// The program's state call: every field at once. False if this is not the power
@@ -748,9 +779,9 @@ export fn mculink_link_outputs(index: u32, up: bool, now: u64) c_int {
 
 /// What was asked of the outputs (bit 0) and whether it is in effect (bit 1); -1 if this is
 /// not the power controller.
-export fn mculink_link_outputs_state(index: u32, now: u64) c_int {
+export fn mculink_link_outputs_state(index: u32) c_int {
     const l = slot(index) orelse return -1;
-    return if (l.power) l.outputsState(now) else -1;
+    return if (l.power) l.outputsState() else -1;
 }
 
 /// The program's state call on the power controller: 0, or -EINVAL if this is another kind
@@ -767,6 +798,19 @@ export fn mculink_link_power_get(index: u32, out: *PowerState) c_int {
     if (!l.power) return -EINVAL;
     out.* = l.state;
     return 0;
+}
+
+/// The machine's power is about to go: the mixer is sent its standby request. Returns
+/// whether this device is the mixer.
+export fn mculink_link_standby(index: u32, now: u64) bool {
+    const l = slot(index) orelse return false;
+    return l.standby(now);
+}
+
+/// Whether the mixer's last good reply said "standby prepared".
+export fn mculink_link_standby_prepared(index: u32) bool {
+    const l = slot(index) orelse return false;
+    return l.mixer and l.standby_prepared;
 }
 
 /// The last file open for writing on the node was closed.
@@ -821,10 +865,10 @@ export fn mculink_link_counters(index: u32, out: *[5]u64) void {
 const testing = @import("std").testing;
 const ms: u64 = 1_000_000;
 
-const power: Kind = .{ .read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * ms, .gap_ns = 0, .power = true };
-const panel: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .gap_ns = 0, .power = false };
-const mixer: Kind = .{ .read_len = 56, .write_len = 96, .check_len = 52, .period_ns = 0, .gap_ns = ms, .power = false };
-const jog: Kind = .{ .read_len = 24, .write_len = 148, .check_len = 20, .period_ns = 0, .gap_ns = ms, .power = false };
+const power: Kind = .{ .read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * ms, .gap_ns = 0, .power = true, .mixer = false };
+const panel: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .gap_ns = 0, .power = false, .mixer = false };
+const mixer: Kind = .{ .read_len = 56, .write_len = 96, .check_len = 52, .period_ns = 0, .gap_ns = ms, .power = false, .mixer = true };
+const jog: Kind = .{ .read_len = 24, .write_len = 148, .check_len = 20, .period_ns = 0, .gap_ns = ms, .power = false, .mixer = false };
 
 /// A reply of the kind's read length filled with `fill`, its check stamped.
 fn replyOf(kind: Kind, fill: u8) [max_frame]u8 {
@@ -983,17 +1027,16 @@ test "the outputs call: up is stock's settled frame byte for byte, down the star
         try testing.expect(l.writable());
     }
     try testing.expectEqual(@as(u8, 1), l.state.unmute);
-    try testing.expectEqual(@as(u8, 3), l.outputsState(21 * ms)); // up, and on the wire
-    // down: the unheld frame again; in effect once it has stood for the guard
+    try testing.expectEqual(@as(u8, 3), l.outputsState()); // up, and on the wire
+    // down: the unheld frame again
     try testing.expect(l.outputs(false, 25 * ms));
-    try testing.expectEqual(@as(u8, 0), l.outputsState(29 * ms));
+    try testing.expectEqual(@as(u8, 0), l.outputsState());
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(30 * ms, false, &tx));
     var want: [116]u8 = undefined;
     powerFrame(&PowerState.unheld, &want);
     try testing.expectEqualSlices(u8, &want, tx[0..116]);
     _ = l.done(true, &replyOf(power, 1), 30 * ms, 0, 30 * ms);
-    try testing.expectEqual(@as(u8, 0), l.outputsState(30 * ms + mute_guard_ns - 1));
-    try testing.expectEqual(@as(u8, 2), l.outputsState(30 * ms + mute_guard_ns));
+    try testing.expectEqual(@as(u8, 2), l.outputsState());
     // the fields compose stock's other frame too: the lights dark with the request standing
     var s = PowerState.unheld;
     s.unmute = 1;
@@ -1041,6 +1084,48 @@ test "the outputs call: up is stock's settled frame byte for byte, down the star
     try testing.expectEqualSlices(u8, &frame, tx[0..96]);
 }
 
+test "the mixer's standby request: the last written frame with byte 0 bit 7 and its check again, or stock's byte 0 on zeros; prepared read from the reply; no other kind" {
+    var tx: [max_frame]u8 = @splat(0xff);
+    var l: Link = .{};
+    l.init(mixer, 0);
+    // a program's frame stands, its check stamped by the program
+    var frame: [96]u8 = @splat(0);
+    frame[0] = 0x20;
+    frame[9] = 7; // its counter
+    frame[40] = 0x55;
+    const c = crc16(frame[0..92]);
+    frame[92] = @truncate(c >> 8);
+    frame[93] = @truncate(c);
+    try testing.expectEqual(Link.Write.taken, l.write(&frame, 0));
+    _ = l.step(ms, true, &tx);
+    _ = l.done(true, &replyOf(mixer, 0x08), ms, 0, ms);
+    try testing.expect(!l.standby_prepared);
+    // the request: the same frame but byte 0 and the check
+    try testing.expect(l.standby(2 * ms));
+    try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(3 * ms, true, &tx));
+    try testing.expectEqual(@as(u8, 0xa0), tx[0]);
+    try testing.expectEqualSlices(u8, frame[1..92], tx[1..92]);
+    try testing.expect(checkPasses(tx[0..96], 92));
+    // the mixer answers prepared in byte 0 bit 7 of a reply whose check passes
+    _ = l.done(true, &replyOf(mixer, 0x88), 3 * ms, 0, 3 * ms);
+    try testing.expect(l.standby_prepared);
+    // no program ever wrote: zeros with stock's byte 0
+    var n: Link = .{};
+    n.init(mixer, 0);
+    try testing.expect(n.standby(0));
+    try testing.expectEqual(Link.Step{ .transfer = 96 }, n.step(ms, true, &tx));
+    try testing.expectEqual(@as(u8, 0xa0), tx[0]);
+    try testing.expectEqualSlices(u8, &@as([91]u8, @splat(0)), tx[1..92]);
+    try testing.expect(checkPasses(tx[0..96], 92));
+    // not the power controller, the panel or a jog
+    var p: Link = .{};
+    p.init(power, 0);
+    try testing.expect(!p.standby(0));
+    var j: Link = .{};
+    j.init(jog, 0);
+    try testing.expect(!j.standby(0));
+}
+
 test "zeros of the longer length until the first write; then the written frame on every transfer, the longer length clocked" {
     // the microcontroller sends its whole frame, as long as the longer of the two: clocked
     // shorter, the rest of it comes out at the start of the next transfer, which then fails
@@ -1063,7 +1148,7 @@ test "zeros of the longer length until the first write; then the written frame o
     }
     // a kind whose reply is the longer: the frame, then zeros to the read length
     var p: Link = .{};
-    p.init(.{ .read_len = 40, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .gap_ns = 0, .power = false }, 0);
+    p.init(.{ .read_len = 40, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .gap_ns = 0, .power = false, .mixer = false }, 0);
     try testing.expectEqual(Link.Write.taken, p.write(frame[0..20], 0));
     try testing.expectEqual(Link.Step{ .transfer = 40 }, p.step(0, false, &tx));
     try testing.expectEqualSlices(u8, frame[0..20], tx[0..20]);

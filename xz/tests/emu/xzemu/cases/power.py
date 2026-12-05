@@ -129,9 +129,9 @@ def power_starting_frame(ctx):
 
 @case("power.outputs")
 def power_outputs(ctx):
-    """The outputs call: up is stock's settled frame and returns once it is on the wire; down
-    is the starting frame and returns once it has stood for the guard; it reads back the mute
-    field; it wants a node open for writing, a value of 0 or 1, and the power controller's
+    """The outputs call: up is stock's settled frame, down the unheld frame; it returns at
+    once and its state read says what was asked and whether a transfer has carried it; the
+    waiting call returns once one has; it wants a node open for writing, a value of 0 or 1, and the power controller's
     node. A frame written to the node is refused."""
     m = ctx.m
     f = frames(ctx)
@@ -162,10 +162,10 @@ def power_outputs(ctx):
     m.drain()
     at_rest(ctx)
     ok = fresh in ("ok 0", "ok 2") and up == f["stock_running"] and up2 == up and state_up == "ok 3" and down == f["starting"] \
-        and at_once == "0" and state_down == "ok 2" and 0 <= ms_up < 100 and 300 <= ms_down < 500 \
+        and at_once == "0" and state_down == "ok 2" and 0 <= ms_up < 100 and 0 <= ms_down < 100 \
         and refusals == ["EBADF", "EINVAL", "ENOTTY", "EOPNOTSUPP", "EOPNOTSUPP"]
     return ok, (f"after binding: {fresh}; up: stock's settled frame on the link {up == f['stock_running']}, reads {state_up}, the call took {ms_up} ms; "
-                f"down: the starting frame {down == f['starting']}, reads {at_once} at once and {state_down} after the waiting call, which took {ms_down} ms (the guard is 310); "
+                f"down: the starting frame {down == f['starting']}, reads {at_once} at once and {state_down} after the waiting call, which took {ms_down} ms; "
                 f"read-only, 2, on the panel's node, a written frame of zeros, a written frame with its check: {refusals}")
 
 
