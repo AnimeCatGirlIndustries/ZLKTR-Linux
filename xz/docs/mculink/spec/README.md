@@ -24,13 +24,16 @@ one statement of it for the driver, the emulator and zlktr-xz's program:
 | `mixer` | [mixer.md](mixer.md) | from its firmware (two readings) and the host: the transfer, every sent field's use, the states (start-up flag, one-way standby, test), what it controls. Partly: the reply (the effects' state, some switches and keys not named), four settings not named, the DSP's parameters. One trace not explained (reply byte 0 bit 3 on our kernel) |
 | `jog-l`, `jog-r` | [jog.md](jog.md) | from the RT firmware and the host: the transfer, the header, both records, the six kinds, the status record, the reply, the states. Partly: what the display draws for some fields, a few status fields. Not read: the SH board's firmware. Not measured: its start's 6 s, the counts a turn |
 
-Everything in them marked FW or HOST was read statically and not run; what was also seen on
-the unit is marked TR there. The tasks for what is still unread: `mculink.frame-layouts-rest`.
+Everything in them marked FW or HOST was read statically and not run, but where it is also
+marked executed (the power controller's firmware, run in a harness); what was also seen on the
+unit is marked TR there. The tasks for what is still unread: `mculink.frame-layouts-rest`.
 
 The driver gives the deck program one device node per microcontroller, carrying that
 microcontroller's frames in both directions with the time each arrived. It knows how to
-move a frame and when; it does not know what a frame means, but for the power controller's,
-which it composes: [the power controller's protocol](power-controller.md).
+move a frame and when. Of what a frame means it knows only what it acts on: every reply's
+check; the power controller's frame, which it composes ([its protocol](power-controller.md)),
+and the power switch in its reply; and, at the kernel's power-off, the mixer's standby request
+(sent byte 0 bit 7) and its answer (reply byte 0 bit 7).
 
 ## Interfaces
 
@@ -53,8 +56,8 @@ mcu@0 {
 
 | Compatible | Reply, written frame | Transfers | Devices |
 |---|---|---|---|
-| `pioneerdj,xdj-xz-power-mcu` | 36, 116 bytes | every 2 ms | `power` |
-| `pioneerdj,xdj-xz-panel-mcu` | 20, 20 bytes | every 2 ms | `panel` |
+| `pioneerdj,xdj-xz-power-mcu` | 36, 116 bytes | every 2 ms, start to start | `power` |
+| `pioneerdj,xdj-xz-panel-mcu` | 20, 20 bytes | every 2 ms, start to start | `panel` |
 | `pioneerdj,xdj-xz-mixer-mcu` | 56, 96 bytes | while `ready-gpios` is asserted | `mixer` |
 | `pioneerdj,xdj-xz-jog-mcu` | 24, 148 bytes | while `ready-gpios` is asserted | `jog-l`, `jog-r` |
 
@@ -65,7 +68,8 @@ mcu@0 {
 | `request-gpios` | the `REQ` lines of `power` and `panel`, kept in the tree as wiring, active high. Each is an output its microcontroller's firmware holds low as the deck runs and moves only in a factory test mode or an update ([power-controller.md](power-controller.md), byte 108; [panel.md](panel.md)): not a request for a transfer. The driver does not use them: stock never reads them and neither moves on the unit |
 | `spi-max-frequency`, `spi-cpha` | the bus's speed and mode, as for any SPI device |
 
-The numbers are stock's on the unit: [the table of kinds](#the-table-of-kinds).
+The lengths and the polled period are stock's on the unit; a gated link transfers once each
+time its ready line is asserted, faster than stock: [stock's timing](#stocks-link-timing).
 
 ## Behaviour
 
@@ -78,22 +82,24 @@ tested on the host); the numbers and the reasons are in
 
 | Rule | |
 |---|---|
-| A polled device (`power`, `panel`) transfers every 2 ms from the moment it binds | no line is looked at |
-| A gated device (`mixer`, the jogs) transfers while its ready line is asserted, at least 1 ms apart | a line that stays asserted paces itself; idle, it costs nothing. A frame written while the line is not asserted waits for it, and after 500 ms the device is not answering |
-| What is sent | on every transfer the longer of the two lengths. The panel, the mixer and the jogs: zeros until the first write, then the frame last written, which stays after its writer has closed the node (zeros are no frame to a microcontroller, and one transfer of them makes the mixer drop its host: byte 0 of its reply). The power controller: never zeros and never a written frame; the frame the driver composes ([its protocol](power-controller.md)); at the kernel's power-off, the last frame |
-| The machine's outputs | the power controller holds the machine's analogue mute and releases it on a request in its frame (`bMuteOff`, the stock host's name: [its protocol](power-controller.md)). The driver never asks by itself. Unheld, from the first transfer after binding and whenever no file is open for writing on the node (a program stopped, or died): a frame the controller accepts, the release not requested, the lights dark. Held: what its holder asks through [the state calls](#the-power-controllers-calls). Bringing the outputs up is the deck program's alone (the owner's decision, 2026-11-20); a kernel with no program, recovery included, never asks. Once the controller has released the mute nothing the SoC sends closes it: only the controller's power-down does. So across a restart, a kexec, a halt, a program's stop or its death the outputs are as the last release left them, and the driver does nothing that pretends otherwise: no hardware the SoC reaches can mute them (the schematic: [the audit](../notes/power-controller-audit.md)) |
+| A polled device (`power`, `panel`) transfers from the moment it binds, every 2 ms from one transfer's start to the next's, as stock | it has no line to act on, so a timer paces it. (Until this rule the period ran from a transfer's end, which put the polls about 2.6 to 2.8 ms apart: [the audit](../notes/power-controller-audit.md#what-the-driver-did-at-each-moment-and-does-now)) |
+| A gated device (`mixer`, the jogs) transfers once each time its ready line is asserted, with no least gap: after a transfer the driver waits to see the line go away and come back before it clocks again | the rule: the driver acts on the signal a microcontroller emits where there is one, not on a timer (the owner's). The microcontroller paces the link by its line; idle, it costs nothing. A frame written while the line is not asserted waits for it, and after 500 ms the device is not answering. This runs faster than stock ever did: about 2,200 to 2,700 exchanges a second with the mixer by its frame and ready-drop times, against stock's 998 ([stock's timing](#stocks-link-timing)); its bad checks and CPU cost are to see on the unit, with stock's 1 ms start-to-start pacing as the fallback (`mculink.unit-rest`). It replaced a least gap of 1 ms from a transfer's end, under which the unit exchanged about 705 times a second with the mixer and 625 with each jog (key `c011bf6b00b6`, 2026-12-05) |
+| What is sent | on every transfer the longer of the two lengths. The panel, the mixer and the jogs: zeros until the first write, then the frame last written, which stays after its writer has closed the node (zeros are no frame to a microcontroller: each drops a frame whose check fails). The power controller: never zeros and never a written frame; the frame the driver composes ([its protocol](power-controller.md)); at the kernel's power-off, the last frame |
+| The machine's outputs | the power controller holds the machine's analogue mute and releases it on a request in its frame (`bMuteOff`, the stock host's name; `mute_off` in the state calls: [its protocol](power-controller.md)). The driver never asks by itself. Unheld, from the first transfer after binding and whenever no file is open for writing on the node (a program stopped, or died): a frame the controller accepts, the release not requested, the lights dark. Held: what its holder asks through [the state calls](#the-power-controllers-calls). Bringing the outputs up is the deck program's alone (the owner's decision, 2026-11-20); a kernel with no program, recovery included, never asks. Once the controller has released the mute nothing the SoC sends closes it: only the controller's power-down does. So across a restart, a kexec, a halt, a program's stop or its death the outputs are as the last release left them, and the driver does nothing that pretends otherwise: no hardware the SoC reaches can mute them (the schematic: [the audit](../notes/power-controller-audit.md)) |
 | One reader a node | a second open for reading is refused (`EBUSY`): records leave one queue and an open resets what its reader has been told. Writers are not counted, so one thread may read while another writes, on one shared file or two |
 | When a write is taken | only while no frame written before it waits to go out: the node is writable (`EPOLLOUT`) exactly then; a non-blocking write is refused with `EAGAIN` and a blocking one waits. So each written frame goes out once, in the order written, and a writer that waits in its ring for `EPOLLOUT` is paced by the bus |
 | A reply is checked | CRC-16/X-25; one that fails is counted and not queued. The first exchange after binding is not counted |
-| The links stop at a frame's end on the way down | at a restart, a kexec or a halt every link stops after the transfer on the bus ends, so no frame is cut part way by the reset or the next kernel; at a power-off the power controller's link goes on, for the last frame. A cut frame is the likely source of a slip: on the unit the slips came after restarts from a kernel started by kexec (the power controller 6 bits, then the panel 3 bits), none after five restarts from a TFTP boot. With the stop (key `8088cc78ef2d`, zlktr-xz main `5b80cdf`, its test-deck passing): a restart, a kexec and a restart after that kexec on the unit, both links realigned 0 and bad-check 0; one run of each, against a chance of about 30% (power) and 5% (panel) a restart |
-| A slipped device is realigned | a polled device's serial port counts bits from its own power-up, not from the chip select, and it is on the standby rail, so a slip of some bits lasts across our boots: every reply then fails its check though the device answers. On the unit on 2026-11-24 the power controller's replies were all its frame moved 6 bits late (they pass moved back), across several boots. When three replies in a row pass at the same slip of 1 to 7 bits, the next transfer clocks that many bits alone (one word, zeros out, its reply thrown away), which puts its frame back onto ours; not more often than every 100 ms. Logged at warning level, counted as `realigned` in the node's debugfs counters. The slip cleared at a boot that followed the unit being unreachable for some minutes (a mains cut, most likely), which fits the standby rail; the key with the realignment (`bd03c76ec2b1`, on zlktr-xz's main `13a48c3`, its test-deck passing) has since booted on the unit with the controller in step (bad-check 0, realigned 0): and on 2026-11-26 it ran: after a warm reboot from a kexec'd image (recovery from NAND before that), the boot's log has `its frame had slipped 6 bits: 6 bits clocked to bring it back` 9 ms after the node bound, the switch read 3 ms later, and the counters stood at bad-check 2, realigned 1 thereafter. Both slips seen were 6 bits, which points at a fixed cause (a whole number of clock edges the controller sees on some way down or up, such as the clock pad leaving or entering the ECSPI function at a reset or a kexec) rather than a transfer cut at a random bit; not shown |
+| The links stop at a frame's end on the way down | at a restart, a kexec or a halt every link stops after the transfer on the bus ends, so no frame is cut part way by the reset or the next kernel; at a power-off the power controller's link goes on, for the last frame. It was built against a cut frame as the source of a slip, which the firmware does not bear out (next row): on the unit the slips came after restarts from a kernel started by kexec (the power controller 6 bits, then the panel 3 bits), none after five restarts from a TFTP boot. With the stop (key `8088cc78ef2d`, zlktr-xz main `5b80cdf`, its test-deck passing): a restart, a kexec and a restart after that kexec on the unit, both links realigned 0 and bad-check 0; one run of each, against a chance of about 30% (power) and 5% (panel) a restart |
+| A slipped device is realigned | by their firmware both polled devices frame a transfer by the chip select and throw a cut one away at the next arming ([power-controller.md](power-controller.md#the-transfer), [panel.md](panel.md#the-transfer)); yet slips of some bits were seen on the unit, lasting across our boots (both devices are on the standby rail), every reply then failing its check though the device answers. What causes a slip and why it lasts is not established ([panel.md](panel.md#the-transfer)). On the unit on 2026-11-24 the power controller's replies were all its frame moved 6 bits late (they pass moved back), across several boots. When three replies in a row pass at the same slip of 1 to 7 bits, the next transfer clocks that many bits alone (one word, zeros out, its reply thrown away), which puts its frame back onto ours; not more often than every 100 ms. Logged at warning level, counted as `realigned` in the node's debugfs counters. The slip cleared at a boot that followed the unit being unreachable for some minutes (a mains cut, most likely), which fits the standby rail; the key with the realignment (`bd03c76ec2b1`, on zlktr-xz's main `13a48c3`, its test-deck passing) has since booted on the unit with the controller in step (bad-check 0, realigned 0): and on 2026-11-26 it ran: after a warm reboot from a kexec'd image (recovery from NAND before that), the boot's log has `its frame had slipped 6 bits: 6 bits clocked to bring it back` 9 ms after the node bound, the switch read 3 ms later, and the counters stood at bad-check 2, realigned 1 thereafter. Both slips seen were 6 bits, which points at a fixed cause (a whole number of clock edges the controller sees on some way down or up, such as the clock pad leaving or entering the ECSPI function at a reset or a kexec) rather than a transfer cut at a random bit; not shown |
 | A device's reply is queued only when it differs from the last one queued | and once after every open and after the device was not answering, so a reader always starts with the present reply and is not woken by a device at rest |
 | Received frames queue, 64 deep per device | when full, the oldest is dropped and `seq` shows the gap |
-| The power switch | read from every good `power` reply; a change is logged, shown in the node's `switch` attribute, and switching off is one press of `KEY_POWER` on the driver's input device (`xdj-xz power switch`) |
-| The kernel's power-off | stock's order, which both controllers' firmware expects. First the mixer is sent its standby request: the frame last written with byte 0 bit 7 set and its check stamped again (stock's byte 0, `a0`, on zeros if no program wrote one); the driver waits up to 500 ms for "standby prepared" (reply byte 0 bit 7), after which the mixer holds the DSP in reset and the converters are powered down. Then the power controller's last frame on every transfer: it closes the mute at once and removes the supply 310 ms later, whatever its switch says; with the switch on the machine then stands by, the standby light lit, until the second key or the switch. The driver goes on sending; a supply still there after 3 s is said once (`power-off: the supply is still on after 3000 ms: the power controller has not taken the last frame; it is still being sent`). The mixer's request is sent here only: the mixer lets the DSP go again at nothing short of a power cycle, so a restart, a kexec, a halt and a closed node never send it |
+| The power switch | read from byte 27 bit 0 of every good `power` reply; a change is logged, shown in the node's `switch` attribute, and switching off is one press of `KEY_POWER` on the driver's input device (`xdj-xz power switch`) |
+| The switch back on while the controller waits | once the switch is off the controller waits 100 s for the last frame; the switch back on during that wait makes it power down by itself, the supply off 318 ms later, whatever the SoC does ([its protocol](power-controller.md#the-power-switch-the-second-key-the-power-down)). The driver, reading the switch on again after it read it off, logs a warning and calls `emergency_sync()` and `emergency_remount()`, so that what can reach the flash in that time does and the file systems are left read-only |
+| The kernel's power-off | stock's order, which both controllers' firmware expects. First the mixer is sent its standby request: the frame last written with byte 0 bit 7 set and its check stamped again (stock's byte 0, `a0`, on zeros if no program wrote one); the driver waits up to 500 ms for "standby prepared" (reply byte 0 bit 7), after which the mixer holds the DSP in reset and the converters are powered down. The jogs are sent no standby request: their links stop and their lights stay lit until the supply goes (`mculink.jog-standby`). Then the power controller's last frame on every transfer: it lowers the mute line 8 ms after the frame and removes the supply 310 ms after that, 318 ms after the frame (its firmware, executed), whatever its switch says; with the switch on the machine then stands by, the standby light lit, until the second key or the switch. The driver goes on sending; a supply still there after 3 s is said once (`power-off: the supply is still on after 3000 ms: the power controller has not taken the last frame; it is still being sent`). The mixer's request is sent here only: the mixer lets the DSP go again at nothing short of a power cycle, so a restart, a kexec, a halt and a closed node never send it |
 
-The driver never invents or repeats a received frame. Beyond the check and the switch byte
-it does not interpret one.
+The driver never invents or repeats a received frame. Of a reply it reads only the check, the
+power switch and the mixer's "standby prepared"; of a sent frame it sets only the mixer's
+standby request, at the power-off, and the power controller's, which it composes.
 
 ### What the microcontrollers require
 
@@ -106,21 +112,42 @@ first read off the unit is in xzii's [panel protocol reference](../../../../../x
 | A frame ends with a CRC-16/X-25 over the bytes before it, stored high byte first, then two zero bytes; both directions, every link | every frame stock sends and receives has it |
 | 8-bit SPI words, mode 1; the bytes as received are the reference's *normalized* order, which is this driver's | the check passes on the bytes as received on all five links (the stock driver uses 32-bit words and its buffers have each four bytes reversed) |
 | Every transfer clocks the longer of the two lengths, zeros before the program's first write; from it on, the last written frame | a gated microcontroller sends its whole frame, that long, however few bytes a transfer clocks, and what a transfer leaves starts the next one: clocked at the read length, 6 jog replies in 7 and 1 mixer reply in 2 failed their check on the unit until the first write. Zeros of the whole length are answered with frames that pass; the mixer's and jogs' written frames carry a counter the program moves |
-| `power` and `panel` are polled every 2 ms; `mixer` and the jogs transfer while their ready line is asserted, at least 1 ms apart | stock's periods on the unit; stock never reads the request lines of `power` and `panel`, and neither moves |
-| The first exchange after binding is not a fault | the jog displays answer it 7 bits out of step and `power` all ones, under stock as under ours; from the second exchange on they are in step |
+| `power` and `panel` are polled every 2 ms, start to start; `mixer` and the jogs transfer once each time their ready line is asserted | the polled period is stock's ([stock's timing](#stocks-link-timing)); stock never reads the request lines of `power` and `panel`, and neither moves. A gated microcontroller asks for each transfer with its line, and the driver acts on that signal rather than on a timer (the owner's rule), which is faster than stock's 1 ms pacing; the fallback, if the unit shows bad checks or a CPU cost, is stock's pacing (`mculink.unit-rest`) |
+| The first exchange after binding is not a fault | the jog displays answer it 7 bits out of step, under stock as through `spidev`; from the second exchange on they are in step. `power` answered it all ones in the sittings before 2026-12-05; on 2026-12-05 its first reply to the driver passed its check ([the audit](../notes/power-controller-audit.md#what-the-driver-did-at-each-moment-and-does-now)) |
 | The mixer takes its ready line away for 13 to 81 us after a transfer | measured; a 96-byte transfer takes about 370 us |
 | The buses run by interrupt, without DMA | their transmit script is a SDMA RAM script, which the kernel does not load ([kernel spec](../../kernel/spec/README.md#source-and-our-changes)) |
 
+### Stock's link timing
+
+The reference, measured from two captures of stock, every transfer logged
+([`../xz-vault/sittings/20261124-stock-cold-start/start.trace.gz`](../../../../../xz-vault/sittings/20261124-stock-cold-start/),
+112 s of a cold start; `../xz-vault/sittings/2026-11-xzii-bench/stock-capture-20261116/mixer-crossfader-curve.trace.gz`).
+Stock's driver (`arch/arm/mach-mx6/subucom_spi_rdy.c` and `subucom_spi.c` of the stock 3.0.101
+tree) paces every link by a timer re-armed before each transfer, its period set by the program:
+1 ms for the mixer and the jogs, 2 ms for bus 3. It waits on a ready line by polling it (busy
+waits of 100 us).
+
+| Link | Start to start, median | A second |
+|---|---|---|
+| `mixer` | 999 us | 997.7 |
+| each jog | 1000 us | 997.6 |
+| `power`, `panel` | 1986 and 1980 us | about 404 to 449 |
+
+After a gated transfer stock waits only what is left of its millisecond: from a transfer's end
+to the next start was seen as short as 7 to 13 us.
+
 ### The table of kinds
 
-Built and shown on the emulator ([How it is checked](#how-it-is-checked)); on the unit the
-links have been driven through `spidev` only (`mculink.on-unit`).
+Built and shown on the emulator ([How it is checked](#how-it-is-checked)), and running on the
+unit since November: on 2026-12-05 key `c011bf6b00b6` there, by kexec and through the loader,
+the five links counting with no error ([emu-cases](../../kernel/notes/emu-cases.md#on-key-c011bf6b)).
+The numbers are per kind in `dev.c` (`mculink_kind`).
 
 | Kind | Read | Write | Check covers | When it transfers |
 |---|---|---|---|---|
-| `power` | 36 | 116 | bytes 0 to 31 | every 2 ms, no line |
-| `panel` | 20 | 20 | 0 to 15 | every 2 ms, no line |
-| `mixer` | 56 | 96 | 0 to 51 | while its ready line is asserted, at least 1 ms apart |
+| `power` | 36 | 116 | bytes 0 to 31 | every 2 ms, start to start; no line |
+| `panel` | 20 | 20 | 0 to 15 | the same |
+| `mixer` | 56 | 96 | 0 to 51 | once each time its ready line is asserted |
 | `jog` | 24 | 148 | 0 to 19 | the same |
 
 | Topic | Rule |
@@ -130,10 +157,9 @@ links have been driven through `spidev` only (`mculink.on-unit`).
 | A frame record | the 16-byte header and exactly the read length, in wire order, check included |
 | The check | a reply that fails it is counted (`bad-check` in the diagnostics) and not delivered. A first exchange after binding that fails is dropped like any other but not added to the counter (it is lost on some links); one that passes is delivered and counted in `seq` as usual |
 | Every kind delivers changes only | a reply equal to the last delivered one is not queued; one is always delivered after an open and after the device was not answering. `seq` counts delivered records, so a gap still means records lost, and a record's time is the time of the change. Silence is a device at rest, never a device gone: that is the state record. No reply holds a counter of the microcontroller's own at rest (on the unit the mixer's reply changed twice in 16,384 transfers, a jog's not at all); whether a moving platter's reply changes at every transfer is not recorded |
-| Gated kinds | every reply is delivered |
-| The power switch | byte 27 of the `power` reply (`01` on, `00` off). The driver reports it as `KEY_POWER` on an input device and as the node's `switch` attribute (`/sys/class/misc/mcu-power/switch`: `on`, `off`, or `unknown` before the first good reply), for a program that has to tell a switch-off from another stop |
+| The power switch | byte 27 bit 0 of the `power` reply (1 on). The driver reports it as `KEY_POWER` on an input device and as the node's `switch` attribute (`/sys/class/misc/mcu-power/switch`: `on`, `off`, or `unknown` before the first good reply), for a program that has to tell a switch-off from another stop |
 | The rest of the power controller's frames | every field of both, with its evidence: [the power controller's protocol](power-controller.md). The driver reads the switch and composes the sent frame; the rest of the reply (the second key in byte 24, the deck's controls) reaches the program in the node's records |
-| The last frame | when the kernel powers off the driver sends the frame after which the power controller removes the supply (all zeros but bytes 109 = `01`, 111 = `0x53`, and its check in 112 and 113) on every transfer until the supply goes |
+| The last frame | when the kernel powers off the driver sends the frame after which the power controller removes the supply (all zeros but byte 109, `mute_off`, at `01` and byte 111, `power_down`, at `0x53`; its check in 112 and 113) on every transfer until the supply goes |
 
 In the emulator each of the five is a model of its firmware, as its file here states it: it
 answers every transfer by itself, with its own reply and check, and takes or refuses the
@@ -148,17 +174,15 @@ Everything the driver holds, all of it static: nothing is allocated when a devic
 transfers or is read. An open file allocates one 8-byte record (the device and its
 generation) in `open`; that is the only allocation after the driver starts.
 
-| Structure | Where | Holds | Size |
-|---|---|---|---|
-| `mculink_kind` | `dev.c`, one constant per compatible | the frame length and whether the line gates transfers | 8 bytes |
-| `mculink_dev[8]` | `dev.c`, static | per slot: the SPI device, the line and its interrupt, the label, the device node, a mutex, the readers' wait queue, the assert-edge time (an atomic), one work item, one timer, the two transfer buffers | one per possible device |
-| `Link[8]` | `link.zig`, static | per slot: `Pace`, `Queue`, the one frame waiting to be sent, why it is not answering if it is not, three counters | about 17.7 KiB each |
-| `Pace` | in `Link` | whether the line is asserted, whether a frame waits and since when, the last transfer's time, whether the time-out was reported | plain fields |
-| `Queue` | in `Link` | 64 records of header and frame, and two counters (queued, taken) whose difference is the fill | 64 x (16 + 256) bytes |
+| Structure | Where | Holds |
+|---|---|---|
+| `mculink_kind` | `dev.c`, one constant per compatible; `Kind` in `link.zig`, the same layout | the read, write and check lengths; the polled period (none for a kind gated by its ready line); whether it is the power controller, whether the mixer |
+| `mculink_dev[8]` | `dev.c`, static | per slot: the SPI device, the line and its interrupt, the device node, the transfer buffers, the work item and the timer |
+| `Link[8]` | `link.zig`, static | per slot: the pacing (`Pace`), the queue of 64 records (`Queue`, most of the slot's size), the frame last written, the reply last delivered, the power controller's fields, the slip state, and five counters: transfers, errors, dropped, bad check, realignments |
 
-Values that can be one of several things are tagged unions, and the code that acts on one
-is a `switch` that names every case: `Pace.Action` (`transfer`, `wait`, `ready_timeout`),
-`Link.Step` (`transfer`, `idle`), `Link.Read` (`record`, `empty`, `too_small`).
+The fields themselves are in the two files. Values that can be one of several things are
+tagged unions, and the code that acts on one is a `switch` that names every case
+(`Pace.Action`, `Link.Step`, `Link.Read`).
 
 ### State
 
@@ -168,27 +192,24 @@ One device, as `Pace` and the state hold it. Nothing else decides what happens n
 |---|---|---|
 | idle | line released, nothing to send | the line's edge; a write |
 | held | a frame waits for a ready line (gated devices only) | the line's edge (transfer); 500 ms (the state becomes not answering, reason 1; the frame keeps waiting) |
-| spaced | a transfer is wanted, the last one ended less than 2 ms ago | the timer |
+| spaced | a polled device whose last transfer started less than its period ago; a gated device whose line has not gone away since its last transfer | the timer (polled); the line going away and coming back (gated) |
 | transferring | one frame is on the wire; the mutex is not held | the transfer's end |
 
 A device is also bound or unbound; unbound, it has no state here and no node.
 
 ### Calls and their side effects
 
-The Zig half's functions are called by `dev.c` with the device's mutex held. Each is a
-function of the device's `Link` and its arguments; none sleeps, allocates or calls the
-kernel.
+The Zig half's functions (`export fn mculink_link_*` at the end of `link.zig`, each with its
+comment there) are called by `dev.c` with the device's mutex held. Each is a function of the
+device's `Link` and its arguments; none sleeps, allocates or calls the kernel.
 
-| Call | Changes | Other effects |
-|---|---|---|
-| `mculink_link_add(index, frame_len, gated)` | resets the slot | none |
-| `mculink_link_remove(index)` | marks the slot free | none |
-| `mculink_link_step(index, now, line, tx_out, wake)` | `Pace`; takes the waiting frame | fills `tx_out`; may set the state to not answering (reason 1); returns transfer-now, or when to be called again |
-| `mculink_link_done(index, ok, rx, start, edge, after)` | queues the received frame, or counts an error; the last-transfer time | sets the state: not answering (reason 2) on a failure, answering otherwise; returns whether a reader should wake |
-| `mculink_link_write(index, frame, len, now)` | takes the frame if none waits; `-EAGAIN` while one does; `-EOPNOTSUPP` on the power controller | none |
-| `mculink_link_outputs`, `_power_set`, `_released` | the power controller's fields; its frame composed again | none |
-| `mculink_link_read(index, out, len)` | takes the oldest record | none |
-| `mculink_link_readable`, `_frame_len`, `_counters` | nothing | none |
+| Calls | What they are for |
+|---|---|
+| `_add(index, kind, now)`, `_remove`, `_opened`, `_released` | a device bound and gone; its node opened; its last writer gone (the power controller back to unheld) |
+| `_step`, `_done`, `_realigned` | the transfer path: what to do now and what to send; a transfer's end, with its reply; a slipped device's partial transfer |
+| `_write`, `_writable`, `_read`, `_readable`, `_counters` | the node's file operations; the five counters for debugfs |
+| `_switch`, `_outputs`, `_outputs_state`, `_power_set`, `_power_get`, `_power_off` | the power controller: its switch, its calls, the last frame |
+| `_standby`, `_standby_prepared` | the mixer's standby request at the power-off, and its answer |
 
 The file operations, and what each does beyond its return value:
 
@@ -196,7 +217,7 @@ The file operations, and what each does beyond its return value:
 |---|---|
 | `open` | allocates the per-file record; nothing on the bus |
 | `read` | removes one record from the queue. May sleep, in the caller's context, when nothing waits |
-| `write` | takes the frame if none waits and queues the device's work (a transfer follows when the pacing allows); otherwise `EAGAIN`, or waits until the slot frees when the file is blocking |
+| `write` | takes the frame if none waits and queues the device's work (a transfer follows when the pacing allows); otherwise `EAGAIN`, or waits until the slot frees when the file is blocking. On `/dev/mcu-power` refused (`EOPNOTSUPP`) whatever its length |
 | `poll` | none: readable when a record waits, writable when no written frame does |
 | unbind | the node goes, readers are woken and get `ENODEV` |
 
@@ -208,8 +229,8 @@ bounds, which the code enforces:
 | Bound | Value | Enforced by |
 |---|---|---|
 | Work in the line's handler (a thread, under the fully pre-emptible kernel) | one GPIO read, one atomic store, one work item queued | `mculink_line_irq` |
-| Transfers per device | one per 2 ms on a polled device; one per 1 ms at most on a gated one | `Pace.decide` |
-| Bytes per transfer | the kind's read length, or the longer of its two lengths once a frame is written: 148 at most | the kind |
+| Transfers per device | one per 2 ms, start to start, on a polled device; on a gated one, one per assertion of its line | `Pace.decide` |
+| Bytes per transfer | the longer of the kind's two lengths, from binding: 148 at most (a realignment clocks 1 to 7 bits) | the kind |
 | Copies per frame | one into the queue, one out of it | `Queue.push`, `Queue.pop` |
 | Queue | 64 records; a 65th drops the oldest and is counted | `Queue.push` |
 | Memory | none allocated; 272 bytes of stack in `write`, 308 in `read`, under 40 in the Zig functions | static state |
@@ -225,7 +246,6 @@ with the task that removes each departure:
 | The path takes the device's mutex, which a reader also takes for the length of one copy | it keeps the Zig half single-threaded with no locking of its own | `mculink.rt-path` |
 | It runs on a shared high-priority work queue, not a thread with a real-time priority of its own | the simplest thing that sleeps for the SPI transfer. The kernel is fully pre-emptible, so the line's handler is itself a thread and the work queue runs behind every real-time thread: the frame's time is taken when the handler thread runs, later than the edge by its scheduling delay. The time must be taken in a hard-interrupt handler that does nothing else, and the transfers moved to a thread with a priority | `mculink.rt-path` |
 | The counters are only in debugfs, which the release kernel does not have | they began as a development aid | `mculink.counters` |
-| The kinds table is in `dev.c` and the gap and time-out are single constants in `link.zig` | two numbers per kind were enough | `mculink.kinds-table` |
 
 ### What can go wrong, and the one answer to each
 
@@ -233,19 +253,20 @@ Every row is normal operation: the driver has this answer and no other.
 
 | Condition | Answer |
 |---|---|
-| A microcontroller does not answer (the transfer fails) | the state record says not answering, reason 2; the frame that was being sent is not kept; the next event tries again |
+| A microcontroller does not answer (the transfer fails) | the state record says not answering, reason 2; a written frame that transfer carried keeps waiting and goes with the next; the next event tries again |
 | A ready line never comes | the state record says not answering, reason 1, after 500 ms; the written frame keeps waiting, and further writes are refused until it goes |
-| A line stuck asserted, or a microcontroller that asks without pause | transfers continue at one per 2 ms; the state stays answering, since frames are arriving |
+| A line stuck asserted | one transfer, then none until the line goes away and comes back: the device is then as one at rest, and a frame written waits as for a line that never comes (the row above) |
+| A microcontroller that asks without pause | one transfer per assertion, as fast as its line asks; the state stays answering, since frames are arriving |
 | The reader stops reading | the queue keeps the newest 64 frames; older ones are dropped and counted, and `seq` shows the gap |
 | The device is unbound or its bus goes | the node goes with a `remove` event; open files get `ENODEV`; a later bind brings the node back with an `add` |
-| Garbage on the wire | passed on as it came: the driver verifies nothing, and the program's check of the frame is the one check |
+| Garbage on the wire | every reply is checked: one that fails is counted (`bad-check`) and not delivered, and the device stays answering, since the transfer worked; a polled device whose replies pass at a slip of some bits is realigned (Behaviour) |
 
 ## Limits and budgets
 
 | Limit | Value | From |
 |---|---|---|
 | Frame lengths | read 36, 20, 56, 24; written 116, 20, 96, 148 (`power`, `panel`, `mixer`, a jog) | stock on the unit |
-| Period or gap | 2 ms on `power` and `panel`; 1 ms at least on `mixer` and the jogs | stock on the unit ([what the microcontrollers require](#what-the-microcontrollers-require)) |
+| Period | 2 ms start to start on `power` and `panel`; none on `mixer` and the jogs, which transfer once per assertion of their line | the period stock's ([stock's timing](#stocks-link-timing)); the gated links by the owner's rule (signals, not timers); [what the microcontrollers require](#what-the-microcontrollers-require) |
 | Ready time-out | 500 ms | far above any plausible transfer period, short enough to show on a panel |
 | Receive queue | 64 frames per device | about 200 ms at the stock rate before a stalled reader loses frames |
 | Bus speed | 1.5 MHz (`power`, `panel`), 2.5 MHz (`mixer`, jogs) | the stock board file |
@@ -256,9 +277,9 @@ Every row is normal operation: the driver has this answer and no other.
 
 | Check | Covers |
 |---|---|
-| zlktr-xz's `zig build test-deck` on the emulator, its runner the power controller's far end | the switch read on and off from replies with their check; a switch-off ends in the machine's own shutdown; a power-off asked with the switch back on logs `the supply is still on after 3000 ms: restarting` 3 s after the last frame and starts again, with no panic (key `4a89c67194ef`, zlktr-xz `a113e8e`, 2026-11-22). The kernel's `reboot: Power down` stands between the two lines: it is upstream's, printed before the power-off handlers run, and true of what was asked |
+| zlktr-xz's `zig build test-deck` on the emulator, its runner the power controller's far end | the switch read on and off from replies with their check; a switch-off ends in the machine's own shutdown. A power-off asked with the switch on has no restart: the controller powers down into standby ([its protocol](power-controller.md#the-power-switch-the-second-key-the-power-down)), as the kernel's case `power.off-switch-on` below shows on xz-emu's model |
 | `zig test drivers/misc/mculink/link.zig` (20 tests; run by `xz/build.sh` before any kernel is built) | a write refused while the frame before it waits and taken once it has gone; the check, against the power controller's reply at rest and stock's last frame as captured on the unit; every pacing rule, polled and gated; the record layout, exactly the read length, and per-device sequence numbers; zeros before the first write, the written frame on every transfer after, the longer length clocked; the power controller's frame composed from its fields, equal to stock's two frames byte for byte, accepted and without the request from the first transfer, unheld again when its writer closes, a written frame refused, asked and carried; the mixer's standby request and its answer; a failed check counted and not queued, the first exchange not counted; a polled reply queued only on a change and once after an open; the power switch read and its changes; the state record in every order; the full queue dropping the oldest |
-| The kernel's emulator cases `link.*` and `power.*` (`xzemu`, [emu-cases](../../kernel/notes/emu-cases.md)), the five microcontrollers' firmware models as the far ends and the test root's `xzt` on the nodes; the run that note records | the five nodes bound from the tree; the polled two asked every 2 ms and never faster; the gated three clocked without pause while their lines stay ready, never closer than 1 ms; zeros of the longer length until the first write (refused at the far end), then the written frame on every transfer (accepted there); changes only, and once after an open; a record the header and exactly the read length, next in sequence, stamped; poll, the short buffer and wrong lengths; a frame for a polled or a gated device going out with its next transfer and staying; not writable while a frame waits, and a write then refused; 310 frames once each and in order with a reader beside; the state record at an open; the debugfs record of first transfers; spidev both ways with the shared bus kept apart, and one device event each when given back; the switch as a level and as one key press; the power controller's calls, frames and refusals; a power-off in stock's order (the mixer's request, its prepared, the last frame) ending with the supply gone. Not on the emulator, since no firmware model makes them (that note's Not built): a line that stays idle or never comes, not answering and its state records, a reply whose check fails; those are the host tests' above |
+| The kernel's emulator cases `link.*` and `power.*` (`xzemu`, [emu-cases](../../kernel/notes/emu-cases.md)), the five microcontrollers' firmware models as the far ends and the test root's `xzt` on the nodes; the run that note records | the five nodes bound from the tree; the polled two asked every 2 ms and never faster; the gated three clocked as their lines ask (on key `c011bf6b00b6`, never closer than the 1 ms gap since removed); zeros of the longer length until the first write (refused at the far end), then the written frame on every transfer (accepted there); changes only, and once after an open; a record the header and exactly the read length, next in sequence, stamped; poll, the short buffer and wrong lengths; a frame for a polled or a gated device going out with its next transfer and staying; not writable while a frame waits, and a write then refused; 310 frames once each and in order with a reader beside; the state record at an open; the debugfs record of first transfers; spidev both ways with the shared bus kept apart, and one device event each when given back; the switch as a level and as one key press; the power controller's calls, frames and refusals; a power-off in stock's order (the mixer's request, its prepared, the last frame) ending with the supply gone. Not on the emulator, since no firmware model makes them (that note's Not built): a line that stays idle or never comes, not answering and its state records, a reply whose check fails; those are the host tests' above |
 
 There is no fake microcontroller inside the driver. Frames in the emulator come from the
 far end of the machine's bus sockets ([emulator](../../../../../xz-emu/docs/spec/README.md)),
@@ -279,19 +300,19 @@ Linux 7.3.4 for 32-bit ARM with Zig 0.17.1:
 | Stack | the Zig functions use at most 36 bytes of frame; the largest frames are in `dev.c`, 308 bytes in read and 272 in write (a record or a frame on the stack), against the kernel's 8 KiB |
 | Memory | no allocation in Zig: the state of all eight possible devices is static, about 142 KiB of `.bss` |
 | Unwind tables | the object still carries a small `.ARM.exidx` section despite `-fno-unwind-tables`; the kernel is built with `ARM_UNWIND` and accepts it |
-| Runs | built in, binds to the five microcontrollers and transfers in the emulator (zlktr-xz's `test-deck` on the key its `kernel.lock` names; xzii's whole check before it) |
+| Runs | built in, binds to the five microcontrollers and transfers in the emulator (zlktr-xz's `test-deck` on the key its `kernel.lock` names; xzii's whole check before it) and on the unit ([the table of kinds](#the-table-of-kinds)) |
 
-Not verified: the driver on a unit; behaviour under memory pressure or with the kernel's
-debugging options (lock checking, KASAN) on.
+Not verified: behaviour under memory pressure or with the kernel's debugging options (lock
+checking, KASAN) on.
 
 ## Decisions
 
 | Decision | Because |
 |---|---|
 | One device node per microcontroller, not one multiplexed device | the five are different devices; a reader waits on the ones it cares about, and a frame needs no bus tag |
-| The kernel moves frames and does not interpret them | three of the five formats are unknown and all five will be refined against captures; that knowledge then lands in one place, the program's input code, without a kernel rebuild for each discovery |
+| The kernel moves frames and interprets only what it acts on (the check, the power controller's frame and switch, the mixer's standby request at the power-off) | all five formats are read now (the links' files), but what each field does on the deck is still refined against the unit; that knowledge lands in one place, the program's input code, without a kernel rebuild for each discovery |
 | What a device is comes from its compatible | the device tree is the board description; a module parameter or a per-board table is a second one |
-| One driver with a compatible per kind, not a module per kind | today the kinds differ only in two numbers. A kind gets its own driver when it has behaviour of its own; the power controller is the likely first (see Gaps) |
+| One driver with a compatible per kind, not a module per kind | the kinds differ in a row of data (`mculink_kind`) and in two flags for what one kind alone does: the power controller's switch, composed frame and last frame, and the mixer's standby request. Small enough to stay one driver; a kind gets its own when that stops being so |
 | The logic is Zig, every kernel call is C | Linux 7.3 has no Rust bindings for SPI drivers, GPIO interrupts or timers, and its Rust device-node binding hands out the device only through reference counting; a Rust half ended up as shared pointers, locks and unsafe calls into C, without the ownership checking Rust is chosen for. Zig has no kernel bindings either, so the split is honest: C talks to the kernel, Zig holds the state machine as plain data that the host can test, and the program is Zig too |
 | The C half takes a per-device mutex around every call into the Zig half | the logic is then single-threaded per device and needs no locking of its own. The mutex is not held across the SPI transfer, so a reader or writer never waits for the bus |
 | The device states are static, a slot per possible device | nothing is allocated or freed as devices bind and unbind, and a file left open on a device that went can be told so (a generation number per slot) without holding memory alive |
@@ -300,15 +321,16 @@ debugging options (lock checking, KASAN) on.
 
 ### The power controller's calls
 
-On `/dev/mcu-power` only (any other node: `ENOTTY`). The controller's frame is the driver's:
-composed from the fields below ([its protocol](power-controller.md)), never written whole; a
-`write` to this node is refused (`EOPNOTSUPP`).
+On `/dev/mcu-power` only (any other node: `ENOTTY`, before anything else is checked). The
+controller's frame is the driver's: composed from the fields below ([its
+protocol](power-controller.md)), never written whole; a `write` to this node is refused
+(`EOPNOTSUPP`) whatever its length.
 
 | Call | Number | Does |
 |---|---|---|
-| `MCULINK_IOC_OUTPUTS` | `_IOW(0xd8, 1, int)` = `0x4004d801` | 1 (up) or 0 (down); the file must be open for writing (`EBADF`), another value is `EINVAL`. Sets the request to release the mute and returns at once; the frame goes out with the next poll. For a holder that has set no state of its own, up also lights stock's settled lights (the frame is then stock's settled frame byte for byte) and down darkens them |
+| `MCULINK_IOC_OUTPUTS` | `_IOW(0xd8, 1, int)` = `0x4004d801` | 1 (up) or 0 (down); on another node `ENOTTY` before the open mode is checked; the file must be open for writing (`EBADF`), another value is `EINVAL`. Sets the request to release the mute and returns at once; the frame goes out with the next poll. For a holder that has set no state of its own, up also lights stock's settled lights (the frame is then stock's settled frame byte for byte) and down darkens them |
 | `MCULINK_IOC_OUTPUTS_STATE` | `_IOR(0xd8, 2, int)` = `0x8004d802` | bit 0: what was asked (1 up); bit 1: a transfer has carried it to the controller. What the controller then does is its own: a release 2 s after the request and not before 10 s from its start; a request taken back after the release closes nothing |
-| `MCULINK_IOC_POWER_SET` | `_IOW(0xd8, 3, struct mculink_power_state)` = `0x406cd803` | every field at once: `u8 lights[2][52]` (sent bytes 0 to 51 and 52 to 103), `u8 unmute`, `u8 standby_light`, `u8 reserved[2]` (zero); a value out of range is `EINVAL`. Returns at once |
+| `MCULINK_IOC_POWER_SET` | `_IOW(0xd8, 3, struct mculink_power_state)` = `0x406cd803` | every field at once: `u8 lights[2][52]` (sent bytes 0 to 51 and 52 to 103), `u8 mute_off` (byte 109 bit 0), `u8 standby_light` (byte 104 bit 0), `u8 reserved[2]` (zero); a value out of range is `EINVAL`. Returns at once |
 | `MCULINK_IOC_POWER_GET` | `_IOR(0xd8, 4, struct mculink_power_state)` = `0x806cd804` | the fields as they stand |
 | `MCULINK_IOC_OUTPUTS_WAIT` | `_IOW(0xd8, 5, int)` = `0x4004d805` | as `MCULINK_IOC_OUTPUTS`, returning only when a transfer has carried it: for a caller that is leaving. `ETIMEDOUT` if the link carried nothing for 500 ms; `EINTR` on a signal (the frame is set all the same) |
 
@@ -334,23 +356,23 @@ comes up against the kernel's clock, is seen nowhere else.
 | `u8` | 1 if what was sent was not all zeros |
 | the reply | the read length, as received, check or no check |
 
-At a transfer a millisecond the mixer's and the jogs' 16,384 are about sixteen seconds; the
-power controller's and the panel's, polled every 2 ms, about thirty-three.
+The power controller's and the panel's 16,384, polled every 2 ms, are about 33 seconds; the
+mixer's and the jogs' last as long as 16,384 assertions of their lines take.
 
 ## Gaps
 
 | Gap | Task |
 |---|---|
-| Nothing the SoC sends closes the analogue mute once it was released (the controller's firmware, read twice independently, and the schematic); what was heard on the unit as the wound-down frame muting is not the controller's doing and is unexplained by it. The firmware is being run in a harness to show it by execution; [the audit](../notes/power-controller-audit.md#what-closes-the-mute) has what settles it | `mculink.power-fields` |
+| Nothing the SoC sends closes the analogue mute once it was released: the controller's firmware, read twice independently and executed in a harness (after the release neither the wound-down frame, the unheld frame, zeros, silence nor any one light field moved the line), and the schematic. What was heard on the unit as the wound-down frame muting is not the controller's doing and is unexplained by it. Left: the line itself measured on the unit (no probe has been on `ERP_xAMUTE`; [the audit](../notes/power-controller-audit.md#what-closes-the-mute)) | `mculink.power-fields` |
 | The mixer's reply byte 0 bit 3 (`08`) is the mixer's idle flag, not a sign that it takes the host for present ([mixer.md](mixer.md)). On our kernel it was seen to fall after one transfer of zeros and return about a second (694 transfers) after the program's frames began, from one warm start: the firmware has no path for that, and under stock it holds from the second reply on. Not explained | `mculink.frame-layouts-rest` |
-| The click 1.6 to 1.8 s into a boot and the pop at a reset (2026-12-05), and the history of what was heard since 2026-11-20 against the controller's own timing (a release not before 10 s from its start, then 2 s; none needed again after a warm reset): [the audit](../notes/power-controller-audit.md#the-click-at-a-boot). The composed frame, the unheld state and the power-off in stock's order are built; on the unit the test is the power switch off and on | `mculink.power-fields` |
+| The click 1.6 to 1.8 s into a boot and the pop at a reset (2026-12-05), and the history of what was heard since 2026-11-20 against the controller's own timing (a release not before 10 s from its start, then 2 s; none needed again after a warm reset): [the audit](../notes/power-controller-audit.md#the-click-at-a-boot). With the composed frame, the unheld state and the power-off in stock's order, on key `d818480b65cd` (2026-12-05) a power-off and the power-on after it were heard clean, the owner listening | `mculink.power-fields` |
 | What each frame holds: [panel.md](panel.md), [mixer.md](mixer.md), [jog.md](jog.md), [power-controller.md](power-controller.md). What is still unread or unnamed is listed at the end of each | `mculink.frame-layouts-rest` |
-| On all five links the transfer on the wire is as the driver assumes ([what the microcontrollers require](#what-the-microcontrollers-require)). The clock and the wire itself have not been looked at with an instrument | `mculink.on-unit` |
-| The first exchange after boot is lost on the jog links (7 bits out of step) and on `power` (the reply all ones); `mixer` and `panel` answered from the first. The cause is not established, and the driver does not count it; that it stays the only one is to see with the driver on the unit | `mculink.on-unit` |
-| The power switch and the last frame are built and shown on the emulator; on the unit they are shown only through spidev ([hardware](../../../../../xzii/docs/boards/xdj-xz/hardware.md#power-reset-and-the-power-switch)). To see with the driver there: the key on a press, the supply going at a power-off, zeros held for longer than stock's fraction of a second. Unmeasured on the unit: a last frame sent with the switch on (the emulator's controller ignores it, a guess), which of the last frame's bytes matter, a time limit beyond 93 s | `kernel.power-controller-driver` |
-| The stock program's mixer and jog frames carry a counter that moves with every frame it writes; the driver resends the last written frame unchanged. By their firmware neither microcontroller minds: the mixer skips bytes 10 to 91 of a frame whose counter stands still and still takes bytes 0 to 7 ([mixer.md](mixer.md)); a jog passes over a record whose sequence it has seen ([jog.md](jog.md)). Not seen on the unit | `mculink.on-unit` |
+| On all five links the transfer on the wire is as the driver assumes ([what the microcontrollers require](#what-the-microcontrollers-require)). The clock and the wire itself have not been looked at with an instrument | `mculink.unit-rest` |
+| The first exchange after boot: on the jog links 7 bits out of step, under stock and through `spidev`; on `power` the reply all ones in the sittings before 2026-12-05, and on 2026-12-05 a first reply to the driver that passed its check; `mixer` and `panel` answered from the first. The cause is not established, and the driver does not count a first exchange that fails. Whether the jogs' is still lost under the driver is in their first-transfers records, not yet read | `mculink.unit-rest` |
+| The power switch and the last frame are built and shown on the emulator, and the power-off on the unit (above). Not yet shown there: the `KEY_POWER` event read by a program on a press; a last frame sent with the switch on (by the firmware it powers down into standby: [power-controller.md](power-controller.md), whose fields say which bytes of the last frame matter and that the controller waits 100 s) | `mculink.unit-rest`; `kernel.power-controller-driver` |
+| The stock program's mixer and jog frames carry a counter that moves with every frame it writes; the driver resends the last written frame unchanged. By their firmware neither microcontroller minds: the mixer skips bytes 10 to 91 of a frame whose counter stands still and still takes bytes 0 to 7 ([mixer.md](mixer.md)); a jog passes over a record whose sequence it has seen ([jog.md](jog.md)). Not seen on the unit with a frame left standing | `mculink.unit-rest` |
 | `CONT` on `power` and `panel` is not driven. The panel's is read by its firmware only in a factory test mode and in its update, and its request line is held low as stock runs ([panel.md](panel.md)): nothing to drive. The power controller's: [power-controller.md](power-controller.md), sent byte 108 | `mculink.frame-layouts-rest` |
 | The transfer path shares a mutex with readers and runs on a work queue, not a real-time thread; jitter on the jog path is **to measure** | `mculink.rt-path` |
 | Counters are unreadable on the release kernel (debugfs only) | `mculink.counters` |
-| The per-kind numbers are split between `dev.c` and `link.zig` | `mculink.kinds-table` |
-| The driver has not run on a unit: the links were exercised there through `spidev` ([what the microcontrollers require](#what-the-microcontrollers-require)) | `mculink.on-unit` |
+| The gated links at one transfer per assertion of the line run faster than stock: their bad checks and CPU cost on the unit, with stock's 1 ms start-to-start pacing as the fallback | `mculink.unit-rest` |
+| The jogs are sent no standby request at the power-off, so their lights stay lit until the supply goes; whether stock sends one there is inferred | `mculink.jog-standby` |

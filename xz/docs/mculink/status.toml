@@ -20,12 +20,18 @@ estimate = 2
 
 [[task]]
 id = "mculink.on-unit"
-title = "The driver on the unit's ECSPI buses: all five links answer stock's frames through spidev (mculink spec, On the unit); the driver itself bound and read there remains"
-state = "active"
-session = "linux"
+title = "The driver on the unit's ECSPI buses: all five links answered stock's frames through spidev first; then the driver bound and running there from November (the outputs call heard on 2026-11-21, key a6b8afad; the power controller's slip realigned on 2026-11-26), and on 2026-12-05 key c011bf6b00b6 by kexec and through the loader, the five links counting with no error. What is still to show on the unit is mculink.unit-rest"
+state = "done"
 phase = "bring-up"
 estimate = 3
 
+[[task]]
+id = "mculink.unit-rest"
+title = "What of the links is still to show on the unit with the driver: the gated links at one transfer per assertion of the ready line, their exchange rate, bad checks and CPU cost (by frame and ready-drop times about 2,200 to 2,700 a second on the mixer; stock's 1 ms start-to-start pacing the fallback); the power switch's KEY_POWER event read by a program on a press (kernel.power-controller-driver has it too); the clock and the wire looked at with an instrument (the mixer bus's inverted clock among them: kernel board-values); whether the jogs' first exchange is still lost under the driver (their first-transfers records); a mixer's and a jog's frame left standing, its counter still, for longer than a program's pause; a real artwork send paced by the bus"
+state = "todo"
+phase = "bring-up"
+needs = ["mculink.on-unit"]
+estimate = 2
 
 [[task]]
 id = "mculink.frame-layouts"
@@ -96,7 +102,7 @@ estimate = 1
 
 [[task]]
 id = "mculink.tx-pacing"
-title = "A writer paced by the bus: a write is taken only while no written frame waits (EPOLLOUT then, EAGAIN or a wait otherwise), each frame out exactly once and in order, a frame written during a transfer or whose transfer failed kept for the next; one reader a node. Shown on the emulator (link_sequence: 310 frames, alone and with a reader thread); on the unit with a real artwork send is mculink.on-unit"
+title = "A writer paced by the bus: a write is taken only while no written frame waits (EPOLLOUT then, EAGAIN or a wait otherwise), each frame out exactly once and in order, a frame written during a transfer or whose transfer failed kept for the next; one reader a node. Shown on the emulator (link_sequence: 310 frames, alone and with a reader thread); on the unit with a real artwork send is mculink.unit-rest"
 state = "done"
 phase = "before-unit"
 needs = ["mculink.kinds-table"]
@@ -127,7 +133,7 @@ estimate = 2
 [[task]]
 id = "mculink.power-fields"
 session = "linux"
-title = "The power controller's protocol written from its firmware, the service manual and the traces (spec/power-controller.md), and the driver following it: its frame composed from named fields and never written whole; unheld (an accepted frame without the release request, the lights dark) from the first transfer and whenever no writer holds the node; held (the outputs call, at once, with asked and in effect read back; the state call for the lights and the standby light); the kernel's power-off in stock's order (the mixer's standby request and its answer, then the last frame until the supply goes, with the switch on too; no restart); nothing at a restart, a kexec or a halt, where no hardware the SoC reaches closes a released mute. Host tests (20) and the emulator's power.* cases (key 09b4d2fb3f24, before the power-off change: 62 of 71 passed on xz-emu's new model, the power cases but switch-level and off-switch-on among them). Open: on the unit the mute line measured while the outputs call goes up and down (by the documents nothing the SoC sends closes the mute once released: notes/power-controller-audit.md); the boot click and the reset pop heard again on this key; the power switch off and on with the owner listening; the firmware run in a harness for the same sequences; power.switch-level restated to xz-emu's model, which makes its own reply"
+title = "The power controller's protocol (spec/power-controller.md) and the driver following it, built: the frame composed from named fields, unheld and held, the kernel's power-off in stock's order, nothing at a restart, a kexec or a halt. Shown by the host tests, the emulator's power.* cases, the firmware run in a harness, and on the unit a power-off and the power-on after it heard clean (2026-12-05, key d818480b65cd, the owner listening). Left: the mute line itself, never measured on the unit (no probe has been on ERP_xAMUTE) while the outputs call goes up and down (notes/power-controller-audit.md, what closes the mute)"
 state = "active"
 phase = "bring-up"
 estimate = 3
@@ -148,7 +154,15 @@ estimate = 1
 
 [[task]]
 id = "mculink.exchange-rate"
-title = "How often the driver exchanges with the mixer and the jogs against stock: on the unit on key c011bf6b00b6 (2026-12-05) about 705 exchanges a second with the mixer and 625 with each jog, their ready lines low all but each frame's processing; stock's traces show about 2,400 a second with the mixer (xz-emu's parity). The driver keeps a least gap of 1 ms between transfers on a gated link, which the spec gives as stock's: one of the two is wrong. Read the stock traces for the gap between transfers, and what a control's latency and the mixer's counter rule need, then set the gap from that"
-state = "todo"
+title = "How often the driver exchanges with the mixer and the jogs: under a least gap of 1 ms from a transfer's end, on the unit on key c011bf6b00b6 (2026-12-05), about 705 exchanges a second with the mixer and 625 with each jog. Stock's, from its two traces: every link paced by a timer from each start, the mixer and each jog every 1,000 us (about 998 a second), the polled two every 2 ms. Decided by the owner's rule that the driver acts on the signals the microcontrollers emit, not on timers: the gated links transfer once per assertion of the ready line, with no gap; the polled links every 2 ms from a transfer's start, as stock (spec README, Behaviour and stock's link timing). The rate, bad checks and CPU cost on the unit are mculink.unit-rest, on the next key"
+state = "done"
 phase = "bring-up"
 estimate = 2
+
+[[task]]
+id = "mculink.jog-standby"
+title = "Whether the jogs are sent their standby request at the power-off. The stock host has one (header byte 0 bit 7, goStandbyMode(): spec/jog.md, the header and its states, where the request is for a power-off only); whether stock sends it at a power-off is inferred, not seen. The driver sends only the mixer's and stops the jog links at the power-off, so the jog lights stay lit until the supply goes. To settle from stock's traces of a power-off, then decide"
+state = "todo"
+phase = "bring-up"
+needs = ["mculink.frame-layouts"]
+estimate = 1

@@ -316,7 +316,7 @@ a period in 1.92 us ticks for two counts, `ffff` when the last edge is 55.6 ms o
 | Status 46 to 49 | xzii's reference, zlktr-xz's spec: a second playhead | HOST, FW: the slip time, used only with slip on |
 | Status 15 bit 1 | zlktr-xz's spec: toggles about every quarter second | HOST: the on-air blink, 500 ms. The capture's rate was not measured again |
 | Header 4's low nibble | HOST: the brightness less one, 0 to 15 | FW: only 2 and 3 are full, all else half |
-| The jog's chip | this spec's README and xzii's hardware note: SH7269 | the unit is set for the RT image and reports its version |
+| The jog's chip | xzii's hardware note: SH7269 (this spec's README now says the RT variant on this unit) | the unit is set for the RT image and reports its version |
 | The wheel's counts a turn | zlktr-xz's first value, 7,000, from quarter turns by hand | HOST: 6,480; zlktr-xz's controls spec now has 6,480. Not measured |
 
 ## Not known
