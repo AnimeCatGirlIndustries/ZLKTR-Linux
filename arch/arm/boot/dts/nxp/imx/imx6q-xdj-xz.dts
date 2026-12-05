@@ -906,6 +906,21 @@
  * (TP1501): how a board would say which hub part it carries. Nothing here reads it. The hub
  * itself is released over I2C1 (&i2c1, above).
  */
+/*
+ * The SoC's other two host ports (usbh2, usbh3: HSIC) are not used, and imx6qdl.dtsi leaves
+ * them disabled; their two stand-in transceivers are plain nodes there and probe all the
+ * same, each with a warning that it has no VBUS supply. manual (MAIN 6/15): the four pads
+ * that carry those ports' data and strobe (RGMII_TXC, RGMII_TX_CTL, RGMII_RX_CTL,
+ * RGMII_RXC) are open, with the rest of that pad group; stock parks them as GPIO.
+ */
+&usbphynop1 {
+	status = "disabled";
+};
+
+&usbphynop2 {
+	status = "disabled";
+};
+
 &usbh1 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_usbh1>;
