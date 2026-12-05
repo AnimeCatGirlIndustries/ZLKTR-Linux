@@ -13,8 +13,10 @@
  *
  * Marks used below:
  *   stock:    read from the board file or a stock driver
- *   manual:   read from the service manual (RRV4699)
- *   ASSUMED:  not in either source; a choice made here, to be settled on a unit
+ *   manual:   read from the service manual's schematics (RRV4699), by sheet
+ *   firmware: read from a microcontroller's firmware (xz/docs/mculink/spec/)
+ *   unit:     read or seen on the unit
+ *   ASSUMED:  not in any source; a choice made here, to be settled on a unit
  *
  * NAND: stock's first five partitions (the loaders, the loader's environment, the two kernel
  * slots) where the loader reads them; from 25 MiB to 255 MiB one UBI partition holding the root
@@ -362,13 +364,23 @@
 
 /*
  * The five microcontrollers, one node each, bound by drivers/mculink. The compatible says
- * what kind of device it is (and with it the frame length and whether its line gates
- * transfers or asks for them); `label` is its name: /dev/mcu-<label>.
+ * what kind of device it is (and with it the frame length and whether it is polled or its
+ * ready line gates transfers); `label` is its name: /dev/mcu-<label>. What each does with
+ * its frames: xz/docs/mculink/spec/.
  *
  * stock: the SoC is master on every bus, mode 1 (set by the stock drivers; the board file
- * says 0). ECSPI2, 3 and 5 have no chip select: the stock pad table muxes only clock and
- * data, and the microcontroller's ready line (active low, stock get_rdy: !gpio_get_value)
- * gates each transfer instead.
+ * says 0). manual (MAIN 8/15): ECSPI1 is not used, ECSPI2 is jog 2, ECSPI3 jog 1, ECSPI4
+ * the two microcontrollers of the UCOM board, ECSPI5 the mixer's. ECSPI2, 3 and 5 have no
+ * chip select: the stock pad table muxes only clock and data, the pad that would be the
+ * select carries the microcontroller's ready line instead (xRDY2, xRDY1, MIXER_xRDY: active
+ * low, stock get_rdy: !gpio_get_value), and that line gates each transfer. firmware (the
+ * mixer's and the jogs'): the line goes low once the reply is built and the transfer armed,
+ * and high at the frame's last byte; it has no timer.
+ *
+ * What the SoC cannot do to any of them is reset it. manual (MAIN 9/15, 13/15; UCOM 1/3):
+ * the power controller alone holds the resets (ERP_IMX_POR: the SoC's own POR_B and the
+ * mixer's; SUBU_RST: the panel's and the jogs'), and no SoC pin reaches a reset or a
+ * boot-mode pin of a microcontroller.
  *
  * No bus takes an SDMA channel: each runs by interrupt. On this SoC the driver's transmit
  * script for an ECSPI is a RAM script, the deck loads no SDMA firmware, and a frame is
@@ -376,8 +388,16 @@
  * node that names no DMA channel is not asked for one" keeps the SPI driver from asking for a
  * channel it is not given).
  */
-/* manual (JLCD 1/2): RSPI1 in slave mode, its select tied low; ready from PF4, no pull drawn */
-&ecspi2 {	/* stock: bus 1, "JOG LCD 2 (R)", an SH7269 on the JLCD2 board */
+/*
+ * The jogs. manual (JLCD 1/2), the jog board as first made: an SH7269, RSPI1 in slave mode,
+ * its select tied low, ready from PF4. unit: its jog boards are the later kind, with another
+ * microcontroller and firmware of its own, which reports version 4.08; that board is not in
+ * the manual, and that it keeps these four nets is taken from the links working
+ * (xz/docs/mculink/spec/jog.md). manual (MAIN 1/15, 7/15, 8/15): each bus crosses to the
+ * UCOM board on CN105 and from there to its jog; neither ready line has a pull on the main
+ * board (the pull-ups drawn at CN105 are not fitted).
+ */
+&ecspi2 {	/* stock: bus 1, "JOG LCD 2 (R)"; manual (MAIN 8/15): JU2_SCLK, JU2_MOSI, JU2_MISO, xRDY2 */
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_ecspi2>;
 	/delete-property/ dmas;
@@ -394,7 +414,7 @@
 	};
 };
 
-&ecspi3 {	/* stock: bus 2, "JOG LCD 1 (L)", an SH7269 on the JLCD1 board */
+&ecspi3 {	/* stock: bus 2, "JOG LCD 1 (L)"; manual (MAIN 7/15): JU1_SCLK, JU1_MOSI, JU1_MISO, xRDY1 */
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_ecspi3>;
 	/delete-property/ dmas;
@@ -412,24 +432,48 @@
 };
 
 /*
- * stock: bus 3, the two M16C microcontrollers on the UCOM board. manual (UCOM 1/3, 2/3;
- * MAIN 7/15, 8/15): the two "chip selects" enable the halves of a 74LCX244 (IC4501) that
- * passes this bus's clock and data to the ERP or the PNL microcontroller's clock-synchronous
- * UART0, and its MISO back; with neither low, MISO floats.
+ * stock: bus 3, the two M16C microcontrollers on the UCOM board: the power controller (ERP
+ * on the schematic) and the panel's (PNL). manual (UCOM 1/3, 2/3; MAIN 1/15, 7/15, 8/15):
+ * the two chip selects, each with a 4.7k pull-up on the main board, enable the halves of a
+ * 74LCX244 (IC4501) that passes this bus's clock and data to one microcontroller's
+ * clock-synchronous UART0, and its MISO back; with neither low, MISO floats. MAIN 1/15 says
+ * what the panel's select is for: PNL_xCS1 "for update from i.MX", PNL_xCS2 "for normal
+ * operation from MIXER UCOM". firmware: so it is; nothing of the panel travels on this bus
+ * as the deck runs (xz/docs/mculink/spec/panel.md).
  *
- * The other lines, with direction as the schematic draws it:
- *   ERP_REQ  gpio1_16  from the ERP microcontroller (P6_0); 4.7k pull-down at the SoC, so
- *                      it idles low: taken as active high
- *   PNL_REQ  gpio5_16  from the PNL microcontroller (P6_0); no pull drawn; polarity ASSUMED
- *                      the same
- *   ERP_CONT gpio1_18, PNL_CONT gpio5_15   to each microcontroller (P5_6); no pull fitted;
- *                      purpose unknown. The stock kernel muxes them and never drives them,
- *                      and neither does this tree.
- *   ERP_WRITE gpio3_30 from the ERP microcontroller (P6_4) to the SoC, the mixer
- *                      microcontroller and both jog display microcontrollers at once; 4.7k
- *                      pull-down at the SoC. An input here. Meaning unknown.
- * The stock driver (subucom_spi.c) polls on a timer and uses none of them; ours transfers
- * when a request line is asserted.
+ * Both are polled: the stock driver (subucom_spi.c) transfers on a timer, and so does ours.
+ * The lines beside the bus are not part of a transfer, and no driver drives or reads them:
+ *
+ *   ERP_REQ   gpio1_16  an output of the power controller (P6_0). manual (MAIN 7/15): 4.7k
+ *                       pull-down at the SoC. firmware: held low as the deck runs; it moves
+ *                       only under the mode byte of the SoC's own frame (byte 108: at 3 it
+ *                       copies ERP_CONT, at 4 it is high), which stock leaves 0 and our
+ *                       driver never sends: the factory's port test. unit: low throughout,
+ *                       across a switch-off too. So: active high, and never asserted.
+ *   PNL_REQ   gpio5_16  an output of the panel's microcontroller (P6_0). manual (MAIN 1/15,
+ *                       7/15): no pull anywhere, so its level is the microcontroller's.
+ *                       firmware: held low as the deck runs; in a test mode set through
+ *                       the mixer's link it copies PNL_CONT or is driven high, and in the
+ *                       update it is half of a hand-shake. unit: low throughout. So: active
+ *                       high, and not a "data ready" line.
+ *   ERP_CONT  gpio1_18, PNL_CONT  gpio5_15   inputs of the two microcontrollers (P5_6).
+ *                       manual (MAIN 1/15): "ERP_CONT: high active"; the pull-downs drawn
+ *                       at the SoC are not fitted. firmware: read only in those test modes
+ *                       and in the update's hand-shake. stock leaves both as inputs with
+ *                       the pad's own pull-up and so does this tree: nothing needs them
+ *                       driven.
+ *   ERP_WRITE gpio3_30  an output of the power controller (P6_4) to the SoC, the mixer's
+ *                       microcontroller and both jogs at once. manual (MAIN 8/15): 4.7k
+ *                       pull-down at the SoC. firmware: low as the deck runs; raised, with
+ *                       ERP_PNL_WRITE, when the power controller finds one of three
+ *                       combinations of its inputs at its start (the update and test
+ *                       starts), and under mode byte 5 it copies ERP_CONT. The mixer
+ *                       reports its level (reply byte 11 bit 7). ERP_PNL_WRITE itself
+ *                       reaches only the panel's microcontroller, which goes to its updater
+ *                       on it; the SoC sees it as bit 0 of byte 14 of the panel's reply.
+ *                       An input here.
+ *
+ * `request-gpios` states each node's REQ line as wiring; the driver does not take it.
  */
 &ecspi4 {
 	pinctrl-names = "default";
@@ -454,17 +498,24 @@
 		label = "panel";
 		spi-max-frequency = <1500000>;
 		spi-cpha;
-		request-gpios = <&gpio5 16 GPIO_ACTIVE_HIGH>;	/* polarity ASSUMED */
+		request-gpios = <&gpio5 16 GPIO_ACTIVE_HIGH>;
 	};
 };
 
 /*
  * stock: bus 4, "MIXER uCOM", an SH7269 on the main board; also the DSP's host. manual
- * (MAIN 7/15, 13/15): the clock reaches the microcontroller inverted (IC1301, TC7SH04) and
- * the bus lands on its SCIF channel 3 (SCK3, RxD3, TxD3), a clock-synchronous UART, not on
- * an RSPI port. The SoC side stays mode 1 as the stock driver sets it. A SCIF shifts the
- * least significant bit first unless told otherwise: whether this bus's bytes arrive
- * bit-reversed is to be seen in a capture. MIXER_xRDY has a 4.7k pull-up: idle high.
+ * (MAIN 7/15, 13/15): the clock reaches the microcontroller inverted (IC1301, TC7SH04),
+ * with a 10k pull-down on the SoC's side of the inverter, and the bus lands on its SCIF
+ * channel 3 (SCK3, RxD3, TxD3), a clock-synchronous UART, not on an RSPI port. The SoC
+ * side stays mode 1 as the stock driver sets it. A SCIF shifts the least significant bit
+ * first; firmware: the microcontroller reverses the bits of every byte itself, so the wire
+ * is most significant bit first, as the SoC sends. MIXER_xRDY has a 4.7k pull-up: high
+ * while the microcontroller is in reset or busy.
+ *
+ * manual (MAIN 1/15, 11/15, 13/15): this microcontroller, not the SoC, is the panel
+ * microcontroller's master as the deck runs (PNL_xCS2), reads the faders and the display
+ * board's keys and browse encoder, and holds the reset of the hub behind the USB-B jack
+ * (USBBHUB_xRST): see &usbotg.
  */
 &ecspi5 {
 	pinctrl-names = "default";
