@@ -942,6 +942,21 @@ struct ipu_plane *ipu_plane_init(struct drm_device *dev, struct ipu_soc *ipu,
 	if (ret)
 		return ERR_PTR(ret);
 
+	/*
+	 * The DP's combining unit weighs the upper plane's pixel by its alpha
+	 * and the lower plane's by the rest: the colours are not multiplied by
+	 * their alpha beforehand. A plane with no DP is combined with nothing,
+	 * and its pixels' alpha is not looked at.
+	 */
+	if (dp == IPU_DP_FLOW_SYNC_BG || dp == IPU_DP_FLOW_SYNC_FG)
+		ret = drm_plane_create_blend_mode_property(&ipu_plane->base,
+						BIT(DRM_MODE_BLEND_COVERAGE));
+	else
+		ret = drm_plane_create_blend_mode_property(&ipu_plane->base,
+						BIT(DRM_MODE_BLEND_PIXEL_NONE));
+	if (ret)
+		return ERR_PTR(ret);
+
 	ret = drm_plane_create_color_properties(&ipu_plane->base,
 			BIT(DRM_COLOR_YCBCR_BT601) |
 			BIT(DRM_COLOR_YCBCR_BT709),
