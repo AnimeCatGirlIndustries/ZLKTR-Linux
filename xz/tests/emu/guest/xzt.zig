@@ -38,7 +38,7 @@
 //!                                         second buffer, each waiting for its event:
 //!                                           mode W H VREFRESH crtc C connector N
 //!                                           flip SEQUENCE SEC USEC (one an event)
-//!   xzt flips CARD CM CHANNEL CPUS OWN FRAME_NS ROUNDS HELD
+//!   xzt flips CARD CM CHANNEL CPUS OWN FRAME_NS ROUNDS HELD MORE
 //!                                         a flip's event against the IPU's own registers
 //!                                         (CM: the address of its control registers, read
 //!                                         through /dev/mem; CHANNEL: the plane's). Each
@@ -55,7 +55,10 @@
 //!                                         a flip asked just after a frame's end whose
 //!                                         interrupt thread has not yet run, because every
 //!                                         processor it may run on (CPUS, with commas) is
-//!                                         kept busy above it meanwhile.
+//!                                         kept busy above it meanwhile: from half a frame
+//!                                         before a frame's end, through MORE further whole
+//!                                         frames, to 0.6 of a frame after the last end; the
+//!                                         flip is asked 0.1 of a frame after that last end.
 //!                                           rest DONE_US READY CLEAR_US TOGGLE_US
 //!                                           held ASKED_US WAITED_US DONE_US READY CLEAR_US TOGGLE_US
 //!                                           (DONE_US: the commit back so long after the
@@ -1000,7 +1003,7 @@ fn taken(s: Screen, c: Channel, before: bool, frame_ns: i64) ?Taken {
     return t;
 }
 
-fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, own: u8, frame_ns: i64, rounds: u32, held: u32) u8 {
+fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, own: u8, frame_ns: i64, rounds: u32, held: u32, more: u32) u8 {
     const mem = C.open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
     if (mem < 0) return fail("open /dev/mem {s}", .{errName(errno())});
     const page = C.mmap(null, 4096, 1, 1, mem, cm & ~@as(u32, 0xfff)); // PROT_READ, MAP_SHARED
@@ -1038,6 +1041,8 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
         var end = rest.at + frame_ns;
         while (end - @divTrunc(frame_ns, 2) < now() + 1_000_000) end += frame_ns;
         hog_from = end - @divTrunc(frame_ns, 2);
+        // the last frame's end the interrupt's thread is kept from: the flip follows that one
+        end += frame_ns * more;
         hog_until = end + @divTrunc(frame_ns * 6, 10);
         var th: [8]usize = undefined;
         for (0..n_hogs) |h| {
@@ -1087,7 +1092,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "sleeps") and rest.len == 4) return sleeps(num(u8, rest[0]), num(c_int, rest[1]), num(usize, rest[2]), num(i64, rest[3]));
     if (eql(verb, "pcm") and rest.len == 3) return pcm(rest[0], rest[1], num(u32, rest[2]));
     if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], num(i64, rest[1]), num(u32, rest[2]));
-    if (eql(verb, "flips") and rest.len == 8) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]), num(u32, rest[7]));
+    if (eql(verb, "flips") and rest.len == 9) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]), num(u32, rest[7]), num(u32, rest[8]));
     if (eql(verb, "wdt") and rest.len == 4) return wdt(rest[0], num(i32, rest[1]), num(u32, rest[2]), num(i64, rest[3]));
     return fail("xzt: no such verb or wrong arguments", .{});
 }
