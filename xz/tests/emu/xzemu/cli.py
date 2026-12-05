@@ -34,8 +34,8 @@ BOOT_S = 240
 # their firmware, their counts over the monitor), so a run takes that build and no other: a
 # checkout's build moves under its own project's work. A new tag is a change here, with the
 # cases that it moves.
-EMU_TAG = "v20261205-6"
-EMU_COMMIT = "6487dc2"
+EMU_TAG = "v20261205-7"
+EMU_COMMIT = "5023e4a"
 EMU_STORE = Path(os.environ.get("XZ_EMU_STORE", "/Volumes/PMD/build/emulator"))
 
 
