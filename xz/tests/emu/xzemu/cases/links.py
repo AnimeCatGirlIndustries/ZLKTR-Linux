@@ -438,14 +438,15 @@ def link_calls(ctx):
     m.send("jog-r", on_wire(ctx, "jog-r", jog_reply(ctx, "jog-r", b5=1)))
     _, woke = bg.join()
     short = m.out("xzt link short jog-r")
-    w = f["power"]["write"]
-    wrong = [m.out(f"xzt link write power {bytes(n).hex()} nb").split()[0] for n in (w - 1, w + 1, f["power"]["read"])]
+    # a node that takes writes (the power controller's refuses every write: power.outputs)
+    w = f["jog-r"]["write"]
+    wrong = [m.out(f"xzt link write jog-r {bytes(n).hex()} nb").split()[0] for n in (w - 1, w + 1, f["jog-r"]["read"])]
     m.send("jog-r", on_wire(ctx, "jog-r", jog_reply(ctx, "jog-r")))
     rebind(ctx, "jog-r")
     m.drain()
     ok = idle == "timeout" and clocked >= 2 and woke == "readable" and short == "EINVAL" and wrong == ["EINVAL"] * 3
     return ok, (f"poll with the reply unchanged over {clocked} transfers the far end accepted: {idle}; with its inputs changing: {woke}; "
-                f"a short buffer: {short}; writes of {w - 1}, {w + 1}, {f['power']['read']} bytes: {wrong}")
+                f"a short buffer: {short}; writes to jog-r of {w - 1}, {w + 1}, {f['jog-r']['read']} bytes: {wrong}")
 
 
 def sending(ctx, label):
