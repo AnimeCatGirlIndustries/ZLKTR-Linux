@@ -207,10 +207,24 @@ static bool mculink_line(struct mculink_dev *d)
  * The power switch moved, or was read for the first time. Switched off is a press of
  * KEY_POWER: a key, because nothing may hold it down, and whoever reads the device
  * late still finds the level in the node's "switch" attribute.
+ *
+ * Switched on again after that press, before the kernel powers off (`back`): the power
+ * controller has been waiting 100 s for the power-down since the switch went off, and on
+ * the switch going on it gives itself the power-down 3 to 4 ms later, whatever the SoC does,
+ * and cuts the supply 318 ms after that (the firmware, executed: power-controller.md). The
+ * machine then starts again from a hard reset with nothing unmounted. With the root on UBIFS
+ * a cut in the middle of a write is the risk, so the filesystems are synced and remounted
+ * read-only now: emergency_sync() and emergency_remount() queue that work and return at once.
  */
-static void mculink_switch_changed(struct mculink_dev *d, int on)
+static void mculink_switch_changed(struct mculink_dev *d, int on, bool back)
 {
 	dev_info(&d->spi->dev, "the power switch is %s\n", on ? "on" : "off");
+	if (back) {
+		dev_warn(&d->spi->dev, "the power switch is back on after off: the power controller cuts the supply in about 0.3 s; syncing and remounting the filesystems read-only\n");
+		emergency_sync();
+		emergency_remount();
+		return;
+	}
 	if (on || !d->key)
 		return;
 	input_report_key(d->key, KEY_POWER, 1);
@@ -321,8 +335,8 @@ static void mculink_work(struct work_struct *work)
 		/* a frame, or a failure that changed the device's state */
 		queued = mculink_link_readable(d->index);
 		mutex_unlock(&d->lock);
-		if (moved)
-			mculink_switch_changed(d, on);
+		if (moved & 1)
+			mculink_switch_changed(d, on, moved & 2);
 		/* readers and writers wait on one queue: a record to read, or the slot free */
 		if (queued || waiting)
 			wake_up_interruptible(&d->readers);

@@ -560,6 +560,14 @@ pub const Link = struct {
     pub const Done = struct {
         /// The power switch moved (or was read for the first time): see `switch_on`.
         switch_changed: bool = false,
+        /// The switch went back on after the driver read it off (a KEY_POWER press was sent)
+        /// and before the kernel began powering off: the controller, waiting 100 s for the
+        /// power-down since the switch went off, gives itself the power-down 3 to 4 ms after
+        /// the switch goes on, cuts the supply 318 ms after that and starts the machine again
+        /// 1.67 s after, from a hard reset with nothing unmounted (power-controller.md, "The
+        /// switch goes back on during that wait"). Not at the first reading after binding:
+        /// that is no change.
+        back_on_in_wait: bool = false,
     };
 
     /// The transfer `step` asked for ended at `after`. `ok` is whether it worked; `rx` is
@@ -604,6 +612,7 @@ pub const Link = struct {
         if (l.power) {
             const on = reply[switch_at] & switch_bit != 0;
             result.switch_changed = l.switch_on == null or l.switch_on.? != on;
+            result.back_on_in_wait = on and l.switch_on == false and !l.powering_off;
             l.switch_on = on;
         }
         if (!l.deliver_next and eql(reply, l.delivered[0..l.read_len])) return result;
@@ -789,10 +798,12 @@ export fn mculink_link_step(index: u32, now: u64, line: bool, anew: bool, tx_out
     }
 }
 
-/// The transfer ended. Returns 1 if the power switch moved or was read for the first time.
+/// The transfer ended. Bit 0: the power switch moved or was read for the first time; bit 1:
+/// it went back on during the controller's wait for the power-down (`Done.back_on_in_wait`).
 export fn mculink_link_done(index: u32, ok: bool, rx: [*]const u8, start: u64, edge: u64, after: u64) c_int {
     const l = slot(index) orelse return 0;
-    return @intFromBool(l.done(ok, rx[0..max_frame], start, edge, after).switch_changed);
+    const d = l.done(ok, rx[0..max_frame], start, edge, after);
+    return @as(c_int, @intFromBool(d.switch_changed)) | (@as(c_int, @intFromBool(d.back_on_in_wait)) << 1);
 }
 
 /// The partial transfer asked for by a negative `mculink_link_step` ended.
@@ -1440,6 +1451,32 @@ test "the power switch is bit 0 of byte 27 alone: another bit set with bit 0 cle
     try testing.expectEqual(@as(?bool, false), l.switch_on);
     try testing.expect(l.done(true, &powerReply(0x81), 4, 0, 4).switch_changed);
     try testing.expectEqual(@as(?bool, true), l.switch_on);
+}
+
+test "the switch back on during the controller's wait: told when it reads on after off, not at the first reading, not while powering off" {
+    var l: Link = .{};
+    l.init(power, 0);
+    // the first reading on: no change, nothing to tell
+    var d = l.done(true, &powerReply(0x01), 0, 0, 0);
+    try testing.expect(d.switch_changed and !d.back_on_in_wait);
+    // off (KEY_POWER), then on again while the controller waits: told, once
+    d = l.done(true, &powerReply(0x00), 2, 0, 2);
+    try testing.expect(d.switch_changed and !d.back_on_in_wait);
+    d = l.done(true, &powerReply(0x01), 4, 0, 4);
+    try testing.expect(d.switch_changed and d.back_on_in_wait);
+    d = l.done(true, &powerReply(0x01), 6, 0, 6);
+    try testing.expect(!d.switch_changed and !d.back_on_in_wait);
+    // the first reading off: KEY_POWER was sent for it, so on after it is told too
+    var f: Link = .{};
+    f.init(power, 0);
+    try testing.expect(!f.done(true, &powerReply(0x00), 0, 0, 0).back_on_in_wait);
+    try testing.expect(f.done(true, &powerReply(0x01), 2, 0, 2).back_on_in_wait);
+    // the kernel is powering off: the last frame decides, nothing to tell
+    var p: Link = .{};
+    p.init(power, 0);
+    _ = p.done(true, &powerReply(0x00), 0, 0, 0);
+    p.powering_off = true;
+    try testing.expect(!p.done(true, &powerReply(0x01), 2, 0, 2).back_on_in_wait);
 }
 
 test "not answering: a ready line that never comes, a failed transfer; answering again with one that works" {
