@@ -402,3 +402,11 @@ state = "blocked"
 phase = "bring-up"
 blocked_by = "parked: the hand-over at the first mode set is what the branch does"
 estimate = 1
+
+[[task]]
+id = "kernel.irq-thread-affinity"
+title = "Interrupt threads of chained domains reach the isolated core: the two imx_drm interrupt threads (irq/*-imx_drm) are allowed on processors 0-3, core 3 included, under isolcpus=3 nohz_full=3 irqaffinity=0-1 (read from /proc/<tid>/status Cpus_allowed_list by the emulator case display.flip-taken, utility variant of keys 667da933 and 8e6b61651231; not read on the unit). As read in the code, not measured: irq_thread_check_affinity (kernel/irq/manage.c) copies the interrupt's effective affinity, and the IPU's interrupts are a chained domain on a generic chip (drivers/gpu/ipu-v3/ipu-common.c) with no irq_set_affinity, so irqaffinity= never narrows them. Find every chained domain's threads (the GPIO banks' too), and keep them off core 3: in the driver, or by the supervisor pinning them (zlktr-xz's, with kernel.net-rt's layout). Found by the display session, 2026-12-04"
+state = "todo"
+session = "linux"
+phase = "before-unit"
+estimate = 1
