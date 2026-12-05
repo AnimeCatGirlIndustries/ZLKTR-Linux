@@ -304,14 +304,19 @@ pub const Pace = struct {
             return if (now >= deadline) .stalled else .{ .wait = deadline };
         }
         // the line is not asserted. Only a frame held for it can change that without an
-        // event: the device is not answering when the frame has waited too long.
+        // event: the device is not answering when the frame has waited too long. While the
+        // frame waits the line is read again every `ready_timeout_ns`, so an asserting edge
+        // that never reached the driver does not leave the frame waiting for good: the line
+        // found asserted then is clocked as a fresh assertion (it was seen away).
         if (p.tx_pending) {
             const deadline = p.tx_since_ns + ready_timeout_ns;
             if (now < deadline) return .{ .wait = deadline };
+            const again = now + ready_timeout_ns;
             if (!p.timeout_reported) {
                 p.timeout_reported = true;
-                return .{ .ready_timeout = null };
+                return .{ .ready_timeout = again };
             }
+            return .{ .wait = again };
         }
         return .{ .wait = null };
     }
@@ -1077,14 +1082,16 @@ test "a polled device's period runs from a transfer's start, as stock's: a 1 ms 
     try testing.expectEqual(Link.Step{ .transfer = 20 }, l.step(12 * ms, false, &tx));
 }
 
-test "a frame written to a gated device waits for its line; a line that never comes is reported once" {
+test "a frame written to a gated device waits for its line; a line that never comes is reported once and read again every ready_timeout_ns" {
     var g: Pace = .{ .tx_pending = true, .tx_since_ns = ms };
     try testing.expectEqual(Pace.Action{ .wait = 501 * ms }, g.decide(ms));
-    try testing.expectEqual(Pace.Action{ .ready_timeout = null }, g.decide(501 * ms));
-    try testing.expectEqual(Pace.Action{ .wait = null }, g.decide(600 * ms));
+    try testing.expectEqual(Pace.Action{ .ready_timeout = 1001 * ms }, g.decide(501 * ms));
+    // still away: read again every ready_timeout_ns, not reported twice
+    try testing.expectEqual(Pace.Action{ .wait = 1501 * ms }, g.decide(1001 * ms));
+    // the line found asserted at a re-reading, with no edge seen: clocked at once
     g.line_asserted = true;
-    try testing.expectEqual(Pace.Action.transfer, g.decide(700 * ms));
-    g.transferred(700 * ms, 700 * ms, true);
+    try testing.expectEqual(Pace.Action.transfer, g.decide(1501 * ms));
+    g.transferred(1501 * ms, 1501 * ms, true);
     try testing.expect(!g.tx_pending and !g.timeout_reported);
 }
 
