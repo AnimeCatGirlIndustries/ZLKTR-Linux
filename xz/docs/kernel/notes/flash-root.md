@@ -129,6 +129,23 @@ blocks left to make a new one. Laying a unit out therefore starts by erasing the
 (ubiformat, which keeps the erase counters it can read), never by an attach alone as `ubi-lay`
 does on the emulator's blank chip.
 
+## On the unit, 2026-12-05
+
+The rollout's first three stages, on the owner's word, each run on the emulator first on a copy
+of the unit's own flash (`../xz-vault/unit/xz-1/flash/20261205-pre-rollout-snapshot/`):
+
+| Stage | What ran | Result |
+|---|---|---|
+| 1 | the recovery image of key `b430ae71…` (zlktr-xz's recovery root `4585c392…`) loaded by kexec, `xs load --stop-deck` | answered 7 s after the start; seven partitions, `ubi` mtd5, one bad block (eraseblock 1486), nothing attached; mtd-utils 2.2.1 |
+| 2 | `xs flashroot plan`, then `install` of zlktr-xz's system volume `5e3c5789…` (xzii-services `b13510e`) | about a minute: the partition saved first, read twice the same and equal to the pre-rollout snapshot; ubiformat, the three volumes (system 67,170,304, config 8,507,392, data 152,371,200 bytes), the system volume read back as the image. The snapshot after it shows only `ubi` changed |
+| 3 | the utility image of `b430ae71…` (root `3dd6ca09…`) loaded by kexec | UBI attached (1839 good blocks, 1 bad, 3 volumes); config and data made by UBIFS at their first mount and mounted; five link nodes, both polled links with no bad check and no realignment; identity read; the deck running. A file and a 714 KB copy written to `data` read back equal after a restart by kexec, the volumes mounted with no recovery needed |
+
+Found on the way: `xs load --stop-deck` refused to leave an image with the two volumes mounted;
+fixed in xzii-services `1bcd1f0` (it unmounts them after stopping the deck, as the supervisor's
+stop does). Still to come: the A-first loader, the recovery image in `kernel_b`, the release
+image in `kernel_a`, and the reset that boots it; on the unit's screen, the backlight's levels
+and the picture.
+
 ## Boot, with the root on flash
 
 1. The loader starts the FIT from `kernel_a` (or TFTP), as today, with the tree in r2.
