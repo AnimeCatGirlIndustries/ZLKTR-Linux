@@ -140,7 +140,7 @@ What the XZ tree describes, and the binding each part uses:
 | Memory | `memory@10000000` | 1 GiB |
 | Microcontrollers | one `mcu@N` per microcontroller under `&ecspi2` to `&ecspi5` | the binding is [mculink's](../../mculink/spec/README.md): a compatible per kind, `label`, and `ready-gpios` or `request-gpios`. ECSPI4 has `cs-gpios` for its two devices; the other three buses have no chip select |
 | Sound | `sound`, `audio-codec` (`pioneerdj,d810`), `&audmux`, `&ssi1`, `&ssi2` | `simple-audio-card` named `ALPHATHETA,D810` (card id `ALPHATHETAD810`), two I2S links with the DSP's end as bit-clock and frame master. PCM device 0 is deck 1 (SSI1 through AUD3), device 1 is deck 2 and the DSP's record output (SSI2 through AUD5). The card's contract, the codec driver and the links on the wire: [audio](../../audio/spec/README.md) |
-| Display | `panel` (`panel-lvds`), `&ldb`, `backlight` (`pwm-backlight` on PWM1) | 800x480, 30 MHz over 928 x 525 total: 61.58 frames a second (16.24 ms a frame), as the stock system on the unit reports it, 18-bit; brightness 0 to 248, default 159. The LVDS clock's selector is assigned to the video PLL on `&clks` ([board values](../notes/board-values.md), `clk.ldb_di0_parent`): the kernel registers that selector read-only and moves it only while it sets the clocks up, from this assignment, so the tree is the one place it can be chosen. The LVDS driver then asks the selector for seven times the pixel clock, and the request passes up to the PLL |
+| Display | `panel` (`panel-lvds`), `&ldb`, `backlight` (`pwm-backlight` on PWM1) | 800x480, 30 MHz over 928 x 525 total: 61.58 frames a second (16.24 ms a frame), as the stock system on the unit reports it, 18-bit; the backlight's levels 0 to 248 rise with the light, default 89, stock's setting 3 ([The backlight](#the-backlight)). The LVDS clock's selector is assigned to the video PLL on `&clks` ([board values](../notes/board-values.md), `clk.ldb_di0_parent`): the kernel registers that selector read-only and moves it only while it sets the clocks up, from this assignment, so the tree is the one place it can be chosen. The LVDS driver then asks the selector for seven times the pixel clock, and the request passes up to the PLL |
 | Touch | `touchscreen@48` under `&i2c3` | `ti,tsc2007`, the part the unit runs; interrupt `gpio4_14`. On in the emulator's tree too: the machine models the part (xz-emu `eeb815e`), set over QMP; with the pen line as `gpios` the driver reports a reading of Z1 = 0 as its greatest pressure, so a release between its look at the line and its readings gives one report at full pressure before `BTN_TOUCH` 0 (emu, 6 of 10 releases on the model; the unit's event stream around a release is not recorded) |
 | Storage | `&gpmi` with fixed partitions | stock's `boot`, `bb1`, `env`, `kernel_a` and `kernel_b` where the loader reads them (0 to 25 MiB); `ubi`, 25 MiB to 255 MiB, the root and the deck's volumes ([flash root](../notes/flash-root.md)); `bbt`, the last megabyte, untouched; no `nand-on-flash-bbt` |
 | Ethernet | `&fec` | RMII, `fixed-link` at 100 Mbit full duplex, the 50 MHz reference clock from the SoC |
@@ -251,7 +251,7 @@ only what a tree cannot know:
 | WDOG1 running, 60 s, started about 15 ms before entry (after the FIT is verified and the display is off) and not serviced by B again | `WATCHDOG_HANDLE_BOOT_ENABLED` keeps it alive until init opens it, for at most 30 s (`WATCHDOG_OPEN_TIMEOUT`); a boot that hangs before the supervisor's open is reset and comes back to the loader | xz-uboot `f16f9081` |
 | The ramoops region, 0x4d000000, 1 MiB, reserved (`no-map`) in B's control tree; B's check fails if its stack comes within 1 MiB of the region's end | the same range in `xz-recovery.dtsi`; `PSTORE_RAM` in the `recovery` variant. Both move together | xz-uboot `f16f9081` |
 | The LAN switch released from reset and its SoC port forced up over MDIO | none: the link is `fixed-link`, and the kernel does not talk to the switch | a kernel started by kexec relies on the loader that ran first |
-| The panel lit with B's picture at brightness 159 of 248 (the tree's default, and stock's), and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | shown on the unit with B's hand-over build (below). B as committed in xz-uboot (`f16f9081`) still blanks the panel and stops the IPU before the jump, and then the kernel finds nothing running and starts the display as before |
+| The panel lit with B's picture at stock's luminance setting 3 (a duty of 64 %, `PWMSAR` 846 of 1320: the tree's default level, 89 of 248), and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | shown on the unit with B's hand-over build (below). B as committed in xz-uboot (`f16f9081`) still blanks the panel and stops the IPU before the jump, and then the kernel finds nothing running and starts the display as before |
 | `/chosen/u-boot,bootconf` | none; user space reads it | |
 | `/bootstage`: B's boot-stage records, below | none: no driver binds it, and it stays readable under `/proc/device-tree`. The kernel must not reset the SNVS low-power counter the records are joined to: `RTC_CLASS` is off, so no driver touches it | a clock driver (`kernel.cmdline`'s gap) has to keep the counter running |
 | `SRC_GPR10` bit 30 cleared early in B | the recovery trees' `reboot-mode` sets it for a named `secondary` restart | |
@@ -318,17 +318,53 @@ takeover's line: 9,110 us on the unit.
 
 Seen by eye on the unit on key `7c90ab82b7b8` (2026-11-20): B's picture holds through the
 download and the kernel's start and goes straight to the program's view, with no blank and no
-change of brightness, at level 159 throughout.
+change of brightness, at the default level throughout.
 
 The backlight, as found on the way: pwm-backlight's probe applied a duty of zero to a PWM it
 found running before applying the level (changed: a PWM found enabled keeps its duty through
-the probe). And a change of level while lit, 159 to 200, written by xzii's supervisor about a
-second into the boot, left the panel dimmer than at either level, with the PWM's registers
-exactly as set, until the backlight had been switched fully off and on again; that write went
-with xzii, and nothing in zlktr-xz's supervisor, program or root touches the backlight. What the LED driver does with a step of duty
-is not understood, and anything that is to change the brightness has to deal with it
-(`kernel.backlight`). The kernel's own clock
-starts 2.5 s after B's jump: the `zImage` unpacking itself and the earliest boot.
+the probe). The kernel's own clock starts 2.5 s after B's jump: the `zImage` unpacking itself
+and the earliest boot.
+
+### The backlight
+
+The LED driver is an IS31BL3555, IC303 on the main board (service manual, MAIN 2/15, in
+`../xz-vault/manuals/pioneer-dj/xdj-xz/`; the part's datasheet, a preliminary revision and
+the only one found, is `../xz-vault/datasheets/issi-IS31BL3555-datasheet-rev0A-preliminary.pdf`).
+It has two inputs from the SoC:
+
+| Pin | Net | What it does |
+|---|---|---|
+| EN/PWM | `BL_EN`, `gpio5_19` | enables the driver; low shuts it down |
+| APWM | `LCD_xPWM`, PWM1 at 50 kHz | trims the LED current down by the signal's duty: the full current (180 mA) at a duty of nothing, none at 100 %. The datasheet takes 20 kHz to 1 MHz here and gives a delay of several milliseconds from a change of duty to the current |
+
+So the light falls as the duty rises. The tree's table of levels falls with it: level n of
+248 is a duty of (248 - n) / 248, and the levels rise with the light. The same sheet prints
+stock's duty at each luminance setting:
+
+| Stock's setting | Duty | Level |
+|---|---|---|
+| 5 | 0 % | 248 |
+| 4 | 36 % | 159 |
+| 3: stock's default (`PWMSAR` 282 of 440 counts on its 22 MHz clock), and what loader B leaves and this kernel sets (846 of 1320 on the 66 MHz clock) | 64 % | 89, the tree's default |
+| 2 | 83 % | 42 |
+| 1 | 92 % | 20 |
+| 0 | 96 % | 10 |
+| off | 100 % | 0: `pwm-backlight` stops the PWM and lowers `BL_EN` |
+
+At the default level the kernel writes the PWM's registers as B left them, so the hand-over
+changes nothing; the emulator case `backlight.levels` holds the samples of levels 89, 248 and 10 and
+the line at level 0.
+
+Until 2026-12-04 the tree had the table the other way up: level n a duty of n / 248, default
+159, which is the same waveform at the default and the wrong sense everywhere else. On the
+unit on 2026-11-20 a write of 200 where 159 stood, by xzii's supervisor about a second into
+the boot, left the panel dimmer, with the PWM's registers exactly as set: that step was a
+rise of duty from 64 % to 81 %, near stock's setting 2. The record of that day also says the
+panel stayed dimmer than at either level until the backlight had been switched fully off and
+on; whether the table accounts for that too has not been looked at. That write went with
+xzii, and nothing in zlktr-xz's supervisor, program or root writes the level. Not yet seen on
+the unit with the table as it is now (`kernel.backlight`): the light rising with the level,
+a step while lit, and whether a start with the backlight off needs stock's enable pulse.
 
 ## Behaviour
 

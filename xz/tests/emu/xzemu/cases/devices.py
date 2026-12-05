@@ -320,6 +320,46 @@ def display_vblank(ctx):
                 f"median time between events {median} us against the machine's frame {frame_ns / 1000:.0f} us")
 
 
+# the backlight's PWM as this kernel sets it (notes/board-values.md, pwm1.*): 50 kHz is 1320
+# counts of its 66 MHz clock (PWMPR holds two less), and the sample of each level looked at:
+# the default, stock's luminance setting 3, a duty of 159/248; the top; stock's dimmest,
+# setting 0, a duty of 238/248
+PWM_PERIOD = 1318
+PWM_SAMPLES = {89: 846, 248: 0, 10: 1266}
+
+
+@case("backlight.levels")
+def backlight_levels(ctx):
+    """The backlight's levels rise with the light, which is its PWM's duty falling (the LED
+    driver trims its current down by the duty): with the display on, the default level is
+    stock's setting 3, a sample of 846 of 1320 counts (64 %); the top level is a duty of
+    nothing; level 10 a sample of 1266 (96 %); and level 0 is the PWM off and the enable line
+    low."""
+    m = ctx.m
+    bl = "/sys/class/backlight/backlight"
+    default, top = (int(x) for x in m.out(f"cat {bl}/brightness {bl}/max_brightness").split())
+    bg = Background(ctx, f"xzt drm {drm_card(ctx)} 6000 0")
+    deadline = time.time() + 10
+    while time.time() < deadline and not m.qmp.get("/machine/pwm1", "enabled"):
+        time.sleep(0.2)
+
+    def now(level):
+        if level is not None:
+            m.out(f"echo {level} > {bl}/brightness")
+        line = re.findall(r"\|enable\s*\)\s+out\s+(hi|lo)", m.out("cat /sys/kernel/debug/gpio"))
+        return (m.qmp.get("/machine/pwm1", "enabled"), m.qmp.get("/machine/pwm1", "sample"),
+                m.qmp.get("/machine/pwm1", "period"), line[0] if len(line) == 1 else f"{len(line)} lines")
+
+    seen = {"default": now(None), top: now(top), 10: now(10), 0: now(0), default: now(default)}
+    bg.join()
+    lit = lambda level: (True, PWM_SAMPLES.get(level), PWM_PERIOD, "hi")  # noqa: E731
+    ok = (default in PWM_SAMPLES and top in PWM_SAMPLES and seen["default"] == lit(default) and seen[top] == lit(top)
+          and seen[10] == lit(10) and seen[0][0] is False and seen[0][3] == "lo" and seen[default] == lit(default))
+    said = "; ".join(f"level {default if k == 'default' else k}{' (as found)' if k == 'default' else ''}: "
+                     + (f"sample {v[1]} of {v[2] + 2}" if v[0] else "the PWM off") + f", enable {v[3]}" for k, v in seen.items())
+    return ok, f"default {default} of {top}; {said}"
+
+
 SOUND_RECORD = struct.Struct("<QBBHII")
 SENT = 1
 

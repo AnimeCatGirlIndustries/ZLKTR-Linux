@@ -120,6 +120,7 @@ with its property.
 | `display.bound` | the IPU, the LDB and the panel's backlight bind |
 | `display.scanout` | a mode set and a frame reach the IPU's scan-out |
 | `display.vblank` | the flip event's sequence rises by one a flip, at the panel's rate |
+| `backlight.levels` | the backlight's levels rise with the light, the PWM's duty falling: with the display on the default level is a sample of 846 of 1320 counts (64 %, stock's setting 3), the top level a duty of nothing, level 10 a sample of 1266 (96 %, stock's dimmest); level 0 is the PWM off and the enable line low |
 | `touch.reports` | a touch set on the model reports X, Y and pressure as set |
 | `touch.release` | a release reports BTN_TOUCH 0 with pressure 0, after at most one report from the reading it fell inside: xz-emu's touch changes at once, so that reading's four conversions straddle it and its pressure is anything up to the full (seen 3300 and 1944) |
 | `leds.panel` | every LED the tree names exists, starts off, and drives its line high when lit |

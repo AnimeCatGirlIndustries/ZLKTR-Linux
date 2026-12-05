@@ -82,7 +82,9 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 | `ecspi5.clock_inverted_on_board` | the mixer bus's clock passes an inverter on the main board | service manual, MAIN 13/15 | dts | to settle with a capture on our kernel: the mode the tree gives is the stock driver's, which works through the inverter |
 | `i2c1.hz`, `i2c2.hz`, `i2c3.hz` | 100,000; 100,000; 360,000. Not read off the unit (gated) | stock board file | dts | same |
 | `pwm1.period_ns` | 20,000 (50 kHz): 440 counts of the 22 MHz clock | unit (`PWMPR` 0x1b6, clock source 2) | dts | same |
-| `pwm1.duty` | 282 of 440 at the time: level 159 of 248 | unit (`PWMSAR` 0x11a) | dts | same default |
+| `pwm1.duty` | 282 of 440 at the time, 64 %: stock's luminance setting 3 | unit (`PWMSAR` 0x11a) | dts, tests | the same duty, the default level, 89 of 248; loader B and our kernel clock the PWM at 66 MHz and count it 846 of 1320 |
+| `backlight.sense` | the LED current, and the light, fall as PWM1's duty rises: the signal (`LCD_xPWM`) is the LED driver's current trim (IS31BL3555, pin APWM), full current at a duty of nothing; `BL_EN` (`gpio5_19`) is its enable (pin EN/PWM) | service manual, MAIN 2/15; the part's datasheet | dts | the tree's levels rise with the light: level n is a duty of (248 - n) / 248 (kernel spec, The backlight) |
+| `backlight.stock_settings` | the duty at stock's luminance settings 5 to 0: 0, 36, 64, 83, 92 and 96 %; off is 100 % | service manual, MAIN 2/15 (the sheet's table); setting 3 also from the unit (`pwm1.duty`) | dts, program | levels 248, 159, 89, 42, 20 and 10 |
 | `backlight.enable_pulse` | `gpio5_19` high, 2 ms, low, 50 ms, high, once at start; never lowered afterwards | stock board file ("for IS31BL3555-ZLS4 errata") | dts | differs: mainline's `pwm-backlight` raises the line once after the PWM and lowers it at level 0. Whether ours needs the pulse is open (`kernel.dts-assumptions`) |
 | `touch.x_plate_ohms` | 4005 | stock board file | dts, emulator | same |
 | `touch.max_rt` | 3300: a touch resistance above it is dropped | stock board file | dts, emulator | same |

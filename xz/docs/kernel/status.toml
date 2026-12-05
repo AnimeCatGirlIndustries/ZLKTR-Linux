@@ -178,7 +178,7 @@ estimate = 1
 
 [[task]]
 id = "kernel.backlight"
-title = "The backlight's level changed while lit: on the unit a step from 159 to 200 left the panel dimmer than at either level, the PWM's registers as set, until the backlight was switched fully off and on (kernel spec, The display from loader B); find what the LED driver (IS31BL3555) does with a step of duty before anything changes the brightness; stock's enable pulse (high 2 ms, low 50 ms, high) matters only for a start with the backlight off, by stock loader A; and the level at each setting of the stock menu"
+title = "The backlight on the unit, by eye, with the tree's levels as the schematic gives them (the PWM is the LED driver's current trim, so the light falls as the duty rises; kernel spec, The backlight; the emulator case backlight.levels holds the registers): the light rising with the level at stock's six settings (levels 10, 20, 42, 89, 159, 248), a step while lit (the datasheet gives the trim a delay of several milliseconds), and whether a start with the backlight off needs stock's enable pulse (high 2 ms, low 50 ms, high). The step from 159 to 200 that left the panel dimmer on 2026-11-20 was, with the table the other way up, a rise of duty from 64 % to 81 %; whether that is all of what was seen then is part of this"
 state = "todo"
 phase = "bring-up"
 needs = ["kernel.xz-dts"]

@@ -77,18 +77,27 @@
 	};
 
 	/*
-	 * stock: PWM1, 50 kHz, levels 0 to 248, default 159, enable on gpio5_19. The stock
-	 * code pulses the enable line (high 2 ms, low 50 ms, high) "for IS31BL3555-ZLS4
-	 * errata"; pwm-backlight only raises it. ASSUMED good enough; watch the first power-up.
+	 * manual (MAIN 2/15): IC303, an IS31BL3555 LED driver. BL_EN (gpio5_19) is its EN/PWM
+	 * pin. LCD_xPWM, PWM1 at 50 kHz, is its APWM pin, which trims the LED current down by
+	 * the signal's duty: the full 180 mA at a duty of nothing, none at 100 %. So a level
+	 * here is a duty of (248 - level) / 248: the levels rise with the light. The sheet's
+	 * table of stock's luminance settings 5 to 0 gives duties of 0, 36, 64, 83, 92 and
+	 * 96 %: levels 248, 159, 89, 42, 20 and 10. unit (stock): PWMSAR 282 of 440 counts,
+	 * 64 %, setting 3: level 89, the default. Loader B and this kernel count the same duty
+	 * on the 66 MHz clock, 846 of 1320.
+	 *
+	 * The stock code pulses the enable line (high 2 ms, low 50 ms, high) "for
+	 * IS31BL3555-ZLS4 errata"; pwm-backlight only raises it. ASSUMED good enough; watch
+	 * the first power-up.
 	 */
 	backlight: backlight {
 		compatible = "pwm-backlight";
 		pinctrl-names = "default";
 		pinctrl-0 = <&pinctrl_backlight>;
 		pwms = <&pwm1 0 20000 0>;
-		brightness-levels = <0 248>;
+		brightness-levels = <248 0>;
 		num-interpolated-steps = <248>;
-		default-brightness-level = <159>;
+		default-brightness-level = <89>;
 		enable-gpios = <&gpio5 19 GPIO_ACTIVE_HIGH>;
 	};
 

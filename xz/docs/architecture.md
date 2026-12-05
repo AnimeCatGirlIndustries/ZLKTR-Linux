@@ -240,8 +240,9 @@ over 928 x 525 total, which is 61.58 frames a second, as the stock system on the
 it. The tree assigns the LVDS clock's selector to the video PLL on the clock controller,
 because the kernel lets that selector be chosen only from the tree, while it sets the clocks
 up. The LVDS driver then asks for seven times the pixel clock, and the request passes up to the
-PLL. The backlight is `pwm-backlight` on PWM1 at 50 kHz, levels 0 to 248, default 159, with its
-enable line on a GPIO. The GPU driver (etnaviv) is built in, with 64 MB of contiguous memory
+PLL. The backlight is `pwm-backlight` on PWM1 at 50 kHz with its enable line on a GPIO. The PWM
+is the LED driver's current trim, so the light falls as the duty rises; the tree's levels, 0 to
+248, rise with the light, and the default, 89, is stock's middle setting. The GPU driver (etnaviv) is built in, with 64 MB of contiguous memory
 for buffers.
 
 **The hand-over from the loader.** Loader B can leave its own picture on the panel; the build
@@ -408,8 +409,9 @@ the detail and the task.
   the key was never pressed in a capture. Its byte in the reply, and stock's standby sequence,
   are unknown (`mculink.standby`).
 - **Audio:** the unknowns are in the [Audio](#audio) section and the audio spec's Gaps.
-- **Display:** a change of backlight level while lit left the panel dimmer than either level
-  until it was switched off and on (`kernel.backlight`). A page flip's event can go out one
+- **Display:** the backlight's levels follow the schematic and the LED driver's datasheet, and
+  have not been looked at on the unit since the tree's table was turned over
+  (`kernel.backlight`). A page flip's event can go out one
   refresh early (`kernel.flip-early`). Twelve kernel log lines at warning level or above were
   read on the unit, and the task is to clear them (`kernel.log-warnings`).
 - **The tree's `ASSUMED` entries:** the glass size, the backlight enable pulse, the panel
