@@ -145,3 +145,10 @@ title = "Every kind delivers a reply only when it differs from the last one deli
 state = "done"
 phase = "bring-up"
 estimate = 1
+
+[[task]]
+id = "mculink.exchange-rate"
+title = "How often the driver exchanges with the mixer and the jogs against stock: on the unit on key c011bf6b00b6 (2026-12-05) about 705 exchanges a second with the mixer and 625 with each jog, their ready lines low all but each frame's processing; stock's traces show about 2,400 a second with the mixer (xz-emu's parity). The driver keeps a least gap of 1 ms between transfers on a gated link, which the spec gives as stock's: one of the two is wrong. Read the stock traces for the gap between transfers, and what a control's latency and the mixer's counter rule need, then set the gap from that"
+state = "todo"
+phase = "bring-up"
+estimate = 2
