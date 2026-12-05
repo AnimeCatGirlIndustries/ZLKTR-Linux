@@ -338,12 +338,13 @@ def cpu_list(text):
 
 @case("display.flip-taken")
 def display_flip_taken(ctx):
-    """A flip's event comes only once the IPU has taken the flip's buffer: at the event the
-    channel's buffer-ready bits, read from the IPU's registers, are clear. 20 flips at rest,
-    and 20 asked just after a frame's end whose interrupt thread has not run yet, every
-    processor it may run on kept busy above it until after the flip (each flip a commit made
-    in the case's own thread, above those): that event belongs to the next frame's end, when
-    the buffer is taken, not to the one the thread is late for."""
+    """A flip's event does not come before the IPU takes the flip's buffer: after the event
+    the channel's buffer-ready bits and current-buffer bit, read from the IPU's registers,
+    show the buffer taken within a quarter of a frame. 20 flips at rest, and 20 asked just
+    after a frame's end whose interrupt thread has not run yet, every processor it may run on
+    kept busy above it until after the flip (each flip a commit made in the case's own
+    thread, above those): that event belongs to a later frame's end, not to the one the
+    thread is late for."""
     m = ctx.m
     ipu = next((tree.cells(p, "reg")[0] for _, p in ctx.tree(ctx.boot)
                 if "fsl,imx6q-ipu" in tree.strings(p, "compatible") and tree.enabled(p)), None)
@@ -361,20 +362,25 @@ def display_flip_taken(ctx):
     frame_ns = m.qmp.get("/machine/ipu1", "frame-ns")
     before = m.qmp.get("/machine/ipu1", "count-flips")
     out = m.out(f"xzt flips {drm_card(ctx)} {ipu + IPU_CM:#x} {IPU_FULL_PLANE} {','.join(map(str, sorted(theirs)))} {own} "
-                f"{frame_ns} {FLIP_ROUNDS}", timeout=90)
+                f"{frame_ns} {FLIP_ROUNDS} {FLIP_ROUNDS}", timeout=120)
     taken = m.qmp.get("/machine/ipu1", "count-flips") - before
+    rest = [tuple(map(int, line.split()[1:])) for line in out.splitlines() if line.startswith("rest ")]
     held = [tuple(map(int, line.split()[1:])) for line in out.splitlines() if line.startswith("held ")]
     total = re.search(r"^flips (\d+) early (\d+) early-at-rest (\d+) placed (\d+)$", out, re.M)
     if not total:
         return False, f"no result: {out.strip().splitlines()[-1] if out.strip() else 'nothing'}"
     done, early, at_rest, placed = map(int, total.groups())
-    waits = sorted(w for _, w, _ in held)
-    ok = done == FLIP_ROUNDS and early == 0 and at_rest == 0 and placed == 1 and taken == 2 * done
-    return ok, (f"{done} rounds, the display's {len(allowed)} interrupt threads' processors {sorted(theirs)} kept busy "
-                f"{'as asked' if placed else 'NOT as asked'}, the case on processor {own}; "
-                f"events with the buffer not yet taken: {early} of the held flips, {at_rest} of those at rest; "
-                f"a held flip's event {waits[0] if waits else '-'} to {waits[-1] if waits else '-'} us after it was asked, "
-                f"a frame {frame_ns // 1000} us; the machine took {taken} buffers for {2 * done} flips")
+
+    def span(values):
+        return f"{min(values)} to {max(values)} us" if values and min(values) >= 0 else "never, for some" if values else "-"
+
+    ok = done == 2 * FLIP_ROUNDS and early == 0 and at_rest == 0 and placed == 1 and taken == done
+    return ok, (f"{len(rest)} flips at rest and {len(held)} held, the display's {len(allowed)} interrupt threads' processors "
+                f"{sorted(theirs)} kept busy {'as asked' if placed else 'NOT as asked'}, the case on processor {own}; "
+                f"events before the buffer was taken: {early} of the held flips, {at_rest} of those at rest; "
+                f"the buffer taken {span([r[2] for r in rest])} after the event at rest, {span([h[4] for h in held])} held; "
+                f"a held flip done {span([h[1] for h in held])} after it was asked, a frame {frame_ns // 1000} us; "
+                f"the machine took {taken} buffers for {done} flips")
 
 
 # the backlight's PWM as this kernel sets it (notes/board-values.md, pwm1.*): 50 kHz is 1320

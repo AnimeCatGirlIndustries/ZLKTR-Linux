@@ -38,23 +38,33 @@
 //!                                         second buffer, each waiting for its event:
 //!                                           mode W H VREFRESH crtc C connector N
 //!                                           flip SEQUENCE SEC USEC (one an event)
-//!   xzt flips CARD CM CHANNEL CPUS OWN FRAME_NS ROUNDS
+//!   xzt flips CARD CM CHANNEL CPUS OWN FRAME_NS ROUNDS HELD
 //!                                         a flip's event against the IPU's own registers
 //!                                         (CM: the address of its control registers, read
 //!                                         through /dev/mem; CHANNEL: the plane's). Each
 //!                                         flip is an atomic commit of the plane's buffer
 //!                                         that returns when the flip is done, made by this
 //!                                         program on processor OWN above every other
-//!                                         thread. ROUNDS times: a flip at rest, then a flip
-//!                                         asked just after a frame's end whose interrupt
-//!                                         thread has not yet run, because every processor it
-//!                                         may run on (CPUS, with commas) is kept busy above
-//!                                         it meanwhile. When each commit returns the
-//!                                         channel's buffer-ready bits are read: set, the IPU
-//!                                         has not taken the buffer and the event is early.
-//!                                           held ASKED_US WAITED_US READY (one a round: the
-//!                                           flip asked so long after the frame's end, done
-//!                                           so long after that, the bits then)
+//!                                         thread. After each, the channel's buffer-ready
+//!                                         bits and its current-buffer bit are read until the
+//!                                         IPU has taken the buffer (no ready bit, the
+//!                                         current buffer the other one), for up to a frame
+//!                                         and a quarter. An event is early when the buffer
+//!                                         is taken more than a quarter of a frame after it.
+//!                                         ROUNDS flips at rest; after each of the first HELD
+//!                                         a flip asked just after a frame's end whose
+//!                                         interrupt thread has not yet run, because every
+//!                                         processor it may run on (CPUS, with commas) is
+//!                                         kept busy above it meanwhile.
+//!                                           rest DONE_US READY CLEAR_US TOGGLE_US
+//!                                           held ASKED_US WAITED_US DONE_US READY CLEAR_US TOGGLE_US
+//!                                           (DONE_US: the commit back so long after the
+//!                                           event's own time; READY: the ready bits then;
+//!                                           CLEAR_US, TOGGLE_US: no ready bit, and the
+//!                                           current buffer changed, so long after the
+//!                                           event's time, -1 never; ASKED_US: the flip asked
+//!                                           so long after the frame's end; WAITED_US: done
+//!                                           so long after that)
 //!                                           flips N early E early-at-rest R placed P
 //!   xzt pcm DEV p|c FRAMES               a stream of the sound card's PCM node, S24_LE, two
 //!                                         channels, 44,100 Hz, periods of 1,024 frames, by
@@ -872,6 +882,7 @@ fn drm(card: [*:0]const u8, hold_ms: i64, flips: u32) u8 {
 // The IPU's control registers, from their start: the buffer the channel scans out, and the
 // buffers marked ready for it. A ready bit is set by the driver at a flip and cleared by the
 // IPU when it takes the buffer, at a frame's end.
+const IPU_CHA_CUR_BUF = 0x23c;
 const IPU_CHA_BUF0_RDY = 0x268;
 const IPU_CHA_BUF1_RDY = 0x270;
 var hog_from: i64 = 0;
@@ -953,14 +964,48 @@ fn commitFb(s: Screen, to: PlaneFb, fb: u32) bool {
     return C.ioctl(s.fd, DRM_ATOMIC, &a) >= 0;
 }
 
-fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, own: u8, frame_ns: i64, rounds: u32) u8 {
+/// The plane's channel in the IPU's registers.
+const Channel = struct {
+    reg: [*]volatile u32,
+    word: u32,
+    bit: u32,
+
+    fn ready(c: Channel) bool {
+        return (c.reg[(IPU_CHA_BUF0_RDY + c.word) / 4] | c.reg[(IPU_CHA_BUF1_RDY + c.word) / 4]) & c.bit != 0;
+    }
+    fn current(c: Channel) bool {
+        return c.reg[(IPU_CHA_CUR_BUF + c.word) / 4] & c.bit != 0;
+    }
+};
+
+const Taken = struct { at: i64, done_us: i64, ready: bool, clear_us: i64, toggle_us: i64 };
+
+/// After a commit has returned and before its event is read: the event's own time, and how
+/// long after it the IPU takes the buffer: no ready bit, and the current buffer no longer
+/// `before`. Watched for a frame and a quarter.
+fn taken(s: Screen, c: Channel, before: bool, frame_ns: i64) ?Taken {
+    const done = now();
+    var t: Taken = .{ .at = 0, .done_us = 0, .ready = c.ready(), .clear_us = -1, .toggle_us = -1 };
+    const e = flipEvent(s) orelse return null;
+    const at = @as(i64, e.sec) * 1_000_000_000 + @as(i64, e.usec) * 1000;
+    t.at = at;
+    t.done_us = @divTrunc(done - at, 1000);
+    const until = at + frame_ns + @divTrunc(frame_ns, 4);
+    while (true) {
+        const n = now();
+        if (t.clear_us < 0 and !c.ready()) t.clear_us = @max(0, @divTrunc(n - at, 1000));
+        if (t.toggle_us < 0 and c.current() != before) t.toggle_us = @max(0, @divTrunc(n - at, 1000));
+        if ((t.clear_us >= 0 and t.toggle_us >= 0) or n >= until) break;
+    }
+    return t;
+}
+
+fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, own: u8, frame_ns: i64, rounds: u32, held: u32) u8 {
     const mem = C.open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
     if (mem < 0) return fail("open /dev/mem {s}", .{errName(errno())});
     const page = C.mmap(null, 4096, 1, 1, mem, cm & ~@as(u32, 0xfff)); // PROT_READ, MAP_SHARED
     if (page == std.math.maxInt(usize)) return fail("map {s}", .{errName(errno())});
-    const reg: [*]volatile u32 = @ptrFromInt(page + (cm & 0xfff));
-    const word = (channel / 32) * 4;
-    const bit = @as(u32, 1) << @intCast(channel % 32);
+    const c: Channel = .{ .reg = @ptrFromInt(page + (cm & 0xfff)), .word = (channel / 32) * 4, .bit = @as(u32, 1) << @intCast(channel % 32) };
     const s = screen(card) orelse return 1;
     const to = planeFb(s) orelse return fail("no plane with the buffer, or no FB_ID: {s}", .{errName(errno())});
     // this thread on its own processor, above the threads that keep the others busy
@@ -968,46 +1013,51 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
     var hog_cpus: [8]u8 = undefined;
     var n_hogs: usize = 0;
     var it = std.mem.splitScalar(u8, std.mem.span(cpus), ',');
-    while (it.next()) |c| {
+    while (it.next()) |cpu| {
         if (n_hogs == hog_cpus.len) break;
-        hog_cpus[n_hogs] = std.fmt.parseInt(u8, c, 10) catch continue;
+        hog_cpus[n_hogs] = std.fmt.parseInt(u8, cpu, 10) catch continue;
         n_hogs += 1;
     }
-    if (n_hogs == 0) return fail("no processor to keep busy", .{});
+    if (n_hogs == 0 and held > 0) return fail("no processor to keep busy", .{});
+    const late = @divTrunc(frame_ns, 4000); // a quarter of a frame, in microseconds
     var early: u32 = 0;
     var early_at_rest: u32 = 0;
     var done: u32 = 0;
     var fb = s.fb_b;
-    for (0..rounds) |_| {
+    for (0..rounds) |i| {
         // at rest: the event gives the frames' phase
+        var before = c.current();
         if (!commitFb(s, to, fb)) return fail("flip {s}", .{errName(errno())});
-        if ((reg[(IPU_CHA_BUF0_RDY + word) / 4] | reg[(IPU_CHA_BUF1_RDY + word) / 4]) & bit != 0) early_at_rest += 1;
         fb = if (fb == s.fb_a) s.fb_b else s.fb_a;
-        const rest = flipEvent(s) orelse return fail("not a flip event", .{});
+        const rest = taken(s, c, before, frame_ns) orelse return fail("not a flip event", .{});
+        say("rest {d} {d} {d} {d}\n", .{ rest.done_us, @intFromBool(rest.ready), rest.clear_us, rest.toggle_us });
+        if (rest.clear_us < 0 or rest.clear_us > late) early_at_rest += 1;
+        done += 1;
+        if (i >= held) continue;
         // the next frame's end the busy threads can be in place for, half a frame before it
-        var end = @as(i64, rest.sec) * 1_000_000_000 + @as(i64, rest.usec) * 1000 + frame_ns;
+        var end = rest.at + frame_ns;
         while (end - @divTrunc(frame_ns, 2) < now() + 1_000_000) end += frame_ns;
         hog_from = end - @divTrunc(frame_ns, 2);
         hog_until = end + @divTrunc(frame_ns * 6, 10);
         var th: [8]usize = undefined;
-        for (0..n_hogs) |i| {
-            if (C.pthread_create(&th[i], null, hog, &hog_cpus[i]) != 0) return fail("thread", .{});
+        for (0..n_hogs) |h| {
+            if (C.pthread_create(&th[h], null, hog, &hog_cpus[h]) != 0) return fail("thread", .{});
         }
         // the frame has ended and its interrupt's thread waits behind the busy ones: a flip
-        // now is taken at the next frame's end, and its event belongs there
+        // now is taken at a later frame's end, and its event belongs there
         sleepUntil(end + @divTrunc(frame_ns, 10));
         const asked = now();
+        before = c.current();
         if (!commitFb(s, to, fb)) return fail("flip {s}", .{errName(errno())});
-        const ready = (reg[(IPU_CHA_BUF0_RDY + word) / 4] | reg[(IPU_CHA_BUF1_RDY + word) / 4]) & bit != 0;
         const got = now();
         fb = if (fb == s.fb_a) s.fb_b else s.fb_a;
-        _ = flipEvent(s) orelse return fail("not a flip event", .{});
-        for (th[0..n_hogs]) |t| _ = C.pthread_join(t, null);
-        say("held {d} {d} {d}\n", .{ @divTrunc(asked - end, 1000), @divTrunc(got - asked, 1000), @intFromBool(ready) });
-        if (ready) early += 1;
+        const t = taken(s, c, before, frame_ns) orelse return fail("not a flip event", .{});
+        for (th[0..n_hogs]) |x| _ = C.pthread_join(x, null);
+        say("held {d} {d} {d} {d} {d} {d}\n", .{ @divTrunc(asked - end, 1000), @divTrunc(got - asked, 1000), t.done_us, @intFromBool(t.ready), t.clear_us, t.toggle_us });
+        if (t.clear_us < 0 or t.clear_us > late) early += 1;
         done += 1;
     }
-    const placed = own_placed and hogs_placed.load(.monotonic) == done * n_hogs;
+    const placed = own_placed and hogs_placed.load(.monotonic) == @min(held, rounds) * n_hogs;
     say("flips {d} early {d} early-at-rest {d} placed {d}\n", .{ done, early, early_at_rest, @intFromBool(placed) });
     flush();
     return 0;
@@ -1037,7 +1087,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "sleeps") and rest.len == 4) return sleeps(num(u8, rest[0]), num(c_int, rest[1]), num(usize, rest[2]), num(i64, rest[3]));
     if (eql(verb, "pcm") and rest.len == 3) return pcm(rest[0], rest[1], num(u32, rest[2]));
     if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], num(i64, rest[1]), num(u32, rest[2]));
-    if (eql(verb, "flips") and rest.len == 7) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]));
+    if (eql(verb, "flips") and rest.len == 8) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]), num(u32, rest[7]));
     if (eql(verb, "wdt") and rest.len == 4) return wdt(rest[0], num(i32, rest[1]), num(u32, rest[2]), num(i64, rest[3]));
     return fail("xzt: no such verb or wrong arguments", .{});
 }

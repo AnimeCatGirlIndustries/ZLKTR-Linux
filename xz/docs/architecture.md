@@ -411,8 +411,8 @@ the detail and the task.
 - **Audio:** the unknowns are in the [Audio](#audio) section and the audio spec's Gaps.
 - **Display:** the backlight's levels follow the schematic and the LED driver's datasheet, and
   have not been looked at on the unit since the tree's table was turned over
-  (`kernel.backlight`). A page flip's event no longer goes
-  out a refresh early on the emulator; that is not yet shown on the unit's IPU
+  (`kernel.backlight`). A page flip's event can go out a
+  refresh early; a first change for it cost a refresh a flip on the unit and is backed out
   (`kernel.flip-early`). Twelve kernel log lines at warning level or above were
   read on the unit, and the task is to clear them (`kernel.log-warnings`).
 - **The tree's `ASSUMED` entries:** the glass size, the backlight enable pulse, the panel

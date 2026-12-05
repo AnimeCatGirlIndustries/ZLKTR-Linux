@@ -120,7 +120,7 @@ with its property.
 | `display.bound` | the IPU, the LDB and the panel's backlight bind |
 | `display.scanout` | a mode set and a frame reach the IPU's scan-out |
 | `display.vblank` | the flip event's sequence rises by one a flip, at the panel's rate |
-| `display.flip-taken` | a flip's event comes only once the IPU has taken the flip's buffer: at the event the channel's buffer-ready bits, read from the IPU's registers through `/dev/mem`, are clear, for 20 flips at rest and for 20 asked just after a frame's end whose interrupt thread has not yet run (every processor it may run on is kept busy above it until after the flip, and the flip is a commit made in the case's own thread). On key `667da93315fd`, before the driver's change, all 20 of the second kind came early |
+| `display.flip-taken` | a flip's event does not come before the IPU takes the flip's buffer: after the event the channel's buffer-ready bits and current-buffer bit, read from the IPU's registers through `/dev/mem`, show the buffer taken within a quarter of a frame, for 20 flips at rest and for 20 asked just after a frame's end whose interrupt thread has not yet run (every processor it may run on is kept busy above it until after the flip, and the flip is a commit made in the case's own thread). The quarter of a frame is there because the unit's IPU takes the buffer some time after its end-of-frame interrupt (`kernel.flip-early`); xz-emu's takes it at the frame's end. It fails while the early event stands: on key `667da93315fd` all 20 held flips, the buffer taken 5.4 to 6.3 ms after the event |
 | `backlight.levels` | the backlight's levels rise with the light, the PWM's duty falling: with the display on the default level is a sample of 846 of 1320 counts (64 %, stock's setting 3), the top level a duty of nothing, level 10 a sample of 1266 (96 %, stock's dimmest); level 0 is the PWM off and the enable line low |
 | `touch.reports` | a touch set on the model reports X, Y and pressure as set |
 | `touch.release` | a release reports BTN_TOUCH 0 with pressure 0, after at most one report from the reading it fell inside: xz-emu's touch changes at once, so that reading's four conversions straddle it and its pressure is anything up to the full (seen 3300 and 1944) |
@@ -157,8 +157,7 @@ port the machine does not model (`drivers.bound` lists it). That task settles th
 `imx-drm` lines of key `667da93315fd` (planes with alpha and no blend mode) are gone: the
 planes have the property.
 
-The two cases new on this key: `display.flip-taken`, none of 20 held flips early and none of
-20 at rest, a held flip done 14.4 to 15.0 ms after it was asked (the frame 16.24 ms), where
-on key `667da93315fd` all 20 held flips were early, done 8.0 to 9.3 ms after; and
-`backlight.levels`, level 89 a sample of 846 of 1320, level 248 of 0, level 10 of 1266, level
+This key holds the first change for the flip event, since backed out: it passed
+`display.flip-taken` here and cost every flip a refresh on the unit (`kernel.flip-early`).
+New on this key too: `backlight.levels`, level 89 a sample of 846 of 1320, level 248 of 0, level 10 of 1266, level
 0 the PWM off and the enable line low.
