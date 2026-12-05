@@ -130,6 +130,7 @@ struct mculink_dev {
 	u32 index;
 	bool live;			/* bound; false from the start of remove */
 	u32 generation;			/* grows each time the slot is bound */
+	bool power;			/* the power controller: the only node that takes the power calls */
 	bool mixer;			/* the mixer: its link goes on at a power-off, for the standby request */
 	bool reader;			/* a file of this binding is open for reading; under lock */
 	u32 writers;			/* files of this binding open for writing; under lock */
@@ -551,6 +552,19 @@ static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 	switch (cmd) {
 	case MCULINK_IOC_OUTPUTS:
 	case MCULINK_IOC_OUTPUTS_WAIT:
+	case MCULINK_IOC_POWER_SET:
+	case MCULINK_IOC_OUTPUTS_STATE:
+	case MCULINK_IOC_POWER_GET:
+		break;
+	default:
+		return -ENOTTY;
+	}
+	/* any node but the power controller's: ENOTTY, before the open mode or the argument */
+	if (!d->power)
+		return -ENOTTY;
+	switch (cmd) {
+	case MCULINK_IOC_OUTPUTS:
+	case MCULINK_IOC_OUTPUTS_WAIT:
 		if (!(file->f_mode & FMODE_WRITE))
 			return -EBADF;
 		if (get_user(v, (__s32 __user *)arg))
@@ -564,11 +578,8 @@ static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 		if (copy_from_user(&state, (void __user *)arg, sizeof(state)))
 			return -EFAULT;
 		break;
-	case MCULINK_IOC_OUTPUTS_STATE:
-	case MCULINK_IOC_POWER_GET:
+	default:	/* the two reads take any open mode */
 		break;
-	default:
-		return -ENOTTY;
 	}
 	if (!mculink_file_live(f))
 		return -ENODEV;
@@ -769,6 +780,7 @@ static int mculink_probe(struct spi_device *spi)
 	d->spi = spi;
 	d->generation++;
 	d->reader = false;
+	d->power = kind->power;
 	d->mixer = kind->mixer;
 	d->writers = 0;
 	strscpy(d->label, label, sizeof(d->label));
