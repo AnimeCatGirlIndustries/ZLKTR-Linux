@@ -1043,6 +1043,14 @@ static void irq_thread_check_affinity(struct irq_desc *desc, struct irqaction *a
 		const struct cpumask *m;
 
 		m = irq_data_get_effective_affinity_mask(&desc->irq_data);
+		/*
+		 * No chip sets an effective affinity for an interrupt of a
+		 * chained domain. An empty mask would be refused below and
+		 * leave the thread on every CPU: the interrupt's own affinity,
+		 * which is then the default one, stands in for it.
+		 */
+		if (cpumask_empty(m))
+			m = irq_data_get_affinity_mask(&desc->irq_data);
 		cpumask_copy(mask, m);
 	}
 
