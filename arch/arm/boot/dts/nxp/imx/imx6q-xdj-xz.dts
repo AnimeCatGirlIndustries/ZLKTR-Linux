@@ -16,7 +16,7 @@
  *   manual:   read from the service manual's schematics (RRV4699), by sheet
  *   firmware: read from a microcontroller's firmware (xz/docs/mculink/spec/)
  *   unit:     read or seen on the unit
- *   ASSUMED:  not in any source; a choice made here, to be settled on a unit
+ * Nothing below is assumed: what no source gives is said to be unknown where it stands.
  *
  * NAND: stock's first five partitions (the loaders, the loader's environment, the two kernel
  * slots) where the loader reads them; from 25 MiB to 255 MiB one UBI partition holding the root
@@ -637,12 +637,43 @@
 };
 
 /*
- * stock: "I2C2 (PMIC, AUTH)". The PMIC setup is the SABRE SD's (the stock kernel runs the
- * same mx6q_sabresd_init_pfuze100 for this board), so the node is mainline's
- * imx6qdl-sabresd one, with every rail forced always-on: which rails this board uses is
- * ASSUMED unknown, and Linux switches off a regulator nobody claims. manual: MMPF0100F0AEP
- * (IC502); the authentication IC (H337S3959) is on this bus too, address not read, reset
- * on gpio1_2, left alone.
+ * stock: "I2C2 (PMIC, AUTH)". manual (MAIN 3/15, 6/15, 9/15): the PMIC is an MMPF0100F0AEP
+ * (IC502) on V+4R2D, which is made from the switched 12 V: with the power switch off it
+ * has no supply. Its INTB is PMIC_xINT (gpio7_13), its PWRON and STANDBY the SoC's
+ * PMIC_ON_REQ and PMIC_STBY_REQ, its RESETBMCU the SoC's POR_B. 2.2k pull-ups on the bus.
+ *
+ * The limits are mainline's imx6qdl-sabresd ones (the stock kernel runs the SABRE SD's
+ * mx6q_sabresd_init_pfuze100 for this board). Which rail is kept on is this board's, by
+ * what the schematic shows it feeding (MAIN 3/15, 4/15, 11/15):
+ *
+ *   SW1A/B   V+1R375CORE  the SoC's VDDARM_IN                              always on
+ *   SW1C     V+1R375SOC   the SoC's VDDSOC_IN                              always on
+ *   SW2      V+3R3D       the board's 3.3 V: the SoC's pads, the NAND, the hubs, the LAN
+ *                         switch, the mixer's microcontroller, the DSP     always on
+ *   SW3A/B   V+1R5DDR     the memory and the SoC's memory pads             always on
+ *   SW4      nothing: no inductor, feedback open                           not kept
+ *   SWBST    V+5_USBVBUS  the SoC's USB_H1_VBUS pin, and through a switch that the USB-B
+ *                         jack's own VBUS closes, its USB_OTG_VBUS pin     always on
+ *   VSNVS    V+3R0VSNVS   the SoC's VDD_SNVS_IN, its boot-mode and tamper pull-ups, the
+ *                         PMIC's own PWRON pull-up                         always on
+ *   VREFDDR  V+0R75MVREF  the memory's reference                           always on
+ *   VGEN1 to VGEN4        a test point each, the output capacitor not fitted  not kept
+ *   VGEN5    V+2R8VHIGH   the SoC's VDDHIGH_IN                             always on
+ *   VGEN6    V+3R3_STBY   a test point (TP514) and nothing else            not kept
+ *
+ * Always on, where it says so, because nothing in this tree claims the rail: the SoC's own
+ * regulators (reg_arm, reg_soc, reg_pu, the 1.1 V, 2.5 V and 3.0 V ones) are not given
+ * these rails as vin-supply, which would make every one of them wait for this I2C device at
+ * start. A rail not kept is one Linux switches off some seconds after start, where the
+ * driver can: the five LDOs. It has no off switch for a buck (that takes
+ * fsl,pfuze-support-disable-sw, not set here), so SW4 stays as the PMIC's own programming
+ * leaves it, running into nothing. unit (stock, and this tree before this): every rail on,
+ * the six that feed nothing included.
+ *
+ * manual (MAIN 6/15): the authentication IC (H337S3959, IC1101) is on this bus too, address
+ * not read. Its reset, AUTH_xRST on gpio1_2, is active low with a 10k pull-down at the
+ * chip: left alone, as here, the chip stays in reset (stock drives the line low and says
+ * the same). The deck does not need it.
  */
 &i2c2 {
 	clock-frequency = <100000>;
@@ -659,7 +690,7 @@
 		interrupts = <13 IRQ_TYPE_LEVEL_LOW>;
 
 		regulators {
-			sw1a_reg: sw1ab {
+			sw1a_reg: sw1ab {	/* V+1R375CORE: VDDARM_IN */
 				regulator-min-microvolt = <300000>;
 				regulator-max-microvolt = <1875000>;
 				regulator-boot-on;
@@ -667,7 +698,7 @@
 				regulator-ramp-delay = <6250>;
 			};
 
-			sw1c_reg: sw1c {
+			sw1c_reg: sw1c {	/* V+1R375SOC: VDDSOC_IN */
 				regulator-min-microvolt = <300000>;
 				regulator-max-microvolt = <1875000>;
 				regulator-boot-on;
@@ -675,7 +706,7 @@
 				regulator-ramp-delay = <6250>;
 			};
 
-			sw2_reg: sw2 {
+			sw2_reg: sw2 {	/* V+3R3D */
 				regulator-min-microvolt = <800000>;
 				regulator-max-microvolt = <3300000>;
 				regulator-boot-on;
@@ -683,7 +714,7 @@
 				regulator-ramp-delay = <6250>;
 			};
 
-			sw3a_reg: sw3a {
+			sw3a_reg: sw3a {	/* V+1R5DDR, with sw3b */
 				regulator-min-microvolt = <400000>;
 				regulator-max-microvolt = <1975000>;
 				regulator-boot-on;
@@ -697,64 +728,58 @@
 				regulator-always-on;
 			};
 
-			sw4_reg: sw4 {
+			sw4_reg: sw4 {	/* feeds nothing */
 				regulator-min-microvolt = <800000>;
 				regulator-max-microvolt = <3300000>;
-				regulator-always-on;
 			};
 
-			swbst_reg: swbst {
+			swbst_reg: swbst {	/* V+5_USBVBUS: the SoC's two VBUS pins */
 				regulator-min-microvolt = <5000000>;
 				regulator-max-microvolt = <5150000>;
 				regulator-always-on;
 			};
 
-			snvs_reg: vsnvs {
+			snvs_reg: vsnvs {	/* V+3R0VSNVS: VDD_SNVS_IN */
 				regulator-min-microvolt = <1000000>;
 				regulator-max-microvolt = <3000000>;
 				regulator-boot-on;
 				regulator-always-on;
 			};
 
-			vref_reg: vrefddr {
+			vref_reg: vrefddr {	/* V+0R75MVREF */
 				regulator-boot-on;
 				regulator-always-on;
 			};
 
-			vgen1_reg: vgen1 {
+			vgen1_reg: vgen1 {	/* feeds nothing */
 				regulator-min-microvolt = <800000>;
 				regulator-max-microvolt = <1550000>;
-				regulator-always-on;
 			};
 
-			vgen2_reg: vgen2 {
+			vgen2_reg: vgen2 {	/* feeds nothing */
 				regulator-min-microvolt = <800000>;
 				regulator-max-microvolt = <1550000>;
-				regulator-always-on;
 			};
 
-			vgen3_reg: vgen3 {
+			vgen3_reg: vgen3 {	/* feeds nothing */
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			vgen4_reg: vgen4 {	/* feeds nothing */
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			vgen5_reg: vgen5 {	/* V+2R8VHIGH: VDDHIGH_IN */
 				regulator-min-microvolt = <1800000>;
 				regulator-max-microvolt = <3300000>;
 				regulator-always-on;
 			};
 
-			vgen4_reg: vgen4 {
+			vgen6_reg: vgen6 {	/* V+3R3_STBY: a test point */
 				regulator-min-microvolt = <1800000>;
 				regulator-max-microvolt = <3300000>;
-				regulator-always-on;
-			};
-
-			vgen5_reg: vgen5 {
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <3300000>;
-				regulator-always-on;
-			};
-
-			vgen6_reg: vgen6 {
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <3300000>;
-				regulator-always-on;
 			};
 		};
 	};
