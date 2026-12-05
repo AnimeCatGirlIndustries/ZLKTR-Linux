@@ -794,14 +794,20 @@ bool ipu_plane_atomic_update_pending(struct drm_plane *plane)
 		return ipu_prg_channel_configure_pending(ipu_plane->ipu_ch);
 
 	/*
-	 * Pretend no update is pending in the non-PRE/PRG case. For this to
-	 * happen, an atomic update would have to be deferred until after the
-	 * start of the next frame and simultaneously interrupt latency would
-	 * have to be high enough to let the atomic update finish and issue an
-	 * event before the previous end of frame interrupt handler can be
-	 * executed.
+	 * A page flip marks the buffer the channel is not scanning out as
+	 * ready, and the IDMAC clears the mark when it takes that buffer, at
+	 * a frame's end. While a mark stands the update is pending: an end of
+	 * frame handler that runs late, after a flip that followed its frame's
+	 * end (it is a thread under PREEMPT_RT), must leave that flip's event
+	 * to the frame's end that takes the buffer.
 	 */
-	return false;
+	if (ipu_idmac_buffer_is_ready(ipu_plane->ipu_ch, 0) ||
+	    ipu_idmac_buffer_is_ready(ipu_plane->ipu_ch, 1))
+		return true;
+
+	return ipu_plane_separate_alpha(ipu_plane) &&
+	       (ipu_idmac_buffer_is_ready(ipu_plane->alpha_ch, 0) ||
+		ipu_idmac_buffer_is_ready(ipu_plane->alpha_ch, 1));
 }
 int ipu_planes_assign_pre(struct drm_device *dev,
 			  struct drm_atomic_commit *state)
