@@ -166,3 +166,10 @@ state = "todo"
 phase = "bring-up"
 needs = ["mculink.frame-layouts"]
 estimate = 1
+
+[[task]]
+id = "mculink.power-zero-replies"
+title = "Replies of all zeros from the power controller, failing their check, in the first second after a kexec: on key a396bc29 four once (not on its second start), on key 651398ba's recovery variant two (transfers 29 and 31, 0.84 s after the kernel's start, transfer 30 between them good; the debugfs record power.first), none on the utility variant of either key over the same reading, none on key c011bf6b in four starts. The driver counts them (bad-check) and delivers nothing, so the switch's level and the program are not affected. The keys with them poll the power controller 2 ms from a transfer's start, where c011bf6b polled 2 ms from its end; whether a poll coming before the controller has armed its receiver again gives a zero reply (its firmware's receive handler; the harness logs a frame finding the receiver not armed) is to read in the harness with polls at stock's spacing and ours, and to compare with stock's cold-start trace (vault sittings/20261124-stock-cold-start)"
+state = "todo"
+phase = "bring-up"
+estimate = 1
