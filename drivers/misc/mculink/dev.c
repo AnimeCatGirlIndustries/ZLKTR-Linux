@@ -29,6 +29,8 @@
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
 #include <linux/ktime.h>
+#include <linux/kthread.h>
+#include <linux/sched.h>
 #include <linux/miscdevice.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -152,7 +154,15 @@ struct mculink_dev {
 	atomic64_t edge_ns;		/* when the line was asserted, until a transfer takes it */
 	atomic_t asserts;		/* asserting edges of the line seen, ever */
 	int asserts_at_transfer;	/* that count just before the last transfer began */
-	struct work_struct work;
+	struct work_struct work;	/* a gated device's transfers, on mculink_wq */
+	/*
+	 * A polled device's transfers (the power controller, the panel) run on a worker of their
+	 * own at the lowest real-time priority, so a gated device clocked at every assertion of
+	 * its line cannot keep them from their period: the power controller's link carries the
+	 * power switch and the power-off.
+	 */
+	struct kthread_worker *kw;
+	struct kthread_work kwork;
 	struct hrtimer timer;
 	u8 *tx;				/* MCULINK_MAX_FRAME each, DMA-safe */
 	u8 *rx;
@@ -234,6 +244,27 @@ static void mculink_switch_changed(struct mculink_dev *d, int on, bool back)
 	input_sync(d->key);
 }
 
+static void mculink_work(struct work_struct *work);
+static void mculink_kwork(struct kthread_work *work);
+
+/* run the device's transfer path: on its own real-time worker if polled, else on mculink_wq */
+static void mculink_kick(struct mculink_dev *d)
+{
+	if (d->kw)
+		kthread_queue_work(d->kw, &d->kwork);
+	else
+		queue_work(mculink_wq, &d->work);
+}
+
+/* wait for a transfer on the bus to end and keep the path from running again */
+static void mculink_cancel(struct mculink_dev *d)
+{
+	if (d->kw)
+		kthread_cancel_work_sync(&d->kwork);
+	else
+		cancel_work_sync(&d->work);
+}
+
 static irqreturn_t mculink_line_irq(int irq, void *data)
 {
 	struct mculink_dev *d = data;
@@ -247,7 +278,7 @@ static irqreturn_t mculink_line_irq(int irq, void *data)
 		/* the line asserted anew: link.zig clocks a gated device once per assertion */
 		atomic_inc(&d->asserts);
 	}
-	queue_work(mculink_wq, &d->work);
+	mculink_kick(d);
 	return IRQ_HANDLED;
 }
 
@@ -255,7 +286,7 @@ static enum hrtimer_restart mculink_timer(struct hrtimer *timer)
 {
 	struct mculink_dev *d = container_of(timer, struct mculink_dev, timer);
 
-	queue_work(mculink_wq, &d->work);
+	mculink_kick(d);
 	return HRTIMER_NORESTART;
 }
 
@@ -264,9 +295,8 @@ static enum hrtimer_restart mculink_timer(struct hrtimer *timer)
  * asked for is up (a polled device: its period). Transfers for as long as link.zig says so,
  * then arms the timer if it wants to be run again without an event.
  */
-static void mculink_work(struct work_struct *work)
+static void mculink_run(struct mculink_dev *d)
 {
-	struct mculink_dev *d = container_of(work, struct mculink_dev, work);
 	s64 wake = -1;
 
 	while (d->live) {
@@ -344,6 +374,16 @@ static void mculink_work(struct work_struct *work)
 	}
 	if (wake >= 0 && d->live)
 		hrtimer_start(&d->timer, ns_to_ktime(wake), HRTIMER_MODE_REL);
+}
+
+static void mculink_work(struct work_struct *work)
+{
+	mculink_run(container_of(work, struct mculink_dev, work));
+}
+
+static void mculink_kwork(struct kthread_work *work)
+{
+	mculink_run(container_of(work, struct mculink_dev, kwork));
 }
 
 /* ---- the first transfers after binding, for looking at how a microcontroller starts ------- */
@@ -462,7 +502,7 @@ static int mculink_release(struct inode *inode, struct file *file)
 	}
 	mutex_unlock(&d->lock);
 	if (last)
-		queue_work(mculink_wq, &d->work);
+		mculink_kick(d);
 	kfree(f);
 	return 0;
 }
@@ -531,7 +571,7 @@ static ssize_t mculink_write(struct file *file, const char __user *ubuf, size_t 
 	}
 	if (ret)
 		return ret;
-	queue_work(mculink_wq, &d->work);
+	mculink_kick(d);
 	return len;
 }
 
@@ -646,10 +686,10 @@ static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 	case MCULINK_IOC_OUTPUTS:
 	case MCULINK_IOC_POWER_SET:
 		/* a polled device: the frame goes out with the next transfer */
-		queue_work(mculink_wq, &d->work);
+		mculink_kick(d);
 		return 0;
 	case MCULINK_IOC_OUTPUTS_WAIT:
-		queue_work(mculink_wq, &d->work);
+		mculink_kick(d);
 		left = wait_event_interruptible_timeout(d->readers, mculink_link_writable(d->index) ||
 							!mculink_file_live(f),
 							msecs_to_jiffies(MCULINK_SENT_WAIT_MS));
@@ -745,7 +785,7 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 		mutex_lock(&m->lock);
 		mculink_link_standby(m->index, ktime_get_ns());
 		mutex_unlock(&m->lock);
-		queue_work(mculink_wq, &m->work);
+		mculink_kick(m);
 		asked = ktime_get();
 		do {
 			usleep_range(1000, 2000);
@@ -764,7 +804,7 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 	mculink_link_power_off(d->index);
 	mutex_unlock(&d->lock);
 	dev_info(&d->spi->dev, "power-off: the last frame is going to the power controller\n");
-	queue_work(mculink_wq, &d->work);
+	mculink_kick(d);
 	msleep(MCULINK_POWER_OFF_WAIT_MS);
 	dev_err(&d->spi->dev, "power-off: the supply is still on after %d ms: the power controller has not taken the last frame; it is still being sent\n",
 		MCULINK_POWER_OFF_WAIT_MS);
@@ -871,6 +911,17 @@ static int mculink_probe(struct spi_device *spi)
 	atomic_set(&d->asserts, 0);
 	d->asserts_at_transfer = 0;
 	INIT_WORK(&d->work, mculink_work);
+	kthread_init_work(&d->kwork, mculink_kwork);
+	d->kw = NULL;
+	if (kind->period_ns) {
+		d->kw = kthread_run_worker(0, "mculink-%s", d->label);
+		if (IS_ERR(d->kw)) {
+			ret = PTR_ERR(d->kw);
+			d->kw = NULL;
+			goto release;
+		}
+		sched_set_fifo_low(d->kw->task);
+	}
 	hrtimer_setup(&d->timer, mculink_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 
 	ret = mculink_link_add(d->index, kind, ktime_get_ns());
@@ -930,7 +981,7 @@ static int mculink_probe(struct spi_device *spi)
 			 kind->read_len, kind->write_len, spi->max_speed_hz,
 			 (unsigned int)(spi->mode & SPI_MODE_X_MASK));
 	/* a polled device starts now; a gated one's line may already be asserted */
-	queue_work(mculink_wq, &d->work);
+	mculink_kick(d);
 	return 0;
 
 unnode:
@@ -945,6 +996,10 @@ unlink:
 	mculink_link_remove(d->index);
 	mutex_unlock(&d->lock);
 release:
+	if (d->kw) {
+		kthread_destroy_worker(d->kw);
+		d->kw = NULL;
+	}
 	mutex_lock(&devs_lock);
 	d->spi = NULL;
 	mutex_unlock(&devs_lock);
@@ -959,8 +1014,12 @@ static void mculink_remove(struct spi_device *spi)
 	if (d->line)
 		free_irq(d->irq, d);
 	hrtimer_cancel(&d->timer);
-	cancel_work_sync(&d->work);
+	mculink_cancel(d);
 	hrtimer_cancel(&d->timer);
+	if (d->kw) {
+		kthread_destroy_worker(d->kw);
+		d->kw = NULL;
+	}
 	debugfs_remove(d->first_file);
 	debugfs_remove(d->counters);
 	vfree(d->first);
@@ -994,7 +1053,7 @@ static void mculink_shutdown(struct spi_device *spi)
 	d->live = false;
 	hrtimer_cancel(&d->timer);
 	/* waits for a transfer on the bus to end: the work runs it whole */
-	cancel_work_sync(&d->work);
+	mculink_cancel(d);
 	hrtimer_cancel(&d->timer);
 }
 
