@@ -397,10 +397,9 @@ estimate = 2
 
 [[task]]
 id = "kernel.takeover-at-probe"
-title = "The IPU taking a display the loader handed over at probe, instead of at the first mode set (a trial, 2026-11-20, key 7162929b, never run on the unit). Parked on branch trial/takeover-at-probe (local, not published); the branch keeps the hand-over at the first mode set"
-state = "blocked"
+title = "The IPU taking a display the loader handed over at probe, instead of at the first mode set (a trial, 2026-11-20, key 7162929b, never run on the unit). Closed as not taken, 2026-12-05, and its branch deleted: the hand-over at the first mode set is what the branch does and is shown on the unit (2026-11-20, and the 2026-12-05 restart through the loader: the picture kept, taken over at the first mode set, the reset 8.4 ms)"
+state = "done"
 phase = "bring-up"
-blocked_by = "parked: the hand-over at the first mode set is what the branch does"
 estimate = 1
 
 [[task]]
