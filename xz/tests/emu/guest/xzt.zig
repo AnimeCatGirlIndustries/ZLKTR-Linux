@@ -71,6 +71,8 @@
 //!                                           event's time, -1 never; ASKED_US: the flip asked
 //!                                           so long after the frame's end; WAITED_US: done
 //!                                           so long after that)
+//!                                           placement processor OWN ok|ERROR fifo ok|ERROR
+//!                                             busy-threads PLACED of ASKED
 //!                                           flips N early E early-at-rest R placed P
 //!   xzt pcm DEV p|c FRAMES               a stream of the sound card's PCM node, S24_LE, two
 //!                                         channels, 44,100 Hz, periods of 1,024 frames, by
@@ -1015,7 +1017,11 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
     const s = screen(card) orelse return 1;
     const to = planeFb(s) orelse return fail("no plane with the buffer, or no FB_ID: {s}", .{errName(errno())});
     // this thread on its own processor, above the threads that keep the others busy
-    const own_placed = onCpu(0, own) and setFifo(99);
+    const own_cpu = onCpu(0, own);
+    const own_cpu_errno = errno();
+    const own_fifo = setFifo(99);
+    const own_fifo_errno = errno();
+    const own_placed = own_cpu and own_fifo;
     var hog_cpus: [8]u8 = undefined;
     var n_hogs: usize = 0;
     var it = std.mem.splitScalar(u8, std.mem.span(cpus), ',');
@@ -1067,6 +1073,13 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
         done += 1;
     }
     const placed = own_placed and hogs_placed.load(.monotonic) == @min(held, rounds) * n_hogs;
+    say("placement processor {d} {s} fifo {s} busy-threads {d} of {d}\n", .{
+        own,
+        if (own_cpu) "ok" else errName(own_cpu_errno),
+        if (own_fifo) "ok" else errName(own_fifo_errno),
+        hogs_placed.load(.monotonic),
+        @min(held, rounds) * n_hogs,
+    });
     say("flips {d} early {d} early-at-rest {d} placed {d}\n", .{ done, early, early_at_rest, @intFromBool(placed) });
     flush();
     return 0;

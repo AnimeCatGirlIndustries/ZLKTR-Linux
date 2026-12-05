@@ -11,6 +11,7 @@ import time
 from .. import tree
 from . import case
 from .links import Background
+from .soc import cpu_list, irqs_sent_to
 
 EV_KEY, EV_ABS = 1, 3
 BTN_TOUCH, ABS_X, ABS_Y, ABS_PRESSURE = 330, 0, 1, 24
@@ -327,15 +328,6 @@ IPU_FULL_PLANE = 23
 FLIP_ROUNDS = 20
 
 
-def cpu_list(text):
-    """The processors of a list as the kernel writes one: "0-1,3"."""
-    cpus = set()
-    for part in text.strip().split(","):
-        lo, _, hi = part.partition("-")
-        cpus.update(range(int(lo), int(hi or lo) + 1))
-    return cpus
-
-
 def flips(ctx, rounds, held, more, idle_ms=0):
     """`xzt flips`: `rounds` flips at rest, each after `idle_ms` of nothing, and after each of
     the first `held` a flip asked just after a frame's end while the display's interrupt thread
@@ -353,8 +345,7 @@ def flips(ctx, rounds, held, more, idle_ms=0):
         return False, f"the tree's IPU at {ipu and hex(ipu)}; the display's interrupt threads: {len(allowed)}, on processors {sorted(theirs)}"
     # the case's own thread: on a processor the kernel's interrupts are not sent to, if there is one
     online = cpu_list(m.out("cat /sys/devices/system/cpu/online"))
-    quiet = cpu_list(m.out("cat /proc/irq/default_smp_affinity_list 2>/dev/null || echo 0"))
-    own = max(online - quiet or online)
+    own = max(online - irqs_sent_to(m) or online)
     frame_ns = m.qmp.get("/machine/ipu1", "frame-ns")
     before = m.qmp.get("/machine/ipu1", "count-flips")
     out = m.out(f"xzt flips {drm_card(ctx)} {ipu + IPU_CM:#x} {IPU_FULL_PLANE} {','.join(map(str, sorted(theirs)))} {own} "

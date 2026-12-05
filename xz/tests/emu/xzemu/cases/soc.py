@@ -149,6 +149,40 @@ def timers_isolated_wake(ctx):
     return ok, out
 
 
+def cpu_list(text):
+    """The processors of a list as the kernel writes one: "0-1,3"."""
+    cpus = set()
+    for part in text.strip().split(","):
+        lo, _, hi = part.partition("-")
+        cpus.update(range(int(lo), int(hi or lo) + 1))
+    return cpus
+
+
+def irqs_sent_to(m):
+    """The processors the kernel's interrupts are sent to by default: the command line's
+    irqaffinity, as /proc/irq/default_smp_affinity's mask."""
+    mask = int(m.out("cat /proc/irq/default_smp_affinity").strip().replace(",", ""), 16)
+    return {cpu for cpu in range(mask.bit_length()) if mask >> cpu & 1}
+
+
+@case("irq.threads-placed")
+def irq_threads_placed(ctx):
+    """Every interrupt thread may run only where the kernel's interrupts are sent (the command
+    line's irqaffinity): none on the isolated processor. That holds for the threads of a
+    chained domain's interrupts too (the IPU's, a GPIO bank's), which no interrupt chip gives
+    an affinity."""
+    m = ctx.m
+    sent = irqs_sent_to(m)
+    isolated = m.out("cat /sys/devices/system/cpu/isolated").strip()
+    out = m.out("for p in /proc/[0-9]*; do read c < $p/comm || continue; case $c in irq/*) "
+                "echo $c $(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' $p/status);; esac; done 2>/dev/null")
+    threads = [line.split() for line in out.splitlines() if len(line.split()) == 2]
+    outside = [f"{name} on {cpus}" for name, cpus in threads if not cpu_list(cpus) <= sent]
+    ok = bool(threads) and not outside
+    return ok, (f"{len(threads)} interrupt threads; interrupts are sent to processors {sorted(sent)}, isolated: {isolated or 'none'}; "
+                + (f"{len(outside)} allowed elsewhere: {', '.join(outside[:8])}{' ...' if len(outside) > 8 else ''}" if outside else "none allowed elsewhere"))
+
+
 @case("probing.tracers")
 def probing_tracers(ctx):
     """The function tracer and the latency tracers are offered."""
