@@ -252,13 +252,15 @@ def link_polled_rate(ctx):
 
 @case("link.gated-pace")
 def link_gated_pace(ctx):
-    """A gated device whose line stays ready is clocked without pause, never closer than 1 ms:
-    with a frame its microcontroller accepts standing, over two seconds at most one transfer a
-    millisecond, the far end accepting as many as the driver counts and refusing none; in the
-    driver's record the shortest gap between two transfers 1 ms or more and the longest under
-    the 500 ms after which a line that stayed away would be "not answering". (How many a
-    second depends on how long the microcontroller holds its line after a frame, which is its
-    own: no number of them is asked.)"""
+    """A gated device is clocked once per assertion of its ready line, with no least gap: with a
+    frame its microcontroller accepts standing, over two seconds the far end accepting as many
+    as the driver counts and refusing none (a second transfer into one assertion would reach a
+    microcontroller still busy with the frame before), no stall counted (the firmware models
+    drop the line at each frame's end, so the driver never waits out a line that stayed), and
+    in the driver's record the longest gap between two transfers under the 500 ms after which
+    a line that stayed away would be "not answering". (How many a second depends on how long
+    the microcontroller holds its line away after a frame, which is its own: no number of
+    them is asked.)"""
     m = ctx.m
     rebind(ctx, *GATED)
     for label in GATED:
@@ -270,11 +272,13 @@ def link_gated_pace(ctx):
     gaps = {label: gap_range(ctx, label, sending=True) for label in GATED}
     took = {label: far1[label]["accepted"] - far0[label]["accepted"] for label in GATED}
     refused = {label: far1[label]["refused"] - far0[label]["refused"] for label in GATED}
+    stalled = {label: counters(ctx, label).get("stalled", -1) for label in GATED}
     rebind(ctx, *GATED)
     # the far end was read before and after the driver's count: it accepted at least as many
-    ok = all(0 < asked[k] <= seconds / 0.001 + 2 and asked[k] <= took[k] and refused[k] == 0 for k in GATED) \
-        and all(n > 2 and least >= 1_000_000 and most < 500_000_000 for least, most, n in gaps.values())
+    ok = all(0 < asked[k] <= took[k] and refused[k] == 0 and stalled[k] == 0 for k in GATED) \
+        and all(n > 2 and most < 500_000_000 for least, most, n in gaps.values())
     return ok, (f"{asked} transfers in {seconds:.2f} s of the machine's time; the far ends accepted {took} around it and refused {refused}; "
+                f"stalls counted {stalled}; "
                 "the shortest and the longest gap between two transfers' ends in the driver's record: "
                 + ", ".join(f"{k} {least / 1e6:.3f} and {most / 1e6:.3f} ms of {n}" for k, (least, most, n) in gaps.items()))
 

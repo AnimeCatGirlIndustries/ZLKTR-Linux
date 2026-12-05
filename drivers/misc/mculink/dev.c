@@ -60,7 +60,6 @@ struct mculink_kind {
 	u32 write_len;	/* a frame the program writes */
 	u32 check_len;	/* bytes of the reply its check covers */
 	u32 period_ns;	/* polled every so often; 0: gated by its ready line */
-	u32 gap_ns;	/* a gated device's least time between two transfers */
 	bool power;	/* the power controller: the power switch, the last frame */
 	bool mixer;	/* the mixer: the standby request before the power goes */
 };
@@ -72,10 +71,10 @@ static const struct mculink_kind kind_panel = {
 	.read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * NSEC_PER_MSEC,
 };
 static const struct mculink_kind kind_mixer = {
-	.read_len = 56, .write_len = 96, .check_len = 52, .gap_ns = NSEC_PER_MSEC, .mixer = true,
+	.read_len = 56, .write_len = 96, .check_len = 52, .mixer = true,
 };
 static const struct mculink_kind kind_jog = {
-	.read_len = 24, .write_len = 148, .check_len = 20, .gap_ns = NSEC_PER_MSEC,
+	.read_len = 24, .write_len = 148, .check_len = 20,
 };
 
 /* How long the power-off waits for the power controller to remove the supply. */
@@ -88,6 +87,10 @@ static const struct mculink_kind kind_jog = {
 /* How long a state may wait to go out on the wire before the link is taken as not answering:
  * the power controller is polled every 2 ms. */
 #define MCULINK_SENT_WAIT_MS		500
+
+/* link.zig's stall_ns, for the log line: a gated line asserted this long after a transfer
+ * without going away is clocked again */
+#define MCULINK_STALL_MS		500
 
 /*
  * What a program sets of the power controller's frame, which the driver composes: link.zig's
@@ -104,7 +107,7 @@ struct mculink_power_state {
 int mculink_link_add(u32 index, const struct mculink_kind *kind, u64 now);
 void mculink_link_opened(u32 index);
 void mculink_link_remove(u32 index);
-int mculink_link_step(u32 index, u64 now, bool line, u8 *tx_out, s64 *wake_ns);
+int mculink_link_step(u32 index, u64 now, bool line, bool anew, u8 *tx_out, s64 *wake_ns, bool *stalled);
 int mculink_link_done(u32 index, bool ok, const u8 *rx, u64 start, u64 edge, u64 after);
 int mculink_link_switch(u32 index);
 bool mculink_link_power_off(u32 index);
@@ -119,7 +122,7 @@ int mculink_link_write(u32 index, const u8 *frame, u32 len, u64 now);
 bool mculink_link_writable(u32 index);
 int mculink_link_read(u32 index, u8 *out, u32 cap);
 bool mculink_link_readable(u32 index);
-void mculink_link_counters(u32 index, u64 out[5]);
+void mculink_link_counters(u32 index, u64 out[6]);
 void mculink_link_realigned(u32 index, bool ok, u64 after);
 
 struct mculink_dev {
@@ -146,6 +149,8 @@ struct mculink_dev {
 	struct mutex lock;		/* around every call into link.zig */
 	wait_queue_head_t readers;
 	atomic64_t edge_ns;		/* when the line was asserted, until a transfer takes it */
+	atomic_t asserts;		/* asserting edges of the line seen, ever */
+	int asserts_at_transfer;	/* that count just before the last transfer began */
 	struct work_struct work;
 	struct hrtimer timer;
 	u8 *tx;				/* MCULINK_MAX_FRAME each, DMA-safe */
@@ -222,8 +227,11 @@ static irqreturn_t mculink_line_irq(int irq, void *data)
 	 * The time a frame is stamped with is when the line was asserted: the first such edge
 	 * since the last transfer. The line's release is an event too, but not that one.
 	 */
-	if ((gpiod_cansleep(d->line) ? gpiod_get_value_cansleep(d->line) : gpiod_get_value(d->line)) > 0)
+	if ((gpiod_cansleep(d->line) ? gpiod_get_value_cansleep(d->line) : gpiod_get_value(d->line)) > 0) {
 		atomic64_cmpxchg(&d->edge_ns, 0, ktime_get_ns());
+		/* the line asserted anew: link.zig clocks a gated device once per assertion */
+		atomic_inc(&d->asserts);
+	}
 	queue_work(mculink_wq, &d->work);
 	return IRQ_HANDLED;
 }
@@ -250,13 +258,15 @@ static void mculink_work(struct work_struct *work)
 		struct spi_transfer t = { };
 		u64 start, edge, after;
 		int len, ret, queued, moved, on;
-		bool waiting;
+		bool waiting, anew, stalled;
 
 		mutex_lock(&d->lock);
 		start = ktime_get_ns();
 		/* a written frame that goes out with this transfer frees the slot for a writer */
 		waiting = !mculink_link_writable(d->index);
-		len = mculink_link_step(d->index, start, mculink_line(d), d->tx, &wake);
+		/* an asserting edge since the last transfer began: the line was asserted anew */
+		anew = atomic_read(&d->asserts) != d->asserts_at_transfer;
+		len = mculink_link_step(d->index, start, mculink_line(d), anew, d->tx, &wake, &stalled);
 		/* no transfer, but the device's state may have changed: that is a record too */
 		queued = !len && mculink_link_readable(d->index);
 		mutex_unlock(&d->lock);
@@ -288,6 +298,14 @@ static void mculink_work(struct work_struct *work)
 			continue;
 		}
 
+		if (stalled)
+			dev_warn_ratelimited(&d->spi->dev, "its ready line has stayed asserted %u ms since the last transfer without going away: clocked again\n",
+					     MCULINK_STALL_MS);
+		/*
+		 * An edge from here on is an assertion after this transfer began: the line was
+		 * asserted when it was decided, so a later asserting edge follows its going away.
+		 */
+		d->asserts_at_transfer = atomic_read(&d->asserts);
 		/* one full-duplex transfer, 8-bit words: wire order both ways */
 		t.tx_buf = d->tx;
 		t.rx_buf = d->rx;
@@ -647,13 +665,13 @@ static const struct file_operations mculink_fops = {
 static int mculink_counters_show(struct seq_file *m, void *v)
 {
 	struct mculink_dev *d = m->private;
-	u64 c[5];
+	u64 c[6];
 
 	mutex_lock(&d->lock);
 	mculink_link_counters(d->index, c);
 	mutex_unlock(&d->lock);
-	seq_printf(m, "transfers %llu errors %llu dropped %llu bad-check %llu realigned %llu\n",
-		   c[0], c[1], c[2], c[3], c[4]);
+	seq_printf(m, "transfers %llu errors %llu dropped %llu bad-check %llu realigned %llu stalled %llu\n",
+		   c[0], c[1], c[2], c[3], c[4], c[5]);
 	return 0;
 }
 DEFINE_SHOW_ATTRIBUTE(mculink_counters);
@@ -834,6 +852,8 @@ static int mculink_probe(struct spi_device *spi)
 		goto release;
 	}
 	atomic64_set(&d->edge_ns, 0);
+	atomic_set(&d->asserts, 0);
+	d->asserts_at_transfer = 0;
 	INIT_WORK(&d->work, mculink_work);
 	hrtimer_setup(&d->timer, mculink_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 

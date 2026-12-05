@@ -10,7 +10,8 @@
 //!
 //! What is decided here:
 //!   - when a device transfers (`Pace`): a polled device every period; a ready-gated one
-//!     while its line is asserted, never closer together than its gap. Every decision is
+//!     once per assertion of its line: after a transfer, not again until the line has gone
+//!     away or been asserted anew (`stall_ns` for a line that never goes). Every decision is
 //!     taken on an event, or on a timer an earlier decision asked for;
 //!   - what a read returns: received frames, oldest first (`Queue`), each with a 16-byte
 //!     header (u64 t_ns, u32 seq, u16 len, u16 kind; little endian), and among them, in
@@ -48,8 +49,6 @@ pub const Kind = extern struct {
     check_len: u32,
     /// A polled device transfers every `period_ns`; 0 means it is gated by its ready line.
     period_ns: u32,
-    /// A gated device's least time between two transfers.
-    gap_ns: u32,
     /// The power controller: its reply carries the power switch, and it takes the last frame.
     power: bool,
     /// The mixer: it takes the standby request before the machine's power goes.
@@ -234,13 +233,25 @@ const EAGAIN = 11;
 const EINVAL = 22;
 const EOPNOTSUPP = 95;
 
+/// A gated device whose line has stayed asserted this long after a transfer, without going
+/// away, has stalled: its firmware drops the line at the frame's last byte, so it has not
+/// seen that transfer end. It is clocked once more, counted (`stalls`) and logged; then
+/// again after as long, if the line still has not gone away. Never sooner: no spin.
+pub const stall_ns: u64 = 500_000_000;
+
 /// When a device transfers.
 pub const Pace = struct {
     /// A polled device's period; 0 for a device gated by its ready line.
     period_ns: u64 = 0,
-    /// A gated device's least time between two transfers.
-    gap_ns: u64 = 0,
     line_asserted: bool = false,
+    /// A gated device: the line was asserted anew (an asserting edge) since the last
+    /// transfer started. Set by the caller before each decision; consumed by it.
+    asserted_anew: bool = false,
+    /// A gated device: the next assertion may be clocked. True from binding; cleared by a
+    /// transfer; set again by seeing the line away or asserted anew. So a device is clocked
+    /// once per assertion of its line, on its signal and no timer, and a line that toggles
+    /// faster than a transfer gives one transfer, never a queue of them.
+    armed: bool = true,
     /// A frame was written and has not gone out yet (a gated device: its line has not come).
     tx_pending: bool = false,
     /// When the pending frame started waiting.
@@ -255,6 +266,9 @@ pub const Pace = struct {
         wait: ?u64,
         /// The line never came for a frame that is waiting: report it, keep waiting.
         ready_timeout: ?u64,
+        /// A gated device's line has stayed asserted `stall_ns` since the last transfer
+        /// without going away: transfer once more, and count it.
+        stalled,
     };
 
     pub fn decide(p: *Pace, now: u64) Action {
@@ -262,9 +276,15 @@ pub const Pace = struct {
             const due = if (p.last_transfer_ns) |t| t + p.period_ns else 0;
             return if (now >= due) .transfer else .{ .wait = due };
         }
+        if (!p.line_asserted or p.asserted_anew) p.armed = true;
+        p.asserted_anew = false;
         if (p.line_asserted) {
-            const earliest = if (p.last_transfer_ns) |t| t + p.gap_ns else 0;
-            return if (now >= earliest) .transfer else .{ .wait = earliest };
+            if (p.armed) return .transfer;
+            // asserted since the last transfer and not yet seen away: the device has not
+            // dropped its line yet (the mixer drops it 13 to 81 us after a transfer) and its
+            // edge brings the next decision; or it never will
+            const deadline = (p.last_transfer_ns orelse 0) + stall_ns;
+            return if (now >= deadline) .stalled else .{ .wait = deadline };
         }
         // the line is not asserted. Only a frame held for it can change that without an
         // event: the device is not answering when the frame has waited too long.
@@ -279,11 +299,12 @@ pub const Pace = struct {
         return .{ .wait = null };
     }
 
-    /// A transfer happened (or was attempted) and ended at `now`.
     /// A transfer ended at `now`; `sent` is whether it carried the waiting frame and worked,
-    /// so the frame has gone out and the slot is free.
+    /// so the frame has gone out and the slot is free. A gated device then waits for its
+    /// line to go away or be asserted anew.
     pub fn transferred(p: *Pace, now: u64, sent: bool) void {
         p.last_transfer_ns = now;
+        p.armed = false;
         if (sent) p.tx_pending = false;
         p.timeout_reported = false;
     }
@@ -401,6 +422,11 @@ pub const Link = struct {
     realign: u8 = 0,
     realigned_ns: u64 = 0,
     realigns: u64 = 0,
+    /// A gated device clocked again because its line stayed asserted `stall_ns` after a
+    /// transfer without going away (`Pace.Action.stalled`): how many times, and whether the
+    /// last step did so (taken and cleared by `mculink_link_step`, which tells dev.c to log).
+    stalls: u64 = 0,
+    stalled: bool = false,
 
     pub fn init(l: *Link, kind: Kind, now: u64) void {
         l.* = .{
@@ -410,7 +436,7 @@ pub const Link = struct {
             .check_len = kind.check_len,
             .power = kind.power,
             .mixer = kind.mixer,
-            .pace = .{ .period_ns = kind.period_ns, .gap_ns = kind.gap_ns },
+            .pace = .{ .period_ns = kind.period_ns },
             .queue = .{ .record_len = header_len + kind.read_len },
             .state_since_ns = now,
             .deliver_next = true,
@@ -490,8 +516,13 @@ pub const Link = struct {
     /// lengths.
     pub fn step(l: *Link, now: u64, line: bool, tx_out: []u8) Step {
         l.pace.line_asserted = line;
-        switch (l.pace.decide(now)) {
-            .transfer => {
+        const action = l.pace.decide(now);
+        switch (action) {
+            .transfer, .stalled => {
+                if (action == .stalled) {
+                    l.stalls += 1;
+                    l.stalled = true;
+                }
                 if (l.realign != 0 and !l.powering_off) {
                     const k = l.realign;
                     l.realign = 0;
@@ -734,9 +765,17 @@ export fn mculink_link_remove(index: u32) void {
 /// More than 0: transfer that many bytes now, from `tx_out`. Less than 0: clock that many
 /// bits alone (one word, zeros out), then call `mculink_link_realigned`. 0: do not;
 /// `wake_ns` is how long until this wants to be called again without an event, or -1.
-export fn mculink_link_step(index: u32, now: u64, line: bool, tx_out: [*]u8, wake_ns: *i64) c_int {
+/// `line`: the ready line is asserted now; `anew`: it was asserted anew (an asserting edge)
+/// since the last transfer started. `stalled`: this transfer is one for a stalled line.
+export fn mculink_link_step(index: u32, now: u64, line: bool, anew: bool, tx_out: [*]u8, wake_ns: *i64, stalled: *bool) c_int {
     wake_ns.* = -1;
+    stalled.* = false;
     const l = slot(index) orelse return 0;
+    l.pace.asserted_anew = anew;
+    defer {
+        stalled.* = l.stalled;
+        l.stalled = false;
+    }
     switch (l.step(now, line, tx_out[0..max_frame])) {
         .transfer => |n| return @intCast(n),
         .realign => |k| return -@as(c_int, k),
@@ -856,11 +895,12 @@ export fn mculink_link_readable(index: u32) bool {
     return l.readable();
 }
 
-/// transfers, errors, dropped, replies whose check failed, realignments of a slipped device.
-export fn mculink_link_counters(index: u32, out: *[5]u64) void {
-    out.* = .{ 0, 0, 0, 0, 0 };
+/// transfers, errors, dropped, replies whose check failed, realignments of a slipped device,
+/// stalls of a gated device's line.
+export fn mculink_link_counters(index: u32, out: *[6]u64) void {
+    out.* = .{ 0, 0, 0, 0, 0, 0 };
     const l = slot(index) orelse return;
-    out.* = .{ l.transfers, l.errors, l.dropped, l.bad_check, l.realigns };
+    out.* = .{ l.transfers, l.errors, l.dropped, l.bad_check, l.realigns, l.stalls };
 }
 
 // ---- tests ----------------------------------------------------------------------------------
@@ -868,10 +908,10 @@ export fn mculink_link_counters(index: u32, out: *[5]u64) void {
 const testing = @import("std").testing;
 const ms: u64 = 1_000_000;
 
-const power: Kind = .{ .read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * ms, .gap_ns = 0, .power = true, .mixer = false };
-const panel: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .gap_ns = 0, .power = false, .mixer = false };
-const mixer: Kind = .{ .read_len = 56, .write_len = 96, .check_len = 52, .period_ns = 0, .gap_ns = ms, .power = false, .mixer = true };
-const jog: Kind = .{ .read_len = 24, .write_len = 148, .check_len = 20, .period_ns = 0, .gap_ns = ms, .power = false, .mixer = false };
+const power: Kind = .{ .read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * ms, .power = true, .mixer = false };
+const panel: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .power = false, .mixer = false };
+const mixer: Kind = .{ .read_len = 56, .write_len = 96, .check_len = 52, .period_ns = 0, .power = false, .mixer = true };
+const jog: Kind = .{ .read_len = 24, .write_len = 148, .check_len = 20, .period_ns = 0, .power = false, .mixer = false };
 
 /// A reply of the kind's read length filled with `fill`, its check stamped.
 fn replyOf(kind: Kind, fill: u8) [max_frame]u8 {
@@ -906,14 +946,73 @@ test "the check is CRC-16/X-25, high byte first" {
     }
 }
 
-test "a gated device does nothing while idle; its line starts a transfer; a line held asserted is paced by the gap" {
-    var g: Pace = .{ .gap_ns = ms };
+test "a gated device does nothing while idle; its line starts a transfer; no second one while the line stays asserted" {
+    var g: Pace = .{};
     try testing.expectEqual(Pace.Action{ .wait = null }, g.decide(0));
     g.line_asserted = true;
     try testing.expectEqual(Pace.Action.transfer, g.decide(5 * ms));
     g.transferred(5 * ms, false);
-    try testing.expectEqual(Pace.Action{ .wait = 6 * ms }, g.decide(5 * ms));
-    try testing.expectEqual(Pace.Action.transfer, g.decide(6 * ms));
+    // the line still asserted just after (the mixer drops it 13 to 81 us later): no
+    // transfer, at no time short of the stall, however often it is asked
+    for ([_]u64{ 5 * ms, 5 * ms + 10_000, 6 * ms, 100 * ms, 504 * ms }) |t|
+        try testing.expectEqual(Pace.Action{ .wait = 5 * ms + stall_ns }, g.decide(t));
+}
+
+test "a gated device: one transfer per assertion of its line, seen away or asserted anew" {
+    var g: Pace = .{};
+    var n: usize = 0;
+    var t: u64 = 0;
+    // seen away by a level read, then asserted: one transfer each cycle
+    for (0..10) |_| {
+        g.line_asserted = true;
+        if (g.decide(t) == .transfer) {
+            n += 1;
+            g.transferred(t + 400_000, false);
+        }
+        try testing.expect(g.decide(t + 400_000) != .transfer);
+        g.line_asserted = false;
+        try testing.expectEqual(Pace.Action{ .wait = null }, g.decide(t + 420_000));
+        t += 450_000;
+    }
+    try testing.expectEqual(@as(usize, 10), n);
+    // away and back too fast for a level read to see: the asserting edge arms it, once
+    g.line_asserted = true;
+    try testing.expectEqual(Pace.Action.transfer, g.decide(t));
+    g.transferred(t, false);
+    try testing.expect(g.decide(t) != .transfer);
+    g.asserted_anew = true;
+    try testing.expectEqual(Pace.Action.transfer, g.decide(t + 1));
+    g.transferred(t + 1, false);
+    // a line that toggled many times during that transfer is one edge flag: one transfer,
+    // never a queue of them
+    g.asserted_anew = true;
+    try testing.expectEqual(Pace.Action.transfer, g.decide(t + 2));
+    g.transferred(t + 2, false);
+    try testing.expect(g.decide(t + 3) != .transfer);
+    try testing.expect(g.decide(t + 4) != .transfer);
+}
+
+test "a gated line that never goes away after a transfer stalls: clocked once more after stall_ns, counted, never sooner" {
+    var l: Link = .{};
+    l.init(mixer, 0);
+    var tx: [max_frame]u8 = undefined;
+    try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(0, true, &tx));
+    _ = l.done(true, &replyOf(mixer, 8), 0, 0, ms);
+    // asked again and again with the line held: idle until the stall, no transfer, no spin
+    for ([_]u64{ ms, 2 * ms, 100 * ms, ms + stall_ns - 1 }) |t|
+        try testing.expectEqual(Link.Step{ .idle = ms + stall_ns }, l.step(t, true, &tx));
+    try testing.expectEqual(@as(u64, 0), l.stalls);
+    try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(ms + stall_ns, true, &tx));
+    try testing.expectEqual(@as(u64, 1), l.stalls);
+    try testing.expect(l.stalled);
+    _ = l.done(true, &replyOf(mixer, 8), ms + stall_ns, 0, 2 * ms + stall_ns);
+    // and again only after as long
+    try testing.expectEqual(Link.Step{ .idle = 2 * ms + 2 * stall_ns }, l.step(3 * ms + stall_ns, true, &tx));
+    try testing.expectEqual(@as(u64, 1), l.stalls);
+    // the line goes away and comes back: a transfer at once, no stall counted
+    _ = l.step(4 * ms + stall_ns, false, &tx);
+    try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(4 * ms + stall_ns, true, &tx));
+    try testing.expectEqual(@as(u64, 1), l.stalls);
 }
 
 test "a polled device transfers at once and then every period, line or no line" {
@@ -925,7 +1024,7 @@ test "a polled device transfers at once and then every period, line or no line" 
 }
 
 test "a frame written to a gated device waits for its line; a line that never comes is reported once" {
-    var g: Pace = .{ .gap_ns = ms, .tx_pending = true, .tx_since_ns = ms };
+    var g: Pace = .{ .tx_pending = true, .tx_since_ns = ms };
     try testing.expectEqual(Pace.Action{ .wait = 501 * ms }, g.decide(ms));
     try testing.expectEqual(Pace.Action{ .ready_timeout = null }, g.decide(501 * ms));
     try testing.expectEqual(Pace.Action{ .wait = null }, g.decide(600 * ms));
@@ -1116,6 +1215,7 @@ test "the mixer's standby request: the last written frame with byte 0 bit 7 and 
     try testing.expect(!l.standby_prepared);
     // the request: the same frame but byte 0 and the check
     try testing.expect(l.standby(2 * ms));
+    l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(3 * ms, true, &tx));
     try testing.expectEqual(@as(u8, 0xa0), tx[0]);
     try testing.expectEqualSlices(u8, frame[1..92], tx[1..92]);
@@ -1156,13 +1256,14 @@ test "zeros of the longer length until the first write; then the written frame o
     try testing.expectEqual(Link.Write.taken, l.write(&frame, 2));
     for (0..3) |i| {
         const now = (2 + i) * ms;
+        l.pace.asserted_anew = true; // the line went away and came back
         try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(now, true, &tx));
         try testing.expectEqualSlices(u8, &frame, tx[0..148]);
         _ = l.done(true, &replyOf(jog, 1), now, 0, now);
     }
     // a kind whose reply is the longer: the frame, then zeros to the read length
     var p: Link = .{};
-    p.init(.{ .read_len = 40, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .gap_ns = 0, .power = false, .mixer = false }, 0);
+    p.init(.{ .read_len = 40, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .power = false, .mixer = false }, 0);
     try testing.expectEqual(Link.Write.taken, p.write(frame[0..20], 0));
     try testing.expectEqual(Link.Step{ .transfer = 40 }, p.step(0, false, &tx));
     try testing.expectEqualSlices(u8, frame[0..20], tx[0..20]);
@@ -1347,6 +1448,7 @@ test "not answering: a ready line that never comes, a failed transfer; answering
     _ = l.done(false, &rx, 600 * ms, 0, 601 * ms);
     try testing.expectEqual(@as(?Reason, .no_answer), l.reason);
     // one that works: answering
+    l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(700 * ms, true, &tx));
     _ = l.done(true, &rx, 700 * ms, 0, 701 * ms);
     try testing.expectEqual(@as(?Reason, null), l.reason);
@@ -1407,6 +1509,7 @@ test "state: a ready time-out says so, and a reader who was behind reads only th
     // it is told "answering" once, ahead of the frame; the failure in between is not replayed
     try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(600 * ms, true, &tx));
     _ = l.done(false, &frame, 600 * ms, 0, 601 * ms);
+    l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(700 * ms, true, &tx));
     _ = l.done(true, &frame, 700 * ms, 0, 701 * ms);
     try expectState(&l, &out, 701 * ms, 0, state_answering, reason_none);
@@ -1436,10 +1539,12 @@ test "a write waits for the bus: refused while the frame before it waits, taken 
     _ = l.done(true, &replyOf(jog, 1), 2 * ms, 0, 2 * ms);
     try testing.expect(l.writable());
     try testing.expectEqual(Link.Write.taken, l.write(&b, 3 * ms));
+    l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(4 * ms, true, &tx));
     try testing.expectEqualSlices(u8, &b, tx[0..148]);
     _ = l.done(true, &replyOf(jog, 1), 4 * ms, 0, 4 * ms);
     // nothing new written: the last frame goes out again, and a write is taken at once
+    l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(6 * ms, true, &tx));
     try testing.expectEqualSlices(u8, &b, tx[0..148]);
     try testing.expect(l.writable());
@@ -1455,16 +1560,19 @@ test "a frame written while another transfer is on the bus is not taken as sent 
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(ms, true, &tx));
     _ = l.done(true, &replyOf(jog, 1), ms, 0, ms);
     // a resend of a is on the bus when b is written: b still waits after it
+    l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(3 * ms, true, &tx));
     try testing.expectEqualSlices(u8, &a, tx[0..148]);
     try testing.expectEqual(Link.Write.taken, l.write(&b, 3 * ms));
     _ = l.done(true, &replyOf(jog, 1), 3 * ms, 0, 3 * ms);
     try testing.expect(!l.writable());
     // b's transfer fails: b still waits, and goes out with the next
+    l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(5 * ms, true, &tx));
     try testing.expectEqualSlices(u8, &b, tx[0..148]);
     _ = l.done(false, &replyOf(jog, 1), 5 * ms, 0, 5 * ms);
     try testing.expect(!l.writable());
+    l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(7 * ms, true, &tx));
     try testing.expectEqualSlices(u8, &b, tx[0..148]);
     _ = l.done(true, &replyOf(jog, 1), 7 * ms, 0, 7 * ms);
