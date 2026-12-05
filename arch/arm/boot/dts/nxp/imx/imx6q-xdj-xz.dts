@@ -110,7 +110,10 @@
 	 * timing sets under that name, 30 and 33 MHz. unit (stock 1.25, fbset): pixel clock
 	 * 33333 ps, margins 40/40/29/13, sync 48/3: 30 MHz over 928 x 525, 61.58 frames a
 	 * second, a frame every 16.24 ms. manual (LCDB 3/4): the module is "7.0inch WVGA",
-	 * which at 15:9 is 152 x 91 mm.
+	 * which at 15:9 is 152 x 91 mm. manual (MAIN 1/15): LVDS0 leaves on CN103 as a clock
+	 * and three data pairs, "JEIDA 24bpp data mapping, RGB 3 x 6 bit, the 2 least
+	 * significant bits not used": on three pairs that is the 18-bit format, which JEIDA and
+	 * SPWG share.
 	 */
 	panel {
 		compatible = "panel-lvds";
@@ -140,7 +143,13 @@
 		};
 	};
 
-	/* stock: all twelve key LEDs are driven high at boot ("Turn on all LEDs") */
+	/*
+	 * stock: all twelve key LEDs are driven high at boot ("Turn on all LEDs"). manual (MAIN
+	 * 1/15, 7/15): LED_L1 to L12 go to the display board on CN103, through 47 ohm; the
+	 * sheet's table of their names is stock's. The two debug LEDs (IMX_IND_LED1 red,
+	 * IMX_IND_LED2 green) with their transistors are drawn "for debug" and not fitted;
+	 * unit (stock): the green one's line is an input, never driven.
+	 */
 	leds {
 		compatible = "gpio-leds";
 		pinctrl-names = "default";
@@ -250,8 +259,15 @@
 	 * dai-tdm-slot-width = <32> (stock's set_tdm_slot(.., 2, 32), whose width the stock
 	 * driver ignored) fails the card's probe ("invalid slot width: 32" in the unit's log, 2026-11-15).
 	 *
-	 * Not described: the stock card's capture on link 0, which is a dummy (manual: AUD3's
-	 * receive pad goes to a test point).
+	 * manual (MAIN 6/15, 7/15, 15/15): one bit clock and one frame clock leave the DSP's
+	 * first serial port (IMX_BCLK, 2.8224 MHz: 64 a frame; IMX_LRCLK, 44.1 kHz) and reach
+	 * both of the SoC's audio ports, AUD3 and AUD5, and the converters: the two links are
+	 * one clock, and nothing of it is the SoC's. Deck 1's data (I2S_DECK1_DATA, AUD3) and
+	 * deck 2's (I2S_DECK2_DATA, AUD5) each enter a data pin of that port, and the record
+	 * output (I2S_REC_DATA) comes back from another into AUD5.
+	 *
+	 * Not described: the stock card's capture on link 0, which is a dummy (manual, MAIN
+	 * 7/15: AUD3's receive pad is not connected).
 	 */
 	dsp: audio-codec {
 		compatible = "pioneerdj,d810";
@@ -298,8 +314,9 @@
 };
 
 /*
- * stock: SSI1 is slave to AUD3 (deck 1, manual sheet 7/15), SSI2 slave to AUD5 (deck 2 and
- * the record input, sheet 6/15): the external port supplies frame sync and bit clock.
+ * stock: SSI1 is slave to AUD3 (deck 1, manual MAIN 7/15), SSI2 slave to AUD5 (deck 2 and
+ * the record input, MAIN 6/15): the external port supplies frame sync and bit clock, which
+ * are the DSP's (MAIN 15/15).
  * Ports are numbered from 0 here, so SSI1 is 0, SSI2 is 1, AUD3 is 2, AUD5 is 4.
  */
 &audmux {
@@ -540,8 +557,16 @@
  * internal one, as in imx6qdl.dtsi). The switch has no mainline driver, so the link is
  * fixed. Stock U-Boot and the stock kernel both write two switch registers over MDIO to
  * bring the SoC's port up (phy 3 reg 16 page 17 = 0x000b, phy 8 reg 16 page 0 = 0x000f);
- * if U-Boot was not the one to start us, user space has to. INT is gpio2_13, RST gpio4_31:
- * the stock kernel never touches RST, so it is not driven here either.
+ * if U-Boot was not the one to start us, user space has to.
+ *
+ * manual (MAIN 6/15, 7/15, 12/15): the SoC's ENET_REF_CLK pad is open and the 50 MHz leaves
+ * on GPIO_16 through 22 ohm. The switch's interrupt is ENET_ETHER_INT, gpio2_13. Its reset
+ * is LANHUB_xRST, gpio4_31, active low, with a 4.7k pull-down at the switch (and 75k inside
+ * it): the switch runs only while the SoC drives that line high. unit (stock): the line is
+ * an output, high. The loader raises it; the stock kernel never touches it and neither does
+ * this tree, and a GPIO nobody takes keeps the direction and level it was left with. So the
+ * switch being out of reset is the loader's doing, like the two register writes: a kernel
+ * started without a loader on a deck would find the switch held in reset.
  */
 &fec {
 	pinctrl-names = "default";
@@ -620,6 +645,8 @@
 
 /*
  * stock: "I2C1 (USB-A HUB)"; no device registered on it: a start-up script writes the hub.
+ * manual (MAIN 7/15, 10/15): USBAHUB_SDA and USBAHUB_SCK, the hub's SMBus pins and nothing
+ * else, with 4.7k pull-ups by the SoC.
  * unit (2026-11-16): the USB-A hub answers at 0x44 and stays off its upstream port until
  * register 0xf8 is written 1 (the commit "usb: misc: a driver that releases a TUSB4020B hub
  * configured over SMBus"; xz/docs/kernel/spec/README.md).
@@ -791,6 +818,9 @@
  * manual's LCDB board shows. Plate resistance, largest accepted touch resistance and
  * sampling period are the stock driver's:
  * xzii's docs/boards/xdj-xz/stock-software.md#the-stock-touch-driver (the record).
+ * manual (MAIN 1/15, 6/15): TCP_SCL and TCP_SDA cross to the display board on CN103, "fast
+ * mode, 345 kHz", pulled up there and not on the main board; TCP_xINT (gpio4_14) has a 2.2k
+ * pull-up on the main board.
  */
 &i2c3 {
 	clock-frequency = <360000>;
@@ -855,12 +885,25 @@
 };
 
 /*
- * manual (MAIN 10/15): host 1 feeds a TUSB4020B two-port hub (IC1805) whose ports are the
- * two USB-A jacks, each through a redriver. The stock kernel raises the hub's reset line
- * (gpio3_31) and pulses the first redriver's (gpio3_27: low 50 us, then high); the second
- * redriver's line is commented out there and marked NC. Here both are simply held high:
- * unit (2026-11-16), the hub and a stick come up with them so. The hub itself is released
- * over I2C1 (&i2c1, above).
+ * manual (MAIN 7/15, 10/15): host 1 feeds a TUSB4020B two-port hub (IC1805) whose ports are
+ * the two USB-A jacks (its port 2 the first jack, its port 1 the second). The hub switches
+ * each jack's 5 V itself and takes each jack's over-current line; the same two lines reach
+ * the SoC as USB1_OCS (gpio4_30) and USB2_OCS (gpio7_12), where nothing needs them: the
+ * controller's own over-current input is not used. The hub's reset is USBAHUB_xRST
+ * (gpio3_31), active low, pulled up inside the hub.
+ *
+ * Each jack has a place for a redriver (IC1807, IC1806), with a reset net from the SoC
+ * (USB_RE1_xRST on gpio3_27, USB_RE2_xRST on gpio4_17) pulled down by 4.7k. The sheet draws
+ * both redrivers not fitted, the data lines passing round them. The stock kernel raises the
+ * hub's reset and pulses the first redriver's (low 50 us, then high); the second's is
+ * commented out there and marked NC. Here the hub's and the first redriver's are simply
+ * held high: unit (2026-11-16), the hub and a stick come up with them so. Whether this
+ * unit's board carries the first redriver is not known, so its line is still held; with no
+ * part there it does nothing.
+ *
+ * gpio3_29 is a strap, "for judgment USB HUB IC", pulled down by 4.7k with a test point
+ * (TP1501): how a board would say which hub part it carries. Nothing here reads it. The hub
+ * itself is released over I2C1 (&i2c1, above).
  */
 &usbh1 {
 	pinctrl-names = "default";
@@ -956,6 +999,12 @@
  * manual (MAIN 11/15): the OTG port is one downstream port of the TUSB4041 four-port hub
  * behind the USB-B jack (the mixer microcontroller's USB port and a USB Ethernet adapter
  * are two of the others), so the SoC is always the device.
+ *
+ * manual (MAIN 4/15, 11/15, 13/15): two things here are not the SoC's. That hub's reset is
+ * the mixer microcontroller's (USBBHUB_xRST): a computer sees this port only once the mixer
+ * has let the hub go. And the SoC's USB_OTG_VBUS pin is fed from the PMIC's 5 V (SWBST)
+ * through a switch that the jack's own VBUS closes, so the controller sees VBUS when a
+ * computer is plugged in and the rail is on (&i2c2: SWBST is kept on for this).
  */
 &usbotg {
 	dr_mode = "peripheral";
@@ -964,8 +1013,10 @@
 };
 
 /*
- * stock: USDHC3, 4 bits, card detect gpio6_15, write protect gpio2_11. manual: no card
- * connector in the parts list and the SD3 nets stay on the main board. Disabled.
+ * stock: USDHC3, 4 bits, card detect gpio6_15, write protect gpio2_11. manual (MAIN 6/15,
+ * 7/15): the six lines, SD3_xCD and SD_WP go through 22 ohm to CN1301, a 10-pin header
+ * "for debug" that is not fitted (1 3.3 V, 2 D2, 3 D3, 4 CMD, 5 CLK, 6 D0, 7 D1, 8 card
+ * detect, 9 write protect, 10 GND); there is no card socket. Disabled.
  */
 &usdhc3 {
 	pinctrl-names = "default";
