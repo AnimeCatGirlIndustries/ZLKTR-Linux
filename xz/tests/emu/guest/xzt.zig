@@ -101,6 +101,8 @@
 //!                                           params RATE CHANNELS PERIOD BUFFER
 //!                                           wrote N | read N, then "frame L R" for 8,
 //!                                           or the call's error and how far it got
+//!   xzt gpio DEV                          a GPIO chip's named lines, by the kernel's ioctls:
+//!                                         "LABEL OFFSET NAME" for each
 //!   xzt wdt PATH TIMEOUT KICKS MS         set the timeout, kick KICKS times MS apart, then
 //!                                         stop kicking and leave without the magic close
 //!
@@ -695,6 +697,27 @@ fn sleeps(cpu: u8, prio: c_int, count: usize, ms: i64) u8 {
     return 0;
 }
 
+// ---- GPIO: the names of a chip's lines ----
+fn gpio(path: [*:0]const u8) u8 {
+    const fd = C.open(path, O_RDONLY);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var chip: [68]u8 align(8) = @splat(0); // struct gpiochip_info: name[32], label[32], lines
+    if (C.ioctl(fd, 0x8044b401, &chip) < 0) return fail("chipinfo {s}", .{errName(errno())}); // GPIO_GET_CHIPINFO_IOCTL
+    const label = std.mem.sliceTo(chip[32..64], 0);
+    const lines = std.mem.readInt(u32, chip[64..68], .little);
+    var i: u32 = 0;
+    while (i < lines) : (i += 1) {
+        var info: [256]u8 align(8) = @splat(0); // struct gpio_v2_line_info: name[32], consumer[32], offset, ...
+        std.mem.writeInt(u32, info[64..68], i, .little);
+        if (C.ioctl(fd, 0xc100b405, &info) < 0) return fail("lineinfo {d} {s}", .{ i, errName(errno()) }); // GPIO_V2_GET_LINEINFO_IOCTL
+        const name = std.mem.sliceTo(info[0..32], 0);
+        if (name.len > 0) say("{s} {d} {s}\n", .{ label, i, name });
+    }
+    flush();
+    _ = C.close(fd);
+    return 0;
+}
+
 // ---- the watchdog ----
 fn wdt(path: [*:0]const u8, timeout: i32, kicks: u32, ms: i64) u8 {
     const fd = C.open(path, O_WRONLY);
@@ -1254,6 +1277,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "pcm") and rest.len == 3) return pcm(rest[0], rest[1], num(u32, rest[2]));
     if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], num(i64, rest[1]), num(u32, rest[2]));
     if (eql(verb, "flips") and (rest.len == 9 or rest.len == 10)) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]), num(u32, rest[7]), num(u32, rest[8]), if (rest.len == 10) num(i64, rest[9]) else 0);
+    if (eql(verb, "gpio") and rest.len == 1) return gpio(rest[0]);
     if (eql(verb, "wdt") and rest.len == 4) return wdt(rest[0], num(i32, rest[1]), num(u32, rest[2]), num(i64, rest[3]));
     return fail("xzt: no such verb or wrong arguments", .{});
 }

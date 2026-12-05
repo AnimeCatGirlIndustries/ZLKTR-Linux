@@ -139,3 +139,52 @@ def pmic_binds(ctx):
     ok = found and len(bound) == 1 and bool(rails) and set(rails) <= set(names)
     return ok, (f"the driver found the PF0100: {found}; bound to {' '.join(bound) or 'nothing'}; rails registered "
                 f"{' '.join(names)}; the tree's {' '.join(sorted(rails))}")
+
+
+# The regulator core switches off what nobody claims 30 s after the kernel's start-up calls end.
+SWEEP_S = 36
+
+
+@case("pmic.unused-off")
+def pmic_unused_off(ctx):
+    """After the regulator core's sweep, a rail the tree keeps (regulator-always-on) is on and
+    a rail it does not keep is off, wherever the driver can switch the rail: what feeds nothing
+    on the board is not left running, and nothing that feeds something is lost."""
+    all_nodes = ctx.tree(ctx.boot)
+    pmic = next(path for path, props in all_nodes if "fsl,pfuze100" in tree.strings(props, "compatible"))
+    kept = {path.rsplit("/", 1)[1]: "regulator-always-on" in props
+            for path, props in all_nodes if path.startswith(pmic + "/regulators/")}
+    out = ctx.m.out(f"while [ $(cut -d. -f1 /proc/uptime) -lt {SWEEP_S} ]; do sleep 1; done; cut -d. -f1 /proc/uptime; "
+                    "for d in /sys/bus/i2c/drivers/pfuze100-regulator/*-*; do echo bound ${d##*/}; done; "
+                    "for r in /sys/class/regulator/*; do echo $(basename $(readlink $r/device)) $(cat $r/name) "
+                    "$(cat $r/state 2>/dev/null || echo none); done", timeout=SWEEP_S + 60)
+    lines = [line.split() for line in out.splitlines()]
+    bound = [w[1] for w in lines if len(w) == 2 and w[0] == "bound"]
+    state = {w[1].lower(): w[2] for w in lines if len(w) == 3 and bound and w[0] == bound[0]}
+    switched = {rail: state[rail] for rail in kept if state.get(rail) in ("enabled", "disabled")}
+    wrong = sorted(rail for rail, st in switched.items() if (st == "enabled") != kept[rail])
+    off = sorted(rail for rail, st in switched.items() if st == "disabled")
+    on = sorted(rail for rail, st in switched.items() if st == "enabled")
+    fixed = sorted(rail for rail in kept if rail not in switched)
+    unkept = sorted(rail for rail in kept if not kept[rail])
+    ok = bool(unkept) and not wrong and set(off) == set(unkept) & set(switched) and bool(on)
+    return ok, (f"read at {lines[0][0] if lines and lines[0] else '?'} s; the tree does not keep {' '.join(unkept) or 'any'}; "
+                f"off: {' '.join(off) or 'none'}; on: {' '.join(on) or 'none'}; no switch in the driver: {' '.join(fixed) or 'none'}"
+                + (f"; against the tree: {' '.join(wrong)}" if wrong else ""))
+
+
+@case("gpio.names")
+def gpio_names(ctx):
+    """Every line the tree names (gpio-line-names) carries that name in the kernel, on that
+    bank and at that offset."""
+    want = set()
+    for path, props in ctx.tree(ctx.boot):
+        if "gpio-line-names" in props:
+            chip = f"{tree.cells(props, 'reg')[0]:x}.gpio"
+            want |= {(chip, str(i), n.decode()) for i, n in enumerate(props["gpio-line-names"].split(b"\0")[:-1]) if n}
+    out = ctx.m.out("for c in /dev/gpiochip*; do xzt gpio $c; done", timeout=30)
+    have = {tuple(line.split()) for line in out.splitlines() if len(line.split()) == 3}
+    missing = sorted(want - have)
+    ok = bool(want) and not missing
+    return ok, (f"{len(want)} lines named in the tree on {len({w[0] for w in want})} banks, {len(want & have)} of them so named in the kernel"
+                + (f"; missing: {' '.join(':'.join(m) for m in missing[:8])}" if missing else ""))

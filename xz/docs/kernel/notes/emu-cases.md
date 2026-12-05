@@ -47,6 +47,8 @@ with its property.
 | `boot.log-clean` | no kernel line at warning level or above, except those listed with why (`kernel.log-warnings`); listed: the bad block the cases' image marks |
 | `drivers.bound` | every device the emulator tree enables is bound, except those listed with why |
 | `pmic.binds` | the PF0100 driver binds and a regulator of its device is registered for every rail the tree names |
+| `pmic.unused-off` | after the regulator core's sweep (30 s after start) a rail the tree keeps (`regulator-always-on`) is on and a rail it does not keep is off, wherever the driver can switch it: the rails that feed nothing on the board are not left running |
+| `gpio.names` | every line the tree names (`gpio-line-names`) carries that name in the kernel, on that bank and at that offset (read through the GPIO character device) |
 
 ### The microcontroller links (mculink) and the power controller
 
