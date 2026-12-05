@@ -3,11 +3,12 @@
 archive, the NAND page layout, the case table."""
 import gzip
 import io
+import json
 
 import pytest
 from xzemu import cli, guest, nand
 from xzemu.cases import CASES
-from xzemu.cases.links import crc16_x25, stamp
+from xzemu.cases.links import burst_frame, crc16_x25, distinct, panel_echo, sequence_frame, stamp
 
 
 def test_check_matches_the_replies_the_emulator_documents():
@@ -17,6 +18,57 @@ def test_check_matches_the_replies_the_emulator_documents():
     assert stamp(on[:32] + bytes(4)) == on
     assert stamp(off[:32] + bytes(4)) == off
     assert crc16_x25(b"123456789") == 0x906E  # the X-25 check value
+
+
+def test_panel_echo_is_the_reply_the_spec_gives_for_stocks_frame():
+    # xz/docs/mculink/spec/panel.md, "as stock runs"
+    frame = stamp(b"\xa5" * 12 + bytes(8))
+    assert frame.hex() == "a5" * 12 + "00000000" + "b04a0000"
+    assert panel_echo(frame).hex() == "a5" * 12 + "01000000" + "acf10000"
+
+
+def test_distinct_cuts_what_a_socket_heard_into_whole_frames():
+    def number(t):
+        return t[0] << 8 | t[1]
+
+    def frame(n):
+        return sequence_frame(8, n)
+    heard = bytes(16) + frame(0) + frame(1) * 3 + frame(2)
+    assert distinct(heard, 8, frame(0), frame, number) == (True, [0, 1, 2])
+    assert distinct(heard[:-3], 8, frame(0), frame, number)[0] is False
+    assert distinct(b"\x01" + heard, 8, frame(0), frame, number)[0] is False
+    assert distinct(heard + bytes(8), 8, frame(0), frame, number) == (False, [0, 1, 2])
+    assert distinct(bytes(16), 8, frame(0), frame, number) == (False, [])
+    # a burst's frame: its number first, bytes 0 and 1 (a microcontroller's requests) zero
+    assert burst_frame(148, 7)[144:147] == b"\xff\xff\xff" and burst_frame(148, 7)[:4] == bytes([0, 0, 0, 7])
+
+
+def test_the_emulator_is_the_stores_tag_or_what_xz_emu_names(tmp_path, monkeypatch):
+    monkeypatch.setenv("XZII_SERVICES", "/somewhere/xzii-services")
+    monkeypatch.delenv("XZ_EMU", raising=False)
+    monkeypatch.setattr(cli, "EMU_STORE", tmp_path)
+    with pytest.raises(SystemExit) as refusal:
+        cli.emulator()
+    assert cli.EMU_TAG in str(refusal.value) and "not in the emulator's store" in str(refusal.value)
+    home = tmp_path / cli.EMU_TAG
+    (home / ".venv" / "bin").mkdir(parents=True)
+    (home / ".venv" / "bin" / "xz-emu").write_text("")
+    (home / "manifest.json").write_text('{"tag": "v0", "commit": "0000000"}')
+    with pytest.raises(SystemExit) as refusal:
+        cli.emulator()
+    assert "says it is v0" in str(refusal.value)
+    (home / "manifest.json").write_text(json.dumps({"tag": cli.EMU_TAG, "commit": cli.EMU_COMMIT + "0123456789"}))
+    path, said = cli.emulator()
+    assert path == home / ".venv" / "bin" / "xz-emu" and cli.EMU_TAG in said and cli.EMU_COMMIT in said
+    # a checkout or worktree named in XZ_EMU goes before the store, and is said
+    (tmp_path / "tree" / ".venv" / "bin").mkdir(parents=True)
+    (tmp_path / "tree" / ".venv" / "bin" / "xz-emu").write_text("")
+    monkeypatch.setenv("XZ_EMU", str(tmp_path / "tree"))
+    path, said = cli.emulator()
+    assert path == tmp_path / "tree" / ".venv" / "bin" / "xz-emu" and "XZ_EMU" in said
+    monkeypatch.setenv("XZ_EMU", str(tmp_path / "nowhere"))
+    with pytest.raises(SystemExit):
+        cli.emulator()
 
 
 def test_cpio_entries_are_newc_and_aligned():

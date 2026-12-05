@@ -3,7 +3,14 @@
 which takes the emulator lease and becomes QEMU with the same process id), and reached through
 what xz-emu's interface document names: the run directory's sockets (the five microcontrollers,
 the sound path's far end), its monitor (QMP) and the guest's port 22, forwarded, where the test
-root's command agent listens (guest/xzt.zig)."""
+root's command agent listens (guest/xzt.zig).
+
+The five microcontrollers are models of their firmware: each answers by itself, with its own
+reply and its own check. A socket carries to the test what the SoC sent (a polled one's frame
+when it differs from the one before, a gated one's every transfer) and takes from the test a
+whole reply, which stands as that microcontroller's inputs (the power controller's 36 bytes,
+the mixer's 96, a jog's 148; the panel has none). What a model made of the SoC's frames is read
+over the monitor: `far`."""
 import contextlib
 import json
 import re
@@ -26,6 +33,8 @@ SPARSE = POLLED + ("sound",)
 # failed case with a message, never a run that hangs.
 QMP_S = 30
 SOCKET_S = 10
+# What is kept of a socket's bytes: one that is never quiet is cut at its old end past this.
+KEPT = 16 << 20
 TRAILER = re.compile(rb"\x00XZT:(\d+)\n$")
 
 
@@ -232,20 +241,53 @@ class Machine:
                     sel.unregister(key.fileobj)
                     continue
                 with self.hearing:
-                    self.heard[key.data] += data
+                    buf = self.heard[key.data]
+                    buf += data
+                    if len(buf) > KEPT:
+                        del buf[:len(buf) - KEPT // 2]
                     self.hearing.notify_all()
 
     def send(self, label, data):
-        """Bytes from a microcontroller: for a polled one a whole reply, which it answers with
-        from the next transfer on; for a gated one bytes queued on its MISO, its line asserted."""
+        """A whole reply for a microcontroller's model, which stands as its inputs: the model
+        answers with them in its own reply from then on. Never part of one."""
         self.socks[label].sendall(data)
 
-    def offer(self, label, data):
-        """As much of `data` as the model takes now, without waiting: how many bytes it took."""
-        try:
-            return self.socks[label].send(data, socket.MSG_DONTWAIT)
-        except BlockingIOError:
-            return 0
+    def far(self, label, *props):
+        """A microcontroller's model as the monitor shows it, by the named properties:
+        `periods` the transfers it saw, `accepted` and `refused` the frames whose check passed
+        and failed there, and its states."""
+        return {p: self.qmp.get(f"/machine/mcu-{label}", p) for p in props}
+
+    def far_reaches(self, label, prop, value, timeout=5):
+        """Wait, at most `timeout` seconds, for a model's count to reach `value`: the count."""
+        end = time.time() + timeout
+        while True:
+            got = self.far(label, prop)[prop]
+            if got >= value or time.time() >= end:
+                return got
+            time.sleep(0.02)
+
+    def find(self, label, pattern, timeout=3):
+        """Wait for `pattern` among what a socket heard: what was heard before it (both are
+        then forgotten), or None if it did not come within `timeout` seconds."""
+        end = time.time() + timeout
+        with self.hearing:
+            buf = self.heard[label]
+            while True:
+                at = buf.find(pattern)
+                if at >= 0:
+                    before = bytes(buf[:at])
+                    del buf[:at + len(pattern)]
+                    return before
+                left = end - time.time()
+                if left <= 0:
+                    return None
+                self.hearing.wait(left)
+
+    def forget(self, label):
+        """Forget what one socket has heard so far."""
+        with self.hearing:
+            self.heard[label].clear()
 
     def recv(self, label, n, timeout=3):
         """Up to n bytes the SoC clocked out to a microcontroller, within `timeout` seconds."""

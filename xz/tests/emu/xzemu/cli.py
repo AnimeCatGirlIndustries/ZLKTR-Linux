@@ -7,6 +7,7 @@ Every case, or the named ones (a name or a group: `link`, `nand.ecc`, ...). One 
 a case with what it read, then the counts, the host's load at the start and the time taken;
 exit 0 only if every case passed. What it boots and how: xz/docs/kernel/notes/emu-cases.md."""
 import argparse
+import json
 import os
 import shutil
 import sys
@@ -16,6 +17,7 @@ import traceback
 from pathlib import Path
 
 from xzk import store
+from xzk.cli import xs
 
 from . import guest, nand
 from .cases import BOOTS, CASES, Context
@@ -27,23 +29,49 @@ REPO = XZ.parent
 CACHE = XZ / ".cache" / "xzemu"
 VARIANTS = ("utility", "recovery", "release")
 BOOT_S = 240
+# The emulator build the cases are written against: a tag of xz-emu's store, and the commit it
+# is. The cases name what that build's machine does (the five microcontrollers as models of
+# their firmware, their counts over the monitor), so a run takes that build and no other: a
+# checkout's build moves under its own project's work. A new tag is a change here, with the
+# cases that it moves.
+EMU_TAG = "v20261205-4"
+EMU_COMMIT = "b8f5d2a"
+EMU_STORE = Path(os.environ.get("XZ_EMU_STORE", "/Volumes/PMD/build/emulator"))
 
 
 def emulator():
-    """xz-emu's command: $XZ_EMU's checkout, else `xz-emu` beside the main checkout."""
+    """xz-emu's command and a phrase saying which build it is: tag EMU_TAG of the emulator's
+    store, or the build of the checkout or worktree $XZ_EMU names. xz-emu takes its lease
+    through xzii-services, which it finds by $XZII_SERVICES: set here, if it is not, to the
+    checkout xzk uses."""
+    os.environ.setdefault("XZII_SERVICES", str(xs().parents[2]))
     named = os.environ.get("XZ_EMU")
-    base = Path(named) if named else REPO.resolve()
-    if not named:
-        # the main checkout's parent: a worktree lies under the main checkout's .claude/
-        common = (REPO / ".git")
-        if common.is_file():
-            gitdir = Path(common.read_text().split(":", 1)[1].strip())
-            base = gitdir.parents[2]
-        base = base.parent / "xz-emu"
-    path = base / ".venv" / "bin" / "xz-emu"
-    if not path.exists():
-        sys.exit(f"xzemu: no xz-emu command at {path}: `uv sync` there, or set XZ_EMU to its checkout")
-    return path
+    if named:
+        path = Path(named) / ".venv" / "bin" / "xz-emu"
+        if not path.exists():
+            sys.exit(f"xzemu: no xz-emu command at {path}: `uv sync` there, or unset XZ_EMU for the store's {EMU_TAG}")
+        return path, f"xz-emu of XZ_EMU={named}, not the store's {EMU_TAG} ({EMU_COMMIT}) the cases are written against"
+    home = EMU_STORE / EMU_TAG
+    path = home / ".venv" / "bin" / "xz-emu"
+    try:
+        manifest = json.loads((home / "manifest.json").read_text())
+    except (OSError, ValueError):
+        manifest = None
+    if manifest is None or not path.exists():
+        sys.exit(f"xzemu: xz-emu {EMU_TAG} ({EMU_COMMIT}), the build the cases need, is not in the emulator's store at {home}: "
+                 "xz-emu's release puts it there; or set XZ_EMU to a checkout that has that build")
+    if manifest.get("tag") != EMU_TAG or not str(manifest.get("commit", "")).startswith(EMU_COMMIT):
+        sys.exit(f"xzemu: {home} says it is {manifest.get('tag')} at {manifest.get('commit')}, not {EMU_TAG} at {EMU_COMMIT}")
+    return path, f"xz-emu {EMU_TAG}, commit {manifest['commit'][:12]}"
+
+
+def built_from(run):
+    """The QEMU build a started machine runs, as its machine.json names it."""
+    try:
+        build = json.loads((Path(run) / "machine.json").read_text()).get("qemu_build") or {}
+    except (OSError, ValueError):
+        return "its build not named in machine.json"
+    return f"QEMU built from xz-emu {str(build.get('commit'))[:12]}{', modified' if build.get('modified') else ''}"
 
 
 def chosen(names):
@@ -89,7 +117,7 @@ def run_boot(boot, names, ctx, wait):
     ok = False
     try:
         m.start(wait)
-        print(f"{boot} machine started at {time.strftime('%H:%M:%S')}, process {m.proc.pid}, SSH port {m.port}", flush=True)
+        print(f"{boot} machine started at {time.strftime('%H:%M:%S')}, process {m.proc.pid}, SSH port {m.port}, {built_from(rd.path)}", flush=True)
         up = m.wait_agent(time.time() + BOOT_S)
         if not up:
             for name in names:
@@ -158,9 +186,12 @@ def main(argv=None):
             variants[v] = entry / v
     except store.Refused as refusal:
         sys.exit(f"xzemu: {refusal}")
-    print(f"xzemu: key {entry.name}, commit {record['source']['commit']}; host load {load[0]:.1f} {load[1]:.1f} {load[2]:.1f} "
-          f"on {os.cpu_count()} processors at the start", flush=True)
     ctx = Context(key=entry.name, record=record, variants=variants, repo=REPO, cache=CACHE)
+    which = "no machine needed"
+    if any(CASES[n].boot != "none" for n in names):
+        ctx.emu, which = emulator()
+    print(f"xzemu: key {entry.name}, commit {record['source']['commit']}; {which}; host load {load[0]:.1f} {load[1]:.1f} {load[2]:.1f} "
+          f"on {os.cpu_count()} processors at the start", flush=True)
     results = []
     for name in [n for n in names if CASES[n].boot == "none"]:
         results.append(run_case(name, ctx))
@@ -169,7 +200,6 @@ def main(argv=None):
         if not wanted:
             continue
         if ctx.initrd is None:
-            ctx.emu = emulator()
             ctx.initrd, said = guest.initramfs(CACHE)
             print(f"xzemu: {said}", flush=True)
         results += run_boot(boot, wanted, ctx, a.wait)

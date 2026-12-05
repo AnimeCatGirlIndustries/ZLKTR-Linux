@@ -18,20 +18,45 @@ with its property.
 | Piece | What it is |
 |---|---|
 | Where | `xz/tests/emu/` in this repository: outside the key (like `xz/tests/`), so a case changes without a new kernel. `xzemu/` is the runner and the cases (a console script of `xz/pyproject.toml`), `guest/` the test root's own sources |
-| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `xz-emu direct` (the checkout beside the main checkout, or `$XZ_EMU`), with the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
+| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `xz-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20261205-4`, xz-emu `b8f5d2a`), taken from the emulator's store (`/Volumes/PMD/build/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$XZ_EMU` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. `XZII_SERVICES`, by which xz-emu finds its lease, is set to the checkout `xzk` uses if it is not set. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
 | The guest | the test root, built here and cached by the hash of its inputs in `xz/.cache/xzemu/` (below). No root of zlktr-xz's and no deck program: a case that needs the program's behaviour is zlktr-xz's |
 | Reaching the guest | the root's command agent on port 22, which xz-emu forwards: one shell command a connection, its output and exit status back. No login and no keys: it exists only in this root, on the emulator's user network |
-| The far ends | each case drives what it names of the machine: the five microcontrollers' sockets, the power controller's reply, the sound path's socket and `/machine/sound`, the touch controller, the NAND chip's cells and faults, the stick and the MIDI device on the hub, registers read over QMP |
+| The far ends | each case drives what it names of the machine: the five microcontrollers (below), the sound path's socket and `/machine/sound`, the touch controller, the NAND chip's cells and faults, the stick and the MIDI device on the hub, registers read over QMP |
 | What is read from where | what a device is (labels, buses, lines, partitions, LEDs, rails, the touch plate) from the tree the machine boots; the link lengths from the driver's own line at binding; the outputs call's frames from the key's `link.zig`; the fuse words and the revision from the machine's registers. Nothing restates another project's tables |
 | A case | one property, one name, pass or fail with what it read. The utility cases share one boot and run in a fixed order, each leaving the machine as it found it; the cases that end a run of the kernel (`cases/resets.py`) come last and each starts the machine again |
-| A run | every case takes about 2.5 minutes on the development host. A run directory under `xz/.cache/xzemu/runs/` is removed when its cases pass and kept, without its NAND image, when one fails |
+| A run | every case takes about five and a half minutes on the development host. A run directory under `xz/.cache/xzemu/runs/` is removed when its cases pass and kept, without its NAND image, when one fails |
+
+## The microcontrollers' far ends
+
+xz-emu's five microcontrollers are models of their firmware, as
+[the mculink spec's file a link](../../mculink/spec/README.md#purpose) states it: each answers by
+itself, with its own reply and its own check. A case can no longer put bytes of its choosing
+on a link, and does not need to. What it has instead:
+
+| What | How | In `xzemu` |
+|---|---|---|
+| A microcontroller's inputs | a whole reply written to its socket stands as its inputs (keys, counts, the switch): the power controller's 36 bytes, the mixer's 96, a jog's 148; never part of one. The model answers with them in a reply whose state bits and check are its own. The panel has no inputs: its reply is the echo of the last frame it accepted | `Machine.send`; `links.reply`, `jog_reply`, `on_wire`, `panel_echo` |
+| What the SoC sent | read from the socket: a polled microcontroller's frame when it differs from the one before; the mixer's and the jogs' every transfer, whole | `Machine.recv`, `find`, `forget`; `links.distinct` cuts it into frames |
+| What the model made of it | over the monitor, `/machine/mcu-<label>`: `periods` (transfers seen), `accepted` and `refused` (frames whose check passed and failed there), and its states (the mixer's `prepared` and `state`, the power controller's `supply` and `last-frames`) | `Machine.far`, `far_reaches` |
+| A frame a microcontroller accepts | the write length with its check, byte 0 zero (the mixer's and the jogs' standby and test requests are there, and the mixer's are left only by its reset), told apart by a byte the firmware does nothing lasting with | `links.good` |
+
+The mixer's and the jogs' ready lines are low but while a frame is processed, on the model as
+on the deck, so the driver clocks them without pause and their sockets are never quiet. No
+wait in the harness is without a bound: `Machine.drain` waits for quiet only on the sockets
+that speak on a change, a second at most; the monitor and the sockets have time-outs; a wait
+for the far end is a wait for a count over the monitor. A case fails with a message; it does
+not hang.
+
+A reply reaches a reader twice after a binding: the first good one is queued at binding, and
+an open is owed one more. The cases that count records read the queue empty first, or expect
+both.
 
 ## The test root
 
 | Part | What it is, and how it is pinned |
 |---|---|
 | BusyBox | Alpine's `busybox-static` 1.38.0-r9 for armv7 (`https://dl-cdn.alpinelinux.org/alpine/v3.25/main/armv7/busybox-static-1.38.0-r9.apk`), a static PIE built with musl, checked against the SHA-256 in `xzemu/guest.py` before anything of it is used. A published binary of a stated version, with the applets the cases use (`mount`, `ifconfig`, `route`, `nanddump`, `nandwrite`, `od`, `base64`, `dd`, `nc`, `poweroff`, `reboot`) and no build of our own to keep. A new revision is a new pin, URL and SHA-256 together |
-| `xzt` | `guest/xzt.zig`, one static program built with `~/.local/bin/zig` for `arm-linux-musleabihf`, a verb for each thing a shell cannot do: the agent; the link nodes (records, writes, poll, the short read, the second reader, the 310-frame sequence); the outputs call; device events; input events; a spidev transfer; UBI volumes and direct writes; sleeps pinned and `SCHED_FIFO`; the watchdog; a DRM mode set and page flips; flips against the IPU's buffer-ready and current-buffer bits read through `/dev/mem`, at rest, with the display's interrupt thread kept from running, and after the interrupt was off (the same verb is the probe run on the unit); a PCM stream by ALSA's ioctls |
+| `xzt` | `guest/xzt.zig`, one static program built with `~/.local/bin/zig` for `arm-linux-musleabihf`, a verb for each thing a shell cannot do: the agent; the link nodes (records, writes, poll, the short read, the second reader, the 310-frame sequence, the burst of writes that never waits); the outputs call; device events; input events; a spidev transfer; UBI volumes and direct writes; sleeps pinned and `SCHED_FIFO`; the watchdog; a DRM mode set and page flips; flips against the IPU's buffer-ready and current-buffer bits read through `/dev/mem`, at rest, with the display's interrupt thread kept from running, and after the interrupt was off (the same verb is the probe run on the unit); a PCM stream by ALSA's ioctls |
 | `init` | `guest/init`: the file systems (proc, sys, devtmpfs, tmpfs, debugfs, tracefs, pstore), `10.0.2.15` on `eth0` with `10.0.2.2` as the way out (QEMU's user network), the agent. It exits when `/tmp/panic` exists, which panics the kernel: the panic case's way in, since the kernel has no sysrq |
 
 ## The cases
@@ -56,23 +81,25 @@ with its property.
 |---|---|
 | `link.nodes` | the five nodes exist, one per microcontroller, bound to mculink |
 | `link.polled-rate` | the polled two are asked every 2 ms, never faster (the count against the machine's clock, and the shortest gap in the driver's record of first transfers) |
-| `link.gated-idle` | a gated device with its line idle is not clocked |
-| `link.zeros-first` | zeros of the longer length until the first write, then the written frame on every transfer |
-| `link.changes-only` | a reply equal to the last delivered is not delivered; one after every open and after not answering |
-| `link.record` | a record is the header and exactly the read length, next in sequence, stamped |
-| `link.calls` | poll, a short buffer and a wrong-length write behave as the spec says |
+| `link.gated-pace` | a gated device whose line stays ready is clocked without pause and never closer than 1 ms: with a frame its microcontroller accepts standing, over two seconds each of the three is transferred at most once a millisecond, its far end accepting as many as the driver counts and refusing none; in the driver's record of first transfers the shortest gap is 1 ms or more and the longest under the 500 ms of the ready time-out. No rate is asked: how long a microcontroller holds its line after a frame is its own |
+| `link.zeros-first` | zeros of the longer length until the first write, then the written frame on every transfer: at the mixer's far end everything heard from binding to the write is zeros, which it refuses; the next 20 transfers are each the frame, which it accepts. The panel the same, by its socket |
+| `link.changes-only` | a reply equal to the last delivered is not delivered; one after every open. The panel's reply is changed by the frame written (its echo), a jog's by its inputs, set the same twice and then others, the jog clocked all the while |
+| `link.record` | a record is the header and exactly the read length, next in sequence, stamped: the mixer's reply at binding, then one for each of two changes of its inputs, each holding them, its check passing, timed between the two changes |
+| `link.calls` | poll times out on a device that is clocked and whose reply does not change, and wakes when its inputs change; a short buffer and a wrong-length write are refused as the spec says |
 | `link.send-polled` | a frame for a polled device goes out with its next transfer and stays |
-| `link.send-gated` | a frame for a gated device waits for its line and goes out when it comes |
-| `link.ready-timeout` | a line that never comes is "not answering" after 500 ms, and other devices go on |
-| `link.writable` | while a frame waits the node is not writable and a non-blocking write is refused |
-| `link.sequence` | 310 distinct frames written without blocking reach the far end once each, in order, with a reader beside |
-| `link.state` | not answering and answering again are state records, in order with the frames |
-| `link.first` | the debugfs record of the first transfers holds them in its format |
-| `link.spidev` | handed to spidev, bytes cross both ways, a gated line asserts while bytes wait, and the shared bus's chip selects keep its two devices apart; given back, one device event each |
+| `link.send-gated` | a frame for a gated device goes out with its next transfer and stays: only zeros before it at the far end, which refused them; then every transfer the frame, accepted; the driver's record marks every transfer after it as sending |
+| `link.writable` | while a frame waits the node is not writable and a non-blocking write is refused; once it has gone the next is taken: frames written one straight after another for 40 ms, poll asked before each. Some are refused, each of those after poll said not writable; the far end hears the taken ones, each, in order, whole, and none of the refused |
+| `link.sequence` | 310 distinct frames written without blocking reach the far end once each, in order, whole, with a reader beside |
+| `link.state` | a device that answers is state answering, said once, before its first frame and carrying its number; a far end that refuses every frame (zeros) answers all the same: the reply queued at binding and the one the open is owed, and no other record |
+| `link.first` | the debugfs record of the first transfers holds them in its format: numbered, in time order, the read length, zeros or a frame sent, the reply as received (the panel's echo of the frame before the binding, then of the one written) |
+| `link.spidev` | handed to spidev, whole frames cross both ways: each microcontroller accepts the frame sent, and its reply comes back with its check and what it should hold (the power controller's switch, the panel's echo, the mixer's and the jogs' inputs; a jog's two transfers on); the shared bus's chip selects keep its two devices apart, by each far end's count of transfers; given back, one device event each |
 | `power.switch-level` | the switch file reads `on` and `off` from byte 27 after a fresh binding; the switch back on, the controller starts the machine again and it reads `on` (`unknown` cannot be held from the far end: the controller's every reply passes its check) |
 | `power.switch-key` | switching off is one press of KEY_POWER and nothing more while it stays off; the switch back on, the controller starts the machine again |
+| `power.starting-frame` | from its first transfer after binding the power controller is sent a frame it accepts that does not ask for the mute's release, the lights dark; never zeros |
 | `power.outputs` | the outputs call puts the running and wound-down frames on the link, and reads back; it wants a node open for writing, 0 or 1, and the power controller's node |
-| `power.off-switch-on` | a power-off with the switch on restarts the machine, with the driver's line and no panic |
+| `power.state` | the state call composes the frame from its fields; stock's wound-down frame is the dark lights with the request; a reserved byte or a value out of range is refused |
+| `power.node-closed` | when the last file open for writing on the node is closed, by a stop or by a program killed, the starting frame stands again |
+| `power.off-switch-on` | a power-off with the switch on is a power-off all the same, in stock's order: the mixer's far end hears the standby request (`a0` on zeros, its check good), accepts it and becomes prepared by itself; then the last frame goes to the power controller, which removes the supply. The order by the driver's two lines on the console and by the far ends read together (never a last frame at the controller with the mixer not prepared); no restart, no panic |
 | `power.off` | a power-off with the switch off sends the last frame and the machine shuts down |
 
 ### NAND
@@ -145,22 +172,40 @@ with its property.
 |---|---|---|
 | `wdt.boot-handover` | a watchdog running at entry is kept alive until opened, for at most 30 s | `xz-emu direct` starts the kernel with the watchdog stopped, and a reset stops it with everything else: a kernel entered with it running needs a loader that leaves it running, or a kexec from the utility kernel (`kexec_load` with segments of its own; 32-bit ARM has no `kexec_file_load`). `kernel.emu-boot-handover` |
 
+The firmware's models cannot make these, and neither can the deck (the mixer's and the jogs'
+lines are away for a frame's processing, 2 ms at most; a jog's 6 s without a line after its
+start is over before the kernel binds). They are `Pace`'s and `Link`'s rules, checked on the
+host by `zig test drivers/misc/mculink/link.zig`:
+
+| Case, as it was | Property | Why it is not built |
+|---|---|---|
+| `link.gated-idle` | a gated device with its line idle is not clocked | no line stays idle. Its other half is `link.gated-pace` |
+| `link.ready-timeout` | a line that never comes is "not answering" after 500 ms, and other devices go on | no line stays away 500 ms |
+| `link.send-gated`, the wait | a frame for a gated device waits for its line | the same; that it goes out and stays is still the case |
+| `link.state`, the change | not answering and answering again are state records, in order with the frames | nothing makes a device not answering: neither a line that stays away nor a transfer that fails |
+| `link.changes-only`, after not answering | a reply is delivered once after the device was not answering | the same |
+| `link.spidev`, the line | a gated line asserts while bytes wait | the line is the model's own: ready whenever it is not processing a frame |
+| a reply whose check fails | counted as `bad-check` and not delivered | every model's reply passes its check (`power.switch-level` says the same of `unknown`) |
+
 Not the kernel's, and left with zlktr-xz: what the supervisor and the deck program do (start and
 stop, the heartbeat as the program runs it, the stick's configuration, identity, the screen's
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
-## On key d69f3a77
+## On key c011bf6b
 
-`d69f3a776058…`, 2026-12-05, every case, on xz-emu `1a48cc9` (its IPU takes a flipped buffer
-0.48 ms after the frame's end, as the unit's does): 70 passed and 1 failed in 220 s, the
-host's load 3.7 at the start. The failure is `boot.log-clean`: five lines at warning or above.
-Four are of the kinds `kernel.log-warnings` names from the unit (the L2 cache's aux control,
-two `usb_phy_generic` dummy supplies, kernel memory protection not selected); the fifth is
-`ci_hdrc ci_hdrc.0: no supported roles`, from the ChipIdea controller whose device port the
-machine does not model (`drivers.bound` lists it). That task settles them.
+`c011bf6b00b6…`, 2026-12-05, every case, on xz-emu `v20261205-4` (`b8f5d2a`: the five
+microcontrollers as models of their firmware): 75 passed and none failed in 327 s, the host's
+load 8.9 at the start.
 
-What the display and interrupt cases show on other keys, against the same xz-emu:
+The same cases on that key and build with the host's load 15.2 at the start: 71 passed and 4
+failed in 390 s, all four by time: `link.polled-rate` (551 and 576 transfers in 1125 periods,
+under the half it asks), `display.vblank`, `display.flip-taken` and `display.flip-starved`.
+On key `d818480b65cd` with the load at 18.5, `timers.isolated-wake` (a worst wake of 188 ms).
+None of these failed in the run above.
+
+What the display and interrupt cases show on other keys, against xz-emu `1a48cc9` (its IPU
+takes a flipped buffer 0.48 ms after the frame's end, as the unit's does):
 
 | Key | What it is | Cases that fail |
 |---|---|---|

@@ -178,7 +178,7 @@ def gpio_names(ctx):
     """Every line the tree names (gpio-line-names) carries that name in the kernel, on that
     bank and at that offset."""
     want = set()
-    for path, props in ctx.tree(ctx.boot):
+    for _, props in ctx.tree(ctx.boot):
         if "gpio-line-names" in props:
             chip = f"{tree.cells(props, 'reg')[0]:x}.gpio"
             want |= {(chip, str(i), n.decode()) for i, n in enumerate(props["gpio-line-names"].split(b"\0")[:-1]) if n}

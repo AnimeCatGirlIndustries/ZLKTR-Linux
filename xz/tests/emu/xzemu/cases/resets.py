@@ -9,7 +9,7 @@ import time
 
 from .. import nand as image
 from . import case
-from .links import at_rest, facts, on_wire, power_reply, reply, stamp
+from .links import at_rest, facts, power_reply, stamp
 from .nand import mtds, scratch
 
 BOOT_S = 240
@@ -69,9 +69,12 @@ def panic_restart(ctx):
 @case("power.off-switch-on")
 def power_off_switch_on(ctx):
     """A power-off with the switch on is a power-off all the same, in stock's order: the mixer
-    is asked to stand by (its last frame with byte 0 bit 7, its check good) and answers
-    prepared; then the last frame goes to the power controller, which removes the supply
-    whatever its switch says. No restart, no panic."""
+    is asked to stand by (no program having written a frame: stock's byte 0, `a0`, on zeros,
+    its check good), accepts it and answers prepared by itself; then the last frame goes to
+    the power controller, which removes the supply whatever its switch says. No restart, no
+    panic. The order is the driver's two lines' on the console, and the far ends', read
+    together until the supply goes: never a last frame at the controller with the mixer not
+    yet prepared."""
     m = ctx.m
     f = facts(ctx)
     m.send("power", power_reply(ctx, on=True))
@@ -79,39 +82,35 @@ def power_off_switch_on(ctx):
     m.drain()
     frames = last_frames(m)
     seen = len(m.console())
+    request = stamp(b"\xa0" + bytes(f["mixer"]["write"] - 1))
+    was = m.far("mixer", "prepared", "accepted")
     detached(ctx, "poweroff -f")
-    # the mixer transfers when its line asks: answer until the request is seen, then prepared
-    asked = b""
-    deadline = time.time() + 15
-    while time.time() < deadline and not (len(asked) >= 96 and asked[0] & 0x80):
-        m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", b"\x08")))
-        asked = m.recv("mixer", f["mixer"]["wire"], timeout=0.5)
-    before = last_frames(m) - frames
-    m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", b"\x88")))
     status = ""
-    deadline = time.time() + 20
-    supply = True
+    deadline = time.time() + 30
+    supply, early, sent = True, 0, 0
     # with its switch on the model takes the supply away and leaves the machine to the test
     while time.time() < deadline and status != "shutdown" and supply:
-        time.sleep(0.2)
+        prepared_there = m.far("mixer", "prepared")["prepared"]
+        sent = last_frames(m) - frames
+        early += bool(sent and not prepared_there)
         status = m.status()
-        try:
-            supply = bool(m.qmp.get("/machine/mcu-power", "supply"))
-        except RuntimeError:
-            supply = "not readable on this model"
-    sent = last_frames(m) - frames
+        supply = bool(m.qmp.get("/machine/mcu-power", "supply"))
+    asked = m.find("mixer", request, timeout=1) is not None
+    now = m.far("mixer", "prepared", "accepted", "state")
     text = m.console()[seen:]
-    request =len(asked) >= 96 and bool(asked[0] & 0x80) and stamp(asked[:96]) == asked[:96]
-    prepared = "the mixer is prepared for standby" in text
-    going = "power-off: the last frame is going to the power controller" in text
+    said = "the mixer is prepared for standby"
+    going = "power-off: the last frame is going to the power controller"
+    in_order = said in text and going in text and text.index(said) < text.index(going)
     m.send("power", power_reply(ctx, on=True))
     up = m.reboot(BOOT_S)
     if up:
         at_rest(ctx)
-    ok = request and before == 0 and prepared and going and sent > 0 and (status == "shutdown" or supply is False) \
-        and "restarting" not in text and "Kernel panic" not in text and up
-    return ok, (f"the mixer asked to stand by with a frame that passes its check: {request}, no last frame before it: {before == 0}; "
-                f"'prepared' said: {prepared}; the last frame said: {going}, sent {sent} times; the machine {status}, the controller's supply on: {supply}; "
+    ok = asked and not was["prepared"] and now["prepared"] and now["accepted"] > was["accepted"] and in_order and early == 0 and sent > 0 \
+        and (status == "shutdown" or supply is False) and "restarting" not in text and "Kernel panic" not in text and up
+    return ok, (f"the mixer's far end heard the standby request, a0 on zeros with its check: {asked}, accepted {now['accepted'] - was['accepted']} "
+                f"frames and went from prepared {was['prepared']} to {now['prepared']} (its state: {now['state']}); 'prepared' said before 'the last "
+                f"frame is going': {in_order}; a last frame at the controller before the mixer was prepared, in the readings: {early}; the last frame "
+                f"sent {sent} times; the machine {status}, the controller's supply on: {supply}; "
                 f"a restart or a panic: {'restarting' in text or 'Kernel panic' in text}; started again: {up}")
 
 

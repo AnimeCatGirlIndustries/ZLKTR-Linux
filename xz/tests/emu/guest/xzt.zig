@@ -11,8 +11,9 @@
 //!                                         then "end N" with how many it read
 //!   xzt link write LABEL HEX [nb]         one write; "sent" or the error's name, then
 //!                                         "writable" or "full" as poll says after it
-//!   xzt link wait LABEL MS                the state record every open begins with, then poll
-//!                                         for a record: "readable" or "timeout"
+//!   xzt link wait LABEL MS                the state record every open begins with and what
+//!                                         else arrives in 200 ms (the reply standing), then
+//!                                         poll for a record: "readable" or "timeout"
 //!   xzt link short LABEL                  a read one byte too small for the smallest record
 //!   xzt link second LABEL                 a second open for reading while one is open, then
 //!                                         an open for writing: the two results
@@ -20,6 +21,13 @@
 //!                                         each when poll says writable (bytes 0-1 its number),
 //!                                         another thread reading the node all the while:
 //!                                         "written W refused R read F"
+//!   xzt link burst LABEL LEN MS           distinct frames written without blocking one straight
+//!                                         after another for MS, never waiting to be writable,
+//!                                         poll asked before each (bytes 0-3 the attempt's
+//!                                         number, the check bytes ff ff):
+//!                                         "attempts A refused R writable-refused X full-taken Y taken N..."
+//!                                         X: refused though poll said writable; Y: taken
+//!                                         though poll said full (the frame went in between)
 //!   xzt outputs NODE r|w get|up|down|up-wait|down-wait|N [HOLD]  the outputs call (-wait: the
 //!                                         one that returns when in effect): "ok MS" (how long the call
 //!                                         took), "ok V" for get, or the error's name; the node
@@ -409,6 +417,12 @@ fn linkWait(label: [*:0]const u8, ms: c_int) u8 {
     const first = C.read(fd, &r, r.len);
     if (first != HEADER + 4 or le(u16, r[14..]) != KIND_STATE) return fail("first read {d}", .{first});
     var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
+    // what an open is owed: the reply standing, which a device that is clocked delivers at once
+    const settled = now() + 200 * 1_000_000;
+    while (now() < settled) {
+        if (C.poll(&p, 1, 20) > 0) _ = C.read(fd, &r, r.len);
+    }
+    p[0].revents = 0;
     const n = C.poll(&p, 1, ms);
     say("{s}\n", .{if (n > 0 and (p[0].revents & POLLIN) != 0) "readable" else "timeout"});
     flush();
@@ -484,6 +498,52 @@ fn linkSequence(label: [*:0]const u8, len: usize, count: u32) u8 {
     seq_done.store(true, .release);
     _ = C.pthread_join(th, null);
     say("written {d} refused {d} read {d}\n", .{ written, refused, seq_read });
+    flush();
+    return 0;
+}
+
+/// Distinct frames written one straight after another for `ms`, without blocking and without
+/// waiting to be writable; each attempt's number is the frame's first four bytes. Poll is
+/// asked before each write. Says which attempts were taken, how many were refused with
+/// EAGAIN, how many of those poll had called writable, and how many were taken though poll
+/// had said full.
+fn linkBurst(label: [*:0]const u8, len: usize, ms: i64) u8 {
+    var pb: [64]u8 = undefined;
+    const fd = C.open(node(label, &pb), O_WRONLY | O_NONBLOCK);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var f: [512]u8 = undefined;
+    var went: [256]u32 = undefined;
+    var n_taken: usize = 0;
+    var attempt: u32 = 0;
+    var refused: u32 = 0;
+    var writable_refused: u32 = 0;
+    var full_taken: u32 = 0;
+    const deadline = now() + ms * 1_000_000;
+    while (now() < deadline and n_taken < went.len) : (attempt += 1) {
+        for (0..len) |k| f[k] = @truncate(attempt *% 5 +% @as(u32, @intCast(k)));
+        std.mem.writeInt(u32, f[0..4], attempt, .big);
+        // a far end refuses these (their check bytes are ff ff); and bytes 0 and 1, where a
+        // microcontroller's requests are, stay zero for the first 65,536 attempts
+        f[len - 4] = 0xff;
+        f[len - 3] = 0xff;
+        f[len - 2] = 0xff;
+        const writable = writableNow(fd);
+        const n = C.write(fd, &f, len);
+        if (n == @as(isize, @intCast(len))) {
+            if (!writable) full_taken += 1;
+            went[n_taken] = attempt;
+            n_taken += 1;
+        } else if (errno() == 11) {
+            refused += 1;
+            if (writable) writable_refused += 1;
+        } else {
+            say("{s}\n", .{errName(errno())});
+            break;
+        }
+    }
+    say("attempts {d} refused {d} writable-refused {d} full-taken {d} taken", .{ attempt, refused, writable_refused, full_taken });
+    for (went[0..n_taken]) |t| say(" {d}", .{t});
+    say("\n", .{});
     flush();
     return 0;
 }
@@ -1265,6 +1325,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
         if (eql(what, "short")) return linkShort(label);
         if (eql(what, "second")) return linkSecond(label);
         if (eql(what, "sequence") and rest.len == 4) return linkSequence(label, num(usize, rest[2]), num(u32, rest[3]));
+        if (eql(what, "burst") and rest.len == 4) return linkBurst(label, num(usize, rest[2]), num(i64, rest[3]));
     }
     if (eql(verb, "listen") and rest.len == 3) return listen(rest[0], num(i64, rest[1]), rest[2]);
     if (eql(verb, "outputs") and (rest.len == 3 or rest.len == 4)) return outputs(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
