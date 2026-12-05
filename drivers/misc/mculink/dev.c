@@ -465,19 +465,24 @@ static ssize_t mculink_write(struct file *file, const char __user *ubuf, size_t 
 	struct mculink_file *f = file->private_data;
 	struct mculink_dev *d = f->dev;
 	u8 frame[MCULINK_MAX_FRAME];
+	size_t n;
 	int ret;
 
 	if (!mculink_file_live(f))
 		return -ENODEV;
-	if (len == 0 || len > sizeof(frame))
-		return -EINVAL;
-	if (copy_from_user(frame, ubuf, len))
+	/*
+	 * link.zig judges every length, so that the power controller's node refuses a write
+	 * (EOPNOTSUPP) whatever its length. A write longer than any frame is not copied: it is
+	 * handed over as one byte longer than the buffer, a wrong length whose bytes are not read.
+	 */
+	n = min_t(size_t, len, sizeof(frame) + 1);
+	if (n <= sizeof(frame) && copy_from_user(frame, ubuf, n))
 		return -EFAULT;
 	/* taken only while no frame written before it waits to go out: each frame goes out
 	 * once, in order, and a writer is paced by the bus */
 	for (;;) {
 		mutex_lock(&d->lock);
-		ret = mculink_link_write(d->index, frame, len, ktime_get_ns());
+		ret = mculink_link_write(d->index, frame, n, ktime_get_ns());
 		mutex_unlock(&d->lock);
 		if (ret != -EAGAIN)
 			break;

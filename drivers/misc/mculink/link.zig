@@ -598,10 +598,11 @@ pub const Link = struct {
     /// The program wrote a frame: taken, not exactly the write length, or refused because the
     /// frame written before it has not gone out yet. The power controller takes no written
     /// frame at all: its frame is composed from the fields of `setPower`, so that no program
-    /// can send it the bytes that start its firmware update or block its power-down.
+    /// can send it the bytes that start its firmware update or block its power-down; that
+    /// refusal comes first, whatever the length. A frame of the wrong length is not read.
     pub fn write(l: *Link, frame: []const u8, now: u64) Write {
-        if (frame.len != l.write_len) return .wrong_length;
         if (l.power) return .composed;
+        if (frame.len != l.write_len) return .wrong_length;
         if (l.pace.tx_pending) return .busy;
         @memcpy(l.tx[0..l.write_len], frame);
         l.pace.tx_since_ns = now;
@@ -821,9 +822,9 @@ export fn mculink_link_released(index: u32, now: u64) void {
     l.released(now);
 }
 
-/// A write from user space: 0; -EINVAL if it is not exactly one frame; -EAGAIN while the
-/// frame written before it waits to go out; -EOPNOTSUPP on the power controller, whose frame
-/// is composed.
+/// A write from user space: -EOPNOTSUPP on the power controller, whose frame is composed,
+/// whatever the length; else 0, -EINVAL if it is not exactly one frame (its bytes then not
+/// read: `len` may pass the buffer), or -EAGAIN while the frame written before it waits.
 export fn mculink_link_write(index: u32, frame: [*]const u8, len: u32, now: u64) c_int {
     const l = slot(index) orelse return -EINVAL;
     return switch (l.write(frame[0..len], now)) {
@@ -1003,9 +1004,20 @@ test "the power controller is sent a frame it accepts from its first transfer: t
     // a frame written to the node is not taken: no program composes this frame
     var frame: [116]u8 = @splat(0x33);
     try testing.expectEqual(Link.Write.composed, l.write(&frame, 3_600_001 * ms));
-    try testing.expectEqual(Link.Write.wrong_length, l.write(frame[0..36], 3_600_001 * ms));
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(3_600_010 * ms, false, &tx));
     try testing.expectEqual(@as(u8, 0), tx[power_unmute_at]);
+}
+
+test "a write to the power controller is refused as composed whatever its length; another kind's wrong length is refused as such" {
+    var l: Link = .{};
+    l.init(power, 0);
+    var frame: [max_frame + 1]u8 = @splat(0);
+    for ([_]usize{ 0, 1, 36, 115, 116, 117, max_frame, max_frame + 1 }) |n|
+        try testing.expectEqual(Link.Write.composed, l.write(frame[0..n], 0));
+    var j: Link = .{};
+    j.init(jog, 0);
+    for ([_]usize{ 0, 147, 149, max_frame + 1 }) |n|
+        try testing.expectEqual(Link.Write.wrong_length, j.write(frame[0..n], 0));
 }
 
 test "the outputs call: up is stock's settled frame byte for byte, down the starting frame; the state call sets every field; the last frame still wins" {
