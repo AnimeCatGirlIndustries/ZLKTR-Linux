@@ -39,6 +39,9 @@ struct ipu_crtc {
 	struct ipu_di		*di;
 	int			irq;
 	struct drm_pending_vblank_event *event;
+	/* frames ended, counted as their interrupts arrive, and the count the event was armed at */
+	atomic_t		frame_ends;
+	int			event_frame_ends;
 };
 
 static inline struct ipu_crtc *to_ipu_crtc(struct drm_crtc *crtc)
@@ -191,16 +194,42 @@ static irqreturn_t ipu_irq_handler(int irq, void *dev_id)
 				break;
 		}
 
-		if (i == ARRAY_SIZE(ipu_crtc->plane)) {
-			spin_lock_irqsave(&crtc->dev->event_lock, flags);
+		/*
+		 * The event belongs to the first frame's end after the commit
+		 * that armed it. This handler can run late, after a commit that
+		 * followed the frame's end it runs for: the count of frames'
+		 * ends has then not moved since the event was armed, and the
+		 * event is left for the next one.
+		 */
+		spin_lock_irqsave(&crtc->dev->event_lock, flags);
+		if (i == ARRAY_SIZE(ipu_crtc->plane) && ipu_crtc->event &&
+		    atomic_read(&ipu_crtc->frame_ends) != ipu_crtc->event_frame_ends) {
 			drm_crtc_send_vblank_event(crtc, ipu_crtc->event);
 			ipu_crtc->event = NULL;
 			drm_crtc_vblank_put(crtc);
-			spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
 		}
+		spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
 	}
 
 	return IRQ_HANDLED;
+}
+
+/*
+ * The end of a frame, where its interrupt arrives. Each one is counted here,
+ * and the interrupt is not kept masked for the handler above, so that none is
+ * missed however late that handler runs: under PREEMPT_RT it is a thread, and
+ * the count is what orders a commit against the frames' ends.
+ */
+static irqreturn_t ipu_irq_frame_end(int irq, void *dev_id)
+{
+	struct ipu_crtc *ipu_crtc = dev_id;
+
+	atomic_inc(&ipu_crtc->frame_ends);
+
+	if (!IS_ENABLED(CONFIG_PREEMPT_RT))
+		return ipu_irq_handler(irq, dev_id);
+
+	return IRQ_WAKE_THREAD;
 }
 
 static bool ipu_crtc_mode_fixup(struct drm_crtc *crtc,
@@ -265,6 +294,8 @@ static void ipu_crtc_atomic_flush(struct drm_crtc *crtc,
 		struct ipu_crtc *ipu_crtc = to_ipu_crtc(crtc);
 
 		WARN_ON(drm_crtc_vblank_get(crtc));
+		/* the planes are written: a frame's end from here on is the event's */
+		ipu_crtc->event_frame_ends = atomic_read(&ipu_crtc->frame_ends);
 		ipu_crtc->event = crtc->state->event;
 		crtc->state->event = NULL;
 	}
@@ -429,8 +460,10 @@ static int ipu_drm_bind(struct device *dev, struct device *master, void *data)
 	}
 
 	ipu_crtc->irq = ipu_plane_irq(ipu_crtc->plane[0]);
-	ret = devm_request_irq(ipu_crtc->dev, ipu_crtc->irq, ipu_irq_handler,
-			       IRQF_NO_AUTOEN, "imx_drm", ipu_crtc);
+	ret = devm_request_threaded_irq(ipu_crtc->dev, ipu_crtc->irq,
+					ipu_irq_frame_end, ipu_irq_handler,
+					IRQF_NO_THREAD | IRQF_NO_AUTOEN,
+					"imx_drm", ipu_crtc);
 	if (ret < 0) {
 		dev_err(ipu_crtc->dev, "irq request failed with %d.\n", ret);
 		return ret;
