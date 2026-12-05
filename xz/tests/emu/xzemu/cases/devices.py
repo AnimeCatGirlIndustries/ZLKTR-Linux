@@ -307,23 +307,30 @@ def display_scanout(ctx):
 @case("display.vblank")
 def display_vblank(ctx):
     """A client that flips at every event is shown a frame a refresh: 60 flips, each waited
-    for, the event's sequence rising by one a flip, the events a frame apart, and the 60
-    taking 59 frames: the panel's rate, not half of it."""
+    for, the event's sequence rising by one a flip, the events a frame apart and as far
+    apart in time as their sequence says: the panel's rate, not half of it. A flip the
+    client itself asked for more than half a frame after the event before it is not held
+    against the kernel (a loaded host keeps the guest from running); more than six of those
+    and the run says nothing."""
     m = ctx.m
     out = m.out(f"xzt drm {drm_card(ctx)} 200 60", timeout=60)
     flips = [tuple(map(int, line.split()[1:])) for line in out.splitlines() if line.startswith("flip ")]
     frame_ns = m.qmp.get("/machine/ipu1", "frame-ns")
-    steps = [b[0] - a[0] for a, b in zip(flips, flips[1:], strict=False)]
-    times = [s * 1_000_000 + us for _, s, us in flips]
+    steps = [(b[0] - a[0], b[3]) for a, b in zip(flips, flips[1:], strict=False)]
+    late = [step for step, asked in steps if asked * 1000 > frame_ns // 2]
+    missed = [step for step, asked in steps if step != 1 and asked * 1000 <= frame_ns // 2]
+    times = [s * 1_000_000 + us for _, s, us, _ in flips]
     gaps = sorted(b - a for a, b in zip(times, times[1:], strict=False))
     median = gaps[len(gaps) // 2] if gaps else 0
     whole = times[-1] - times[0] if times else 0
+    frames = flips[-1][0] - flips[0][0] if flips else 0
     rate = (len(times) - 1) * 1_000_000 / whole if whole else 0
-    ok = (len(flips) == 60 and all(s == 1 for s in steps) and abs(median * 1000 - frame_ns) <= frame_ns * 0.05
-          and abs(whole * 1000 - 59 * frame_ns) <= 59 * frame_ns * 0.05)
-    return ok, (f"{len(flips)} flip events; sequence steps {sorted(set(steps))} ({sum(1 for s in steps if s != 1)} not one); "
-                f"median time between events {median} us against the machine's frame {frame_ns / 1000:.0f} us; "
-                f"{rate:.1f} frames a second against the panel's {1e9 / frame_ns:.1f}")
+    ok = (len(flips) == 60 and not missed and len(late) <= 6 and abs(median * 1000 - frame_ns) <= frame_ns * 0.05
+          and abs(whole * 1000 - frames * frame_ns) <= frames * frame_ns * 0.05)
+    return ok, (f"{len(flips)} flip events; {len(missed)} asked in time and not shown at the next refresh"
+                + (f" (steps {sorted(set(missed))})" if missed else "")
+                + f", {len(late)} asked late by the client; median time between events {median} us against the machine's "
+                f"frame {frame_ns / 1000:.0f} us; {frames} refreshes in {whole} us; {rate:.1f} frames a second against the panel's {1e9 / frame_ns:.1f}")
 
 
 # the i.MX6Q's IPU: its control registers' offset in the unit, and the channel of a display's
@@ -358,28 +365,34 @@ def flips(ctx, rounds, held, more, idle_ms=0):
     taken = m.qmp.get("/machine/ipu1", "count-flips") - before
     rest = [tuple(map(int, line.split()[1:])) for line in out.splitlines() if line.startswith("rest ")]
     hold = [tuple(map(int, line.split()[1:])) for line in out.splitlines() if line.startswith("held ")]
-    total = re.search(r"^flips (\d+) early (\d+) early-at-rest (\d+) placed (\d+)$", out, re.M)
+    total = re.search(r"^flips (\d+) early (\d+) early-at-rest (\d+) void (\d+) placed (\d+)$", out, re.M)
     if not total:
         return False, f"no result: {out.strip().splitlines()[-1] if out.strip() else 'nothing'}"
-    done, early, at_rest, placed = map(int, total.groups())
+    done, early, at_rest, void, placed = map(int, total.groups())
 
     def span(values):
         return f"{min(values)} to {max(values)} us" if values and min(values) >= 0 else "never, for some" if values else "-"
 
-    ok = done == rounds + held and early == 0 and at_rest == 0 and placed == 1 and taken == done
-    return ok, (f"{len(rest)} flips at rest and {len(hold)} held, the display's {len(allowed)} interrupt threads' processors "
-                f"{sorted(theirs)} kept busy {'as asked' if placed else 'NOT as asked'}, the case on processor {own}; "
-                f"events before the buffer was taken: {early} of the held flips, {at_rest} of those at rest; "
-                f"the buffer taken {span([r[2] for r in rest])} after the event at rest, {span([h[4] for h in hold])} held; "
-                f"a held flip done {span([h[1] for h in hold])} after it was asked, a frame {frame_ns // 1000} us; "
+    # a held flip asked too late made no race (xzt calls it void): most must have made one
+    ok = (done == rounds + held and early == 0 and at_rest == 0 and placed == 1 and taken == done
+          and 2 * void <= held)
+    made = [h for h in hold if h[0] * 1000 <= frame_ns * 3 // 10]
+    return ok, (f"{len(rest)} flips at rest and {len(hold)} held ({void} of them asked too late to make the race), the display's "
+                f"{len(allowed)} interrupt threads' processors {sorted(theirs)} kept busy {'as asked' if placed else 'NOT as asked'}, "
+                f"the case on processor {own}; a ready bit seen set more than a quarter of a frame after the event: "
+                f"{early} of the held flips that made the race, {at_rest} of those at rest; "
+                f"a ready bit last seen {span([r[4] for r in rest if r[4] >= 0])} after the event at rest, "
+                f"{span([h[6] for h in made if h[6] >= 0])} held; "
+                f"a held flip done {span([h[1] for h in made])} after it was asked, a frame {frame_ns // 1000} us; "
                 f"the machine took {taken} buffers for {done} flips")
 
 
 @case("display.flip-taken")
 def display_flip_taken(ctx):
-    """A flip's event does not come before the IPU takes the flip's buffer: after the event
-    the channel's buffer-ready bits and current-buffer bit, read from the IPU's registers,
-    show the buffer taken within a quarter of a frame. 20 flips at rest, and 20 asked just
+    """A flip's event does not come before the IPU takes the flip's buffer: the channel's
+    buffer-ready bits, read from the IPU's registers after the event, are never seen set
+    more than a quarter of a frame after it (the unit's IPU takes a buffer 0.48 ms after
+    the frame's end; a frame is 16.24 ms). 20 flips at rest, and 20 asked just
     after a frame's end whose interrupt thread has not run yet, every processor it may run on
     kept busy above it until after the flip (each flip a commit made in the case's own
     thread, above those): that event belongs to a later frame's end, not to the one the

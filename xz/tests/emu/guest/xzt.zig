@@ -37,7 +37,9 @@
 //!                                         held HOLD_MS, then FLIPS page flips between it and a
 //!                                         second buffer, each waiting for its event:
 //!                                           mode W H VREFRESH crtc C connector N
-//!                                           flip SEQUENCE SEC USEC (one an event)
+//!                                           flip SEQUENCE SEC USEC ASKED_US (one an event;
+//!                                           ASKED_US: this flip was asked so long after the
+//!                                           event before it, 0 for the first)
 //!   xzt flips CARD CM CHANNEL CPUS OWN FRAME_NS ROUNDS HELD MORE [IDLE_MS]
 //!                                         a flip's event against the IPU's own registers
 //!                                         (CM: the address of its control registers, read
@@ -49,8 +51,10 @@
 //!                                         bits and its current-buffer bit are read until the
 //!                                         IPU has taken the buffer (no ready bit, the
 //!                                         current buffer the other one), for up to a frame
-//!                                         and a quarter. An event is early when the buffer
-//!                                         is taken more than a quarter of a frame after it.
+//!                                         and a quarter. An event is early when a ready bit
+//!                                         is seen still set more than a quarter of a frame
+//!                                         after it: the buffer not yet taken, by a reading,
+//!                                         not by when this program came to look.
 //!                                         ROUNDS flips at rest; after each of the first HELD
 //!                                         a flip asked just after a frame's end whose
 //!                                         interrupt thread has not yet run, because every
@@ -59,23 +63,26 @@
 //!                                         before a frame's end, through MORE further whole
 //!                                         frames, to 0.6 of a frame after the last end; the
 //!                                         flip is asked 0.1 of a frame after that last end.
-//!                                         The program first moves itself to the root
-//!                                         control group, which has every processor. With
-//!                                         IDLE_MS, nothing is asked for that long
-//!                                         before each flip at rest: long enough, and the
-//!                                         kernel has switched the display's interrupt off.
-//!                                           rest DONE_US READY CLEAR_US TOGGLE_US
-//!                                           held ASKED_US WAITED_US DONE_US READY CLEAR_US TOGGLE_US
+//!                                         A held flip asked later than 0.3 of a frame after
+//!                                         it made no race and is void. The program first
+//!                                         moves itself to the root control group, which has
+//!                                         every processor. With IDLE_MS, nothing is asked
+//!                                         for that long before each flip at rest: long
+//!                                         enough, and the kernel has switched the display's
+//!                                         interrupt off.
+//!                                           rest DONE_US READY CLEAR_US TOGGLE_US SET_US
+//!                                           held ASKED_US WAITED_US DONE_US READY CLEAR_US TOGGLE_US SET_US
 //!                                           (DONE_US: the commit back so long after the
 //!                                           event's own time; READY: the ready bits then;
 //!                                           CLEAR_US, TOGGLE_US: no ready bit, and the
-//!                                           current buffer changed, so long after the
-//!                                           event's time, -1 never; ASKED_US: the flip asked
-//!                                           so long after the frame's end; WAITED_US: done
-//!                                           so long after that)
+//!                                           current buffer changed, first seen so long after
+//!                                           the event's time, -1 never; SET_US: a ready bit
+//!                                           last seen set so long after it, -1 never;
+//!                                           ASKED_US: the flip asked so long after the
+//!                                           frame's end; WAITED_US: done so long after that)
 //!                                           placement processor OWN ok|ERROR fifo ok|ERROR
 //!                                             busy-threads PLACED of ASKED
-//!                                           flips N early E early-at-rest R placed P
+//!                                           flips N early E early-at-rest R void V placed P
 //!   xzt pcm DEV p|c FRAMES               a stream of the sound card's PCM node, S24_LE, two
 //!                                         channels, 44,100 Hz, periods of 1,024 frames, by
 //!                                         the kernel's ioctls: played, frame i is left
@@ -879,10 +886,15 @@ fn flipEvent(s: Screen) ?FlipEvent {
 fn drm(card: [*:0]const u8, hold_ms: i64, flips: u32) u8 {
     const s = screen(card) orelse return 1;
     sleepUntil(now() + hold_ms * 1_000_000);
+    var before: i64 = 0; // the time of the event before
     for (0..flips) |i| {
         if (!flipTo(s, if (i % 2 == 0) s.fb_b else s.fb_a)) return fail("flip {s}", .{errName(errno())});
+        const asked = if (before == 0) 0 else @divTrunc(now() - before, 1000);
         if (!flipWait(s)) return fail("no flip event", .{});
-        if (flipEvent(s)) |e| say("flip {d} {d} {d}\n", .{ e.sequence, e.sec, e.usec });
+        if (flipEvent(s)) |e| {
+            say("flip {d} {d} {d} {d}\n", .{ e.sequence, e.sec, e.usec, asked });
+            before = @as(i64, e.sec) * 1_000_000_000 + @as(i64, e.usec) * 1000;
+        }
     }
     flush();
     return 0;
@@ -988,22 +1000,26 @@ const Channel = struct {
     }
 };
 
-const Taken = struct { at: i64, done_us: i64, ready: bool, clear_us: i64, toggle_us: i64 };
+const Taken = struct { at: i64, done_us: i64, ready: bool, clear_us: i64, toggle_us: i64, set_us: i64 };
 
 /// After a commit has returned and before its event is read: the event's own time, and how
 /// long after it the IPU takes the buffer: no ready bit, and the current buffer no longer
-/// `before`. Watched for a frame and a quarter.
+/// `before`. Watched for a frame and a quarter. `set_us` is the last reading that still had
+/// a ready bit: the buffer was not taken before then, whenever this thread came to look.
 fn taken(s: Screen, c: Channel, before: bool, frame_ns: i64) ?Taken {
     const done = now();
-    var t: Taken = .{ .at = 0, .done_us = 0, .ready = c.ready(), .clear_us = -1, .toggle_us = -1 };
+    var t: Taken = .{ .at = 0, .done_us = 0, .ready = c.ready(), .clear_us = -1, .toggle_us = -1, .set_us = -1 };
     const e = flipEvent(s) orelse return null;
     const at = @as(i64, e.sec) * 1_000_000_000 + @as(i64, e.usec) * 1000;
     t.at = at;
     t.done_us = @divTrunc(done - at, 1000);
+    if (t.ready) t.set_us = @max(0, t.done_us);
     const until = at + frame_ns + @divTrunc(frame_ns, 4);
     while (true) {
         const n = now();
-        if (t.clear_us < 0 and !c.ready()) t.clear_us = @max(0, @divTrunc(n - at, 1000));
+        const ready = c.ready();
+        if (ready and t.clear_us < 0) t.set_us = @max(0, @divTrunc(n - at, 1000));
+        if (t.clear_us < 0 and !ready) t.clear_us = @max(0, @divTrunc(n - at, 1000));
         if (t.toggle_us < 0 and c.current() != before) t.toggle_us = @max(0, @divTrunc(n - at, 1000));
         if ((t.clear_us >= 0 and t.toggle_us >= 0) or n >= until) break;
     }
@@ -1043,6 +1059,7 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
     const late = @divTrunc(frame_ns, 4000); // a quarter of a frame, in microseconds
     var early: u32 = 0;
     var early_at_rest: u32 = 0;
+    var voided: u32 = 0;
     var done: u32 = 0;
     var fb = s.fb_b;
     for (0..rounds) |i| {
@@ -1052,8 +1069,8 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
         if (!commitFb(s, to, fb)) return fail("flip {s}", .{errName(errno())});
         fb = if (fb == s.fb_a) s.fb_b else s.fb_a;
         const rest = taken(s, c, before, frame_ns) orelse return fail("not a flip event", .{});
-        say("rest {d} {d} {d} {d}\n", .{ rest.done_us, @intFromBool(rest.ready), rest.clear_us, rest.toggle_us });
-        if (rest.clear_us < 0 or rest.clear_us > late) early_at_rest += 1;
+        say("rest {d} {d} {d} {d} {d}\n", .{ rest.done_us, @intFromBool(rest.ready), rest.clear_us, rest.toggle_us, rest.set_us });
+        if (rest.set_us > late) early_at_rest += 1;
         done += 1;
         if (i >= held) continue;
         // the next frame's end the busy threads can be in place for, half a frame before it
@@ -1077,8 +1094,13 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
         fb = if (fb == s.fb_a) s.fb_b else s.fb_a;
         const t = taken(s, c, before, frame_ns) orelse return fail("not a flip event", .{});
         for (th[0..n_hogs]) |x| _ = C.pthread_join(x, null);
-        say("held {d} {d} {d} {d} {d} {d}\n", .{ @divTrunc(asked - end, 1000), @divTrunc(got - asked, 1000), t.done_us, @intFromBool(t.ready), t.clear_us, t.toggle_us });
-        if (t.clear_us < 0 or t.clear_us > late) early += 1;
+        say("held {d} {d} {d} {d} {d} {d} {d}\n", .{ @divTrunc(asked - end, 1000), @divTrunc(got - asked, 1000), t.done_us, @intFromBool(t.ready), t.clear_us, t.toggle_us, t.set_us });
+        // asked later than this, the busy threads had left or were leaving: no race was made
+        if (asked - end > @divTrunc(frame_ns * 3, 10)) {
+            voided += 1;
+        } else if (t.set_us > late) {
+            early += 1;
+        }
         done += 1;
     }
     const placed = own_placed and hogs_placed.load(.monotonic) == @min(held, rounds) * n_hogs;
@@ -1089,7 +1111,7 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
         hogs_placed.load(.monotonic),
         @min(held, rounds) * n_hogs,
     });
-    say("flips {d} early {d} early-at-rest {d} placed {d}\n", .{ done, early, early_at_rest, @intFromBool(placed) });
+    say("flips {d} early {d} early-at-rest {d} void {d} placed {d}\n", .{ done, early, early_at_rest, voided, @intFromBool(placed) });
     flush();
     return 0;
 }
