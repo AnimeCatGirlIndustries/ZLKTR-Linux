@@ -336,10 +336,11 @@ def cpu_list(text):
     return cpus
 
 
-def flips(ctx, rounds, held, more):
-    """`xzt flips`: `rounds` flips at rest, and after each of the first `held` a flip asked just
-    after a frame's end while the display's interrupt thread has been kept from running since
-    before the frame's end `more` frames earlier. (passed, what was read)."""
+def flips(ctx, rounds, held, more, idle_ms=0):
+    """`xzt flips`: `rounds` flips at rest, each after `idle_ms` of nothing, and after each of
+    the first `held` a flip asked just after a frame's end while the display's interrupt thread
+    has been kept from running since before the frame's end `more` frames earlier. (passed,
+    what was read)."""
     m = ctx.m
     ipu = next((tree.cells(p, "reg")[0] for _, p in ctx.tree(ctx.boot)
                 if "fsl,imx6q-ipu" in tree.strings(p, "compatible") and tree.enabled(p)), None)
@@ -357,7 +358,7 @@ def flips(ctx, rounds, held, more):
     frame_ns = m.qmp.get("/machine/ipu1", "frame-ns")
     before = m.qmp.get("/machine/ipu1", "count-flips")
     out = m.out(f"xzt flips {drm_card(ctx)} {ipu + IPU_CM:#x} {IPU_FULL_PLANE} {','.join(map(str, sorted(theirs)))} {own} "
-                f"{frame_ns} {rounds} {held} {more}", timeout=120)
+                f"{frame_ns} {rounds} {held} {more} {idle_ms}", timeout=120)
     taken = m.qmp.get("/machine/ipu1", "count-flips") - before
     rest = [tuple(map(int, line.split()[1:])) for line in out.splitlines() if line.startswith("rest ")]
     hold = [tuple(map(int, line.split()[1:])) for line in out.splitlines() if line.startswith("held ")]
@@ -397,6 +398,24 @@ def display_flip_starved(ctx):
     event still waits for the frame's end after the flip: every frame's end is counted
     where its interrupt arrives, whether or not the thread has run. 10 such flips."""
     return flips(ctx, FLIP_ROUNDS // 2, FLIP_ROUNDS // 2, 1)
+
+
+@case("display.flip-idle")
+def display_flip_idle(ctx):
+    """The first flip after the display's interrupt has been off: 10 flips, each after
+    400 ms of nothing with DRM's vblank-off delay set to 50 ms for the case, so the kernel
+    has switched the end-of-frame interrupt off before each. A frame's end latched while it
+    was off must not be taken for one that followed the flip: the event still waits for the
+    IPU to take the buffer."""
+    m = ctx.m
+    knob = "/sys/module/drm/parameters/vblankoffdelay"
+    was = m.out(f"cat {knob}").strip()
+    m.out(f"echo 50 > {knob}")
+    try:
+        ok, said = flips(ctx, FLIP_ROUNDS // 2, 0, 0, 400)
+    finally:
+        m.out(f"echo {was} > {knob}")
+    return ok, f"the vblank-off delay {was} ms, 50 for the case; {said}"
 
 
 # the backlight's PWM as this kernel sets it (notes/board-values.md, pwm1.*): 50 kHz is 1320

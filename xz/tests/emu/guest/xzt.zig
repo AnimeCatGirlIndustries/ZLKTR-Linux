@@ -38,7 +38,7 @@
 //!                                         second buffer, each waiting for its event:
 //!                                           mode W H VREFRESH crtc C connector N
 //!                                           flip SEQUENCE SEC USEC (one an event)
-//!   xzt flips CARD CM CHANNEL CPUS OWN FRAME_NS ROUNDS HELD MORE
+//!   xzt flips CARD CM CHANNEL CPUS OWN FRAME_NS ROUNDS HELD MORE [IDLE_MS]
 //!                                         a flip's event against the IPU's own registers
 //!                                         (CM: the address of its control registers, read
 //!                                         through /dev/mem; CHANNEL: the plane's). Each
@@ -59,6 +59,9 @@
 //!                                         before a frame's end, through MORE further whole
 //!                                         frames, to 0.6 of a frame after the last end; the
 //!                                         flip is asked 0.1 of a frame after that last end.
+//!                                         With IDLE_MS, nothing is asked for that long
+//!                                         before each flip at rest: long enough, and the
+//!                                         kernel has switched the display's interrupt off.
 //!                                           rest DONE_US READY CLEAR_US TOGGLE_US
 //!                                           held ASKED_US WAITED_US DONE_US READY CLEAR_US TOGGLE_US
 //!                                           (DONE_US: the commit back so long after the
@@ -1003,7 +1006,7 @@ fn taken(s: Screen, c: Channel, before: bool, frame_ns: i64) ?Taken {
     return t;
 }
 
-fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, own: u8, frame_ns: i64, rounds: u32, held: u32, more: u32) u8 {
+fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, own: u8, frame_ns: i64, rounds: u32, held: u32, more: u32, idle_ms: i64) u8 {
     const mem = C.open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
     if (mem < 0) return fail("open /dev/mem {s}", .{errName(errno())});
     const page = C.mmap(null, 4096, 1, 1, mem, cm & ~@as(u32, 0xfff)); // PROT_READ, MAP_SHARED
@@ -1029,6 +1032,7 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
     var fb = s.fb_b;
     for (0..rounds) |i| {
         // at rest: the event gives the frames' phase
+        if (idle_ms > 0) sleepUntil(now() + idle_ms * 1_000_000);
         var before = c.current();
         if (!commitFb(s, to, fb)) return fail("flip {s}", .{errName(errno())});
         fb = if (fb == s.fb_a) s.fb_b else s.fb_a;
@@ -1092,7 +1096,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "sleeps") and rest.len == 4) return sleeps(num(u8, rest[0]), num(c_int, rest[1]), num(usize, rest[2]), num(i64, rest[3]));
     if (eql(verb, "pcm") and rest.len == 3) return pcm(rest[0], rest[1], num(u32, rest[2]));
     if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], num(i64, rest[1]), num(u32, rest[2]));
-    if (eql(verb, "flips") and rest.len == 9) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]), num(u32, rest[7]), num(u32, rest[8]));
+    if (eql(verb, "flips") and (rest.len == 9 or rest.len == 10)) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]), num(u32, rest[7]), num(u32, rest[8]), if (rest.len == 10) num(i64, rest[9]) else 0);
     if (eql(verb, "wdt") and rest.len == 4) return wdt(rest[0], num(i32, rest[1]), num(u32, rest[2]), num(i64, rest[3]));
     return fail("xzt: no such verb or wrong arguments", .{});
 }
