@@ -109,7 +109,10 @@ class Machine:
     # ---- life ----
     def start(self, wait):
         argv = [str(self.emu), "direct", "--run", str(self.run), "--kernel", str(self.kernel), "--dtb", str(self.dtb),
-                "--initrd", str(self.initrd), "--nand", str(self.nand), "--ssh-port", str(self.port)]
+                "--initrd", str(self.initrd), "--nand", str(self.nand), "--ssh-port", str(self.port),
+                # both of the emulator's places: the cases measure rates and times (the links,
+                # sound, page flips, wakes), which a second machine on the host's processors slows
+                "--sole"]
         if wait:
             argv += ["--wait", str(wait)]
         self.stderr = open(self.run / "xz-emu.stderr", "wb")

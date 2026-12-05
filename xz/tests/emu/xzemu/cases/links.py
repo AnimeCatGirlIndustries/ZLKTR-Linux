@@ -239,10 +239,14 @@ def gap_range(ctx, label, sending=False):
 @case("link.polled-rate")
 def link_polled_rate(ctx):
     """The polled two are asked every 2 ms from one transfer's start to the next, as stock
-    paces them, never faster. The driver's record has each transfer's end, which is its start
-    and its duration: two ends can be closer than 2 ms when the first transfer took longer,
-    so the record is asked for a mean of 2 ms or more between ends and no two ends within
-    1 ms (two transfers inside one period), and the count for no more than a period's."""
+    paces them, never faster, and they keep that period while the gated three are clocked at
+    every assertion of their lines (the polled ones run on real-time workers of their own).
+    The driver's record has each transfer's end, not its start: the two share a bus, so a
+    transfer that waited for the other's ends late and the next, started on time, can end
+    close after it. So the record is asked for a mean of 2 ms or more between ends, and the
+    count for no more than a period's and at least half of them (the machine's processors run at a
+    speed the host's load sets: on the unit, key a396bc29, 97 %). That no start comes
+    sooner than 2 ms after the last is link.zig's (its host tests)."""
     rebind(ctx, *POLLED)
     time.sleep(0.5)
     asked, seconds = rates(ctx, POLLED)
@@ -251,8 +255,7 @@ def link_polled_rate(ctx):
     times = {label: [r[0] for r in first_records(ctx, label) if r[3]] for label in POLLED}
     least = {label: min((b - a for a, b in zip(t, t[1:], strict=False)), default=0) for label, t in times.items()}
     mean = {label: (t[-1] - t[0]) / (len(t) - 1) if len(t) > 1 else 0 for label, t in times.items()}
-    ok = all(periods * 0.5 <= c <= periods + 2 for c in asked.values()) \
-        and all(g >= 1_000_000 for g in least.values()) and all(v >= 1_990_000 for v in mean.values())
+    ok = all(periods * 0.5 <= c <= periods + 2 for c in asked.values()) and all(v >= 1_990_000 for v in mean.values())
     return ok, (f"{asked} transfers in {seconds:.2f} s of the machine's time ({periods:.0f} periods); between two transfers' ends "
                 f"in the driver's record, the shortest and the mean: " + ", ".join(f"{k} {least[k] / 1e6:.3f} and {mean[k] / 1e6:.3f} ms" for k in POLLED))
 

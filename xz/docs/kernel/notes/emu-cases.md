@@ -80,7 +80,7 @@ both.
 | Case | Property |
 |---|---|
 | `link.nodes` | the five nodes exist, one per microcontroller, bound to mculink |
-| `link.polled-rate` | the polled two are asked every 2 ms, never faster (the count against the machine's clock, and the shortest gap in the driver's record of first transfers) |
+| `link.polled-rate` | the power controller and the panel each polled every 2 ms from a transfer's start, never faster, keeping at least half its periods on the machine (97 % on the unit) while the gated three are clocked at every assertion of their lines (the mean between ends 2 ms or more; the count at most a period's) |
 | `link.gated-pace` | a gated device whose line stays ready is clocked without pause and never closer than 1 ms: with a frame its microcontroller accepts standing, over two seconds each of the three is transferred at most once a millisecond, its far end accepting as many as the driver counts and refusing none; in the driver's record of first transfers the shortest gap is 1 ms or more and the longest under the 500 ms of the ready time-out. No rate is asked: how long a microcontroller holds its line after a frame is its own |
 | `link.zeros-first` | zeros of the longer length until the first write, then the written frame on every transfer: at the mixer's far end everything heard from binding to the write is zeros, which it refuses; the next 20 transfers are each the frame, which it accepts. The panel the same, by its socket |
 | `link.changes-only` | a reply equal to the last delivered is not delivered; one after every open. The panel's reply is changed by the frame written (its echo), a jog's by its inputs, set the same twice and then others, the jog clocked all the while |
@@ -191,6 +191,20 @@ Not the kernel's, and left with zlktr-xz: what the supervisor and the deck progr
 stop, the heartbeat as the program runs it, the stick's configuration, identity, the screen's
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
+
+## On key 651398ba
+
+`651398ba3cd8…`, 2026-12-05, every case on xz-emu `v20261205-9` (`4140ba9`: the ECSPI's
+transfers take their wire time), both of the emulator's places held: three runs, 74, 73 and 74
+of 75 passed. What failed is the rate the machine's processors can carry, not a property of
+the key: `link.polled-rate` (the polled two at 33 to 75 % of their periods in a whole run,
+91 % alone, twice) and once `link.gated-pace` (one stall on jog-r). With the gated three
+clocked at every assertion of their lines the machine's four processors, several times slower
+than the unit's under emulation and slower still with the host loaded, run out; on the unit the
+same kernel keeps the polled two at 98 % of their periods (489 a second each), the mixer at
+2,223 and each jog at 1,667, with no bad check, no stall and the kernel's system time at 25 %
+of the four processors (kexec, 10 s, key 651398ba). Each gated transfer there costs one
+controller interrupt and two edges of its line.
 
 ## On key c011bf6b
 
