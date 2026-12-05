@@ -112,7 +112,7 @@ it can do to the sound is the main supply and the resets.
 | | | |
 |---|---|---|
 | The switch goes off while running | reply byte 27 goes to 0, the lights are blanked, and the controller waits 100 s for `53`; then powers down by itself. With no frame ever received it powers down at once | FW; TR: the unit stayed up 81 s and went down on the last frame at 93 s |
-| The switch goes back on during that wait | a power-down, then the controller starts the machine again | FW |
+| The switch goes back on during that wait | the controller gives itself the power-down 3 to 4 ms after the switch goes on, whatever the SoC is doing: the mute low at 8 ms, the supply off and the SoC's and the panel's resets held at 318 ms, the supply back at 1.33 s, the resets released at 1.67 s; the machine runs again muted, from a hard reset with nothing unmounted. An off of 11 ms is enough: there is no debounce beyond the input scan | FW, executed (the vault: `runs/xz-linux/20261205-erp-firmware-read/harness`, scenarios `c7_back` and `c7_flick`). Not tried on the unit |
 | `53` with the switch on | obeyed all the same: the machine powers down into standby with the standby light lit, and starts again on the second key or the switch off and on | FW. Not tried on the unit |
 | The second key while running | reported in reply byte 24; the controller does nothing of its own | FW |
 

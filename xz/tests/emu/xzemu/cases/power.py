@@ -52,33 +52,50 @@ def switch_node(ctx):
     return ctx.m.out("for d in /sys/class/input/event*; do grep -qx 'xdj-xz power switch' $d/device/name && echo /dev/input/${d##*/}; done")
 
 
+MARK = "/tmp/xzemu-this-boot"
+
+
+def switched_on_again(ctx):
+    """The switch goes back on inside the controller's wait after it went off: the controller
+    ends the run and starts the machine again by itself. True once the agent answers from a
+    new boot: a file made in the RAM root before the switch went on is gone."""
+    m = ctx.m
+    if m.sh(f"touch {MARK}", timeout=10)[0] != 0:
+        return False
+    m.send("power", power_reply(ctx, on=True))
+    end = time.time() + 240
+    while time.time() < end:
+        status, out = m.sh(f"[ -e {MARK} ] && echo same || echo new", timeout=5)
+        if status == 0 and out == "new":
+            ctx.booted()
+            return True
+        time.sleep(0.5)
+    return False
+
+
 @case("power.switch-level")
 def power_switch_level(ctx):
-    """The switch file reads `unknown` before a good reply, then `on` and `off` from byte 27."""
+    """The switch file reads `on` and `off` from the controller's reply, byte 27, after a fresh
+    binding; the switch back on, the controller starts the machine again and the file reads
+    `on`. (`unknown`, before a first good reply, cannot be held from the far end: the
+    controller answers every transfer with a reply that passes its check.)"""
     m = ctx.m
-    bad = bytearray(power_reply(ctx))
-    bad[-3] ^= 0xFF
-    m.send("power", bytes(bad))
-    time.sleep(0.1)
     rebind(ctx, "power")
-    time.sleep(0.3)
-    unknown = m.out(f"cat {SWITCH}")
-    m.send("power", power_reply(ctx, on=True))
-    time.sleep(0.3)
-    on = m.out(f"cat {SWITCH}")
-    m.send("power", power_reply(ctx, on=False))
-    time.sleep(0.3)
-    off = m.out(f"cat {SWITCH}")
-    m.send("power", power_reply(ctx, on=True))
-    time.sleep(0.3)
-    back = m.out(f"cat {SWITCH}")
-    ok = (unknown, on, off, back) == ("unknown", "on", "off", "on")
-    return ok, f"replies failing their check: {unknown}; byte 27 01: {on}; 00: {off}; 01 again: {back}"
+    seen = []
+    for on in (True, False):
+        m.send("power", power_reply(ctx, on=on))
+        time.sleep(0.3)
+        seen.append(m.out(f"cat {SWITCH}"))
+    again = switched_on_again(ctx)
+    seen.append(m.out(f"cat {SWITCH}"))
+    return seen == ["on", "off", "on"] and again, (f"byte 27 01: {seen[0]}; 00: {seen[1]}; 01 again: the controller started "
+                                                  f"the machine again: {again}, and then {seen[2]}")
 
 
 @case("power.switch-key")
 def power_switch_key(ctx):
-    """Switching off is one press of KEY_POWER on the driver's input device; on raises none."""
+    """Switching off is one press of KEY_POWER on the driver's input device, and nothing more
+    while the switch stays off."""
     m = ctx.m
     node = switch_node(ctx)
     if not node.startswith("/dev/input/event"):
@@ -86,17 +103,11 @@ def power_switch_key(ctx):
     bg = Background(ctx, f"xzt input {node} 2500")
     time.sleep(0.4)
     m.send("power", power_reply(ctx, on=False))
-    time.sleep(0.8)
     _, off = bg.join()
-    bg = Background(ctx, f"xzt input {node} 2000")
-    time.sleep(0.4)
-    m.send("power", power_reply(ctx, on=True))
-    _, on = bg.join()
-
-    def keys(out):
-        return [tuple(map(int, line.split())) for line in out.splitlines()[1:] if len(line.split()) == 3 and line.split()[0] == str(EV_KEY)]
-    ok = keys(off) == [(EV_KEY, KEY_POWER, 1), (EV_KEY, KEY_POWER, 0)] and keys(on) == []
-    return ok, f"{node}: switched off, key events {keys(off)}; switched on, {keys(on)}"
+    again = switched_on_again(ctx)
+    got = [tuple(map(int, line.split())) for line in off.splitlines()[1:] if len(line.split()) == 3 and line.split()[0] == str(EV_KEY)]
+    ok = got == [(EV_KEY, KEY_POWER, 1), (EV_KEY, KEY_POWER, 0)] and again
+    return ok, f"{node}: switched off, key events in 2 s {got}; switched on, the controller started the machine again: {again}"
 
 
 @case("power.starting-frame")

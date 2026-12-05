@@ -67,8 +67,8 @@ with its property.
 | `link.state` | not answering and answering again are state records, in order with the frames |
 | `link.first` | the debugfs record of the first transfers holds them in its format |
 | `link.spidev` | handed to spidev, bytes cross both ways, a gated line asserts while bytes wait, and the shared bus's chip selects keep its two devices apart; given back, one device event each |
-| `power.switch-level` | the switch file reads `unknown` before a good reply, then `on` and `off` from byte 27 |
-| `power.switch-key` | switching off is one press of KEY_POWER; on raises none |
+| `power.switch-level` | the switch file reads `on` and `off` from byte 27 after a fresh binding; the switch back on, the controller starts the machine again and it reads `on` (`unknown` cannot be held from the far end: the controller's every reply passes its check) |
+| `power.switch-key` | switching off is one press of KEY_POWER and nothing more while it stays off; the switch back on, the controller starts the machine again |
 | `power.outputs` | the outputs call puts the running and wound-down frames on the link, and reads back; it wants a node open for writing, 0 or 1, and the power controller's node |
 | `power.off-switch-on` | a power-off with the switch on restarts the machine, with the driver's line and no panic |
 | `power.off` | a power-off with the switch off sends the last frame and the machine shuts down |

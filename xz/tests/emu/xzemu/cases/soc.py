@@ -77,9 +77,28 @@ def gpc(m):
     return {n: m.qmp.get("/machine/gpc", "count-" + n) for n in GPC_REFUSALS + ("pu-off", "pu-on")}
 
 
-def supplied(c):
-    """The domain is on out of reset: on now when it went on as often as off."""
-    return c["pu-on"] == c["pu-off"]
+def supplied(c, gap):
+    """The domain is on when it went off fewer times more than on than at rest (`gap`, from
+    `resting`): the counts run on over a restart of the machine, which leaves the domain on
+    without a count, so only their difference against the rest's says where it stands."""
+    return c["pu-off"] - c["pu-on"] < gap
+
+
+def resting(ctx):
+    """The counts with neither core used, once they have stood still, and their gap."""
+    m = ctx.m
+    for gpu in GPUS:
+        use(ctx, gpu, False)
+    c = gpc(m)
+    end = time.time() + 5
+    while time.time() < end:
+        time.sleep(0.4)
+        again = gpc(m)
+        idle = all(m.out(f"cat /sys/bus/platform/devices/{g}/power/runtime_status") == "suspended" for g in GPUS)
+        if again == c and idle:
+            break
+        c = again
+    return c, c["pu-off"] - c["pu-on"]
 
 
 def settle(m, test, seconds):
@@ -100,26 +119,27 @@ def pd_on_when_used(ctx):
     """The graphics supply is switched on through the power controller while a core is used
     (the core's device held active)."""
     m = ctx.m
-    idle = settle(m, lambda c: not supplied(c), 3)
+    idle, gap = resting(ctx)
     use(ctx, GPUS[1], True)
-    on = settle(m, supplied, 3)
+    on = settle(m, lambda c: supplied(c, gap), 3)
     status = m.out(f"cat /sys/bus/platform/devices/{GPUS[1]}/power/runtime_status")
     use(ctx, GPUS[1], False)
-    ok = not supplied(idle) and supplied(on) and on["pu-on"] > idle["pu-on"] and status == "active"
-    return ok, f"before: on {idle['pu-on']} times, off {idle['pu-off']}; with the 2D core held active ({status}): on {on['pu-on']}, off {on['pu-off']}"
+    ok = supplied(on, gap) and on["pu-on"] > idle["pu-on"] and status == "active"
+    return ok, f"at rest: on {idle['pu-on']} times, off {idle['pu-off']}; with the 2D core held active ({status}): on {on['pu-on']}, off {on['pu-off']}"
 
 
 @case("pd.off-when-idle")
 def pd_off_when_idle(ctx):
     """Off when neither graphics core is used, on again for the next use."""
     m = ctx.m
+    _, gap = resting(ctx)
     seen = []
     for gpu in GPUS:
         use(ctx, gpu, True)
-        on = settle(m, supplied, 3)
+        on = settle(m, lambda c: supplied(c, gap), 3)
         use(ctx, gpu, False)
-        off = settle(m, lambda c: not supplied(c), 3)
-        seen.append((gpu, supplied(on), not supplied(off), on["pu-on"], off["pu-off"]))
+        off = settle(m, lambda c: not supplied(c, gap), 3)
+        seen.append((gpu, supplied(on, gap), not supplied(off, gap), on["pu-on"], off["pu-off"]))
     ok = all(s[1] and s[2] for s in seen) and seen[1][3] > seen[0][3]
     return ok, "; ".join(f"{g}: on while used {a}, off once idle {b} (on {n} times, off {f})" for g, a, b, n, f in seen)
 

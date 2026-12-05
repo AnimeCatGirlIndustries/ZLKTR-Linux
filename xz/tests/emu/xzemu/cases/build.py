@@ -95,9 +95,12 @@ def boot_tree(ctx):
 @case("boot.log-clean")
 def boot_log_clean(ctx):
     """No kernel line at warning level or above, except those listed with why
-    (kernel.log-warnings). Listed: the bad block the cases' NAND image marks on purpose."""
+    (kernel.log-warnings). Listed: the bad block the cases' NAND image marks on purpose; the
+    L2 cache's line, which is the kernel saying it set the bit the SoC's tree asks for
+    (`arm,shared-override`) as it switches the cache on, the loader having left it off."""
     from .. import nand
-    expected = {f"Bad eraseblock {nand.BAD_BLOCK} at 0x{nand.BAD_BLOCK * nand.BLOCK_BYTES:012x}": "the image's own mark"}
+    expected = {f"Bad eraseblock {nand.BAD_BLOCK} at 0x{nand.BAD_BLOCK * nand.BLOCK_BYTES:012x}": "the image's own mark",
+                "L2C: DT/platform modifies aux control register": "the tree's shared-override bit, set by the kernel"}
     out = ctx.m.out("dmesg -r")
     lines = [line for line in out.splitlines() if (m := re.match(r"<(\d+)>", line)) and int(m[1]) % 8 <= 4
              and not any(e in line for e in expected)]
