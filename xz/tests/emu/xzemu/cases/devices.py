@@ -320,6 +320,63 @@ def display_vblank(ctx):
                 f"median time between events {median} us against the machine's frame {frame_ns / 1000:.0f} us")
 
 
+# the i.MX6Q's IPU: its control registers' offset in the unit, and the channel of a display's
+# full plane (the driver's cm_ofs and IPUV3_CHANNEL_MEM_BG_SYNC)
+IPU_CM = 0x200000
+IPU_FULL_PLANE = 23
+FLIP_ROUNDS = 20
+
+
+def cpu_list(text):
+    """The processors of a list as the kernel writes one: "0-1,3"."""
+    cpus = set()
+    for part in text.strip().split(","):
+        lo, _, hi = part.partition("-")
+        cpus.update(range(int(lo), int(hi or lo) + 1))
+    return cpus
+
+
+@case("display.flip-taken")
+def display_flip_taken(ctx):
+    """A flip's event comes only once the IPU has taken the flip's buffer: at the event the
+    channel's buffer-ready bits, read from the IPU's registers, are clear. 20 flips at rest,
+    and 20 asked just after a frame's end whose interrupt thread has not run yet, every
+    processor it may run on kept busy above it until after the flip (each flip a commit made
+    in the case's own thread, above those): that event belongs to the next frame's end, when
+    the buffer is taken, not to the one the thread is late for."""
+    m = ctx.m
+    ipu = next((tree.cells(p, "reg")[0] for _, p in ctx.tree(ctx.boot)
+                if "fsl,imx6q-ipu" in tree.strings(p, "compatible") and tree.enabled(p)), None)
+    # an interrupt thread takes its interrupt's processors when it first runs: a few flips first
+    m.out(f"xzt drm {drm_card(ctx)} 100 4", timeout=30)
+    allowed = m.out("for p in /proc/[0-9]*; do read c < $p/comm || continue; case $c in irq/*-imx_drm) "
+                    "sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' $p/status;; esac; done 2>/dev/null").split()
+    theirs = set().union(*map(cpu_list, allowed)) if allowed else set()
+    if ipu is None or not theirs:
+        return False, f"the tree's IPU at {ipu and hex(ipu)}; the display's interrupt threads: {len(allowed)}, on processors {sorted(theirs)}"
+    # the case's own thread: on a processor the kernel's interrupts are not sent to, if there is one
+    online = cpu_list(m.out("cat /sys/devices/system/cpu/online"))
+    quiet = cpu_list(m.out("cat /proc/irq/default_smp_affinity_list 2>/dev/null || echo 0"))
+    own = max(online - quiet or online)
+    frame_ns = m.qmp.get("/machine/ipu1", "frame-ns")
+    before = m.qmp.get("/machine/ipu1", "count-flips")
+    out = m.out(f"xzt flips {drm_card(ctx)} {ipu + IPU_CM:#x} {IPU_FULL_PLANE} {','.join(map(str, sorted(theirs)))} {own} "
+                f"{frame_ns} {FLIP_ROUNDS}", timeout=90)
+    taken = m.qmp.get("/machine/ipu1", "count-flips") - before
+    held = [tuple(map(int, line.split()[1:])) for line in out.splitlines() if line.startswith("held ")]
+    total = re.search(r"^flips (\d+) early (\d+) early-at-rest (\d+) placed (\d+)$", out, re.M)
+    if not total:
+        return False, f"no result: {out.strip().splitlines()[-1] if out.strip() else 'nothing'}"
+    done, early, at_rest, placed = map(int, total.groups())
+    waits = sorted(w for _, w, _ in held)
+    ok = done == FLIP_ROUNDS and early == 0 and at_rest == 0 and placed == 1 and taken == 2 * done
+    return ok, (f"{done} rounds, the display's {len(allowed)} interrupt threads' processors {sorted(theirs)} kept busy "
+                f"{'as asked' if placed else 'NOT as asked'}, the case on processor {own}; "
+                f"events with the buffer not yet taken: {early} of the held flips, {at_rest} of those at rest; "
+                f"a held flip's event {waits[0] if waits else '-'} to {waits[-1] if waits else '-'} us after it was asked, "
+                f"a frame {frame_ns // 1000} us; the machine took {taken} buffers for {2 * done} flips")
+
+
 # the backlight's PWM as this kernel sets it (notes/board-values.md, pwm1.*): 50 kHz is 1320
 # counts of its 66 MHz clock (PWMPR holds two less), and the sample of each level looked at:
 # the default, stock's luminance setting 3, a duty of 159/248; the top; stock's dimmest,

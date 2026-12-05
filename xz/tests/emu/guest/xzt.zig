@@ -38,6 +38,24 @@
 //!                                         second buffer, each waiting for its event:
 //!                                           mode W H VREFRESH crtc C connector N
 //!                                           flip SEQUENCE SEC USEC (one an event)
+//!   xzt flips CARD CM CHANNEL CPUS OWN FRAME_NS ROUNDS
+//!                                         a flip's event against the IPU's own registers
+//!                                         (CM: the address of its control registers, read
+//!                                         through /dev/mem; CHANNEL: the plane's). Each
+//!                                         flip is an atomic commit of the plane's buffer
+//!                                         that returns when the flip is done, made by this
+//!                                         program on processor OWN above every other
+//!                                         thread. ROUNDS times: a flip at rest, then a flip
+//!                                         asked just after a frame's end whose interrupt
+//!                                         thread has not yet run, because every processor it
+//!                                         may run on (CPUS, with commas) is kept busy above
+//!                                         it meanwhile. When each commit returns the
+//!                                         channel's buffer-ready bits are read: set, the IPU
+//!                                         has not taken the buffer and the event is early.
+//!                                           held ASKED_US WAITED_US READY (one a round: the
+//!                                           flip asked so long after the frame's end, done
+//!                                           so long after that, the bits then)
+//!                                           flips N early E early-at-rest R placed P
 //!   xzt pcm DEV p|c FRAMES               a stream of the sound card's PCM node, S24_LE, two
 //!                                         channels, 44,100 Hz, periods of 1,024 frames, by
 //!                                         the kernel's ioctls: played, frame i is left
@@ -99,6 +117,7 @@ const O_WRONLY = 1;
 const O_RDWR = 2;
 const O_NONBLOCK = 0o4000;
 const O_CLOEXEC = 0o2000000;
+const O_SYNC = 0o4010000;
 const F_SETFL = 4;
 const POLLIN: i16 = 1;
 const POLLOUT: i16 = 4;
@@ -699,6 +718,12 @@ const DRM_ADDFB: c_ulong = 0xc01c64ae;
 const DRM_PAGE_FLIP: c_ulong = 0xc01864b0;
 const DRM_CREATE_DUMB: c_ulong = 0xc02064b2;
 const DRM_MAP_DUMB: c_ulong = 0xc01064b3;
+const DRM_SET_CLIENT_CAP: c_ulong = 0x4010640d;
+const DRM_GETPLANERESOURCES: c_ulong = 0xc01064b5;
+const DRM_GETPLANE: c_ulong = 0xc02064b6;
+const DRM_OBJ_GETPROPERTIES: c_ulong = 0xc02064b9;
+const DRM_GETPROPERTY: c_ulong = 0xc04064aa;
+const DRM_ATOMIC: c_ulong = 0xc03864bc;
 
 fn put32(b: []u8, at: usize, v: u32) void {
     std.mem.writeInt(u32, b[at..][0..4], v, .little);
@@ -742,21 +767,25 @@ fn dumb(fd: c_int, w: u32, h: u32, colour: u32) ?u32 {
     return get32(&fb, 0);
 }
 
-fn drm(card: [*:0]const u8, hold_ms: i64, flips: u32) u8 {
+const Screen = struct { fd: c_int, crtc: u32, fb_a: u32, fb_b: u32 };
+
+/// The first connected connector's preferred mode set on the first CRTC from a buffer of the
+/// known picture, and a second buffer to flip to. Says the mode's line; null after saying why.
+fn screen(card: [*:0]const u8) ?Screen {
     const fd = C.open(card, O_RDWR | O_CLOEXEC);
-    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    if (fd < 0) return gone("open {s}", .{errName(errno())});
     var res: [64]u8 = @splat(0);
-    if (C.ioctl(fd, DRM_GETRESOURCES, &res) < 0) return fail("resources {s}", .{errName(errno())});
+    if (C.ioctl(fd, DRM_GETRESOURCES, &res) < 0) return gone("resources {s}", .{errName(errno())});
     var crtcs: [8]u32 = undefined;
     var conns: [8]u32 = undefined;
-    if (get32(&res, 36) == 0 or get32(&res, 40) == 0) return fail("no crtc or connector", .{});
+    if (get32(&res, 36) == 0 or get32(&res, 40) == 0) return gone("no crtc or connector", .{});
     put32(&res, 32, 0); // no framebuffers asked
     put32(&res, 44, 0); // no encoders asked
     put32(&res, 36, @min(get32(&res, 36), 8));
     put32(&res, 40, @min(get32(&res, 40), 8));
     put64(&res, 8, @intFromPtr(&crtcs));
     put64(&res, 16, @intFromPtr(&conns));
-    if (C.ioctl(fd, DRM_GETRESOURCES, &res) < 0) return fail("resources {s}", .{errName(errno())});
+    if (C.ioctl(fd, DRM_GETRESOURCES, &res) < 0) return gone("resources {s}", .{errName(errno())});
     var mode: [68]u8 = undefined;
     var conn: u32 = 0;
     for (conns[0..get32(&res, 40)]) |id| {
@@ -775,11 +804,11 @@ fn drm(card: [*:0]const u8, hold_ms: i64, flips: u32) u8 {
         conn = id;
         break;
     }
-    if (conn == 0) return fail("no connected connector with a mode", .{});
+    if (conn == 0) return gone("no connected connector with a mode", .{});
     const w: u32 = std.mem.readInt(u16, mode[4..6], .little);
     const h: u32 = std.mem.readInt(u16, mode[14..16], .little);
-    const fb_a = dumb(fd, w, h, 0) orelse return fail("buffer {s}", .{errName(errno())});
-    const fb_b = dumb(fd, w, h, 0x00203040) orelse return fail("buffer {s}", .{errName(errno())});
+    const fb_a = dumb(fd, w, h, 0) orelse return gone("buffer {s}", .{errName(errno())});
+    const fb_b = dumb(fd, w, h, 0x00203040) orelse return gone("buffer {s}", .{errName(errno())});
     var set: [104]u8 = @splat(0);
     put64(&set, 0, @intFromPtr(&conn));
     put32(&set, 8, 1);
@@ -787,23 +816,199 @@ fn drm(card: [*:0]const u8, hold_ms: i64, flips: u32) u8 {
     put32(&set, 16, fb_a);
     put32(&set, 32, 1); // mode_valid
     @memcpy(set[36..104], &mode);
-    if (C.ioctl(fd, DRM_SETCRTC, &set) < 0) return fail("setcrtc {s}", .{errName(errno())});
+    if (C.ioctl(fd, DRM_SETCRTC, &set) < 0) return gone("setcrtc {s}", .{errName(errno())});
     say("mode {d} {d} {d} crtc {d} connector {d}\n", .{ w, h, get32(&mode, 24), crtcs[0], conn });
     flush();
-    const ts = Timespec{ .sec = @divTrunc(hold_ms, 1000), .nsec = @intCast(@mod(hold_ms, 1000) * 1_000_000) };
-    _ = C.__clock_nanosleep_time64(CLOCK_MONOTONIC, 0, &ts, null);
+    return .{ .fd = fd, .crtc = crtcs[0], .fb_a = fb_a, .fb_b = fb_b };
+}
+
+fn gone(comptime fmt: []const u8, args: anytype) ?Screen {
+    _ = fail(fmt, args);
+    return null;
+}
+
+fn sleepUntil(t: i64) void {
+    const ts = Timespec{ .sec = @divTrunc(t, 1_000_000_000), .nsec = @intCast(@mod(t, 1_000_000_000)) };
+    _ = C.__clock_nanosleep_time64(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, null);
+}
+
+/// A page flip to `fb`, asked with its event.
+fn flipTo(s: Screen, fb: u32) bool {
+    var flip: [24]u8 = @splat(0);
+    put32(&flip, 0, s.crtc);
+    put32(&flip, 4, fb);
+    put32(&flip, 8, 1); // DRM_MODE_PAGE_FLIP_EVENT
+    return C.ioctl(s.fd, DRM_PAGE_FLIP, &flip) >= 0;
+}
+
+const FlipEvent = struct { sequence: u32, sec: u32, usec: u32 };
+
+/// The flip's event once the card is readable, waited for up to two seconds.
+fn flipWait(s: Screen) bool {
+    var p = [1]PollFd{.{ .fd = s.fd, .events = POLLIN, .revents = 0 }};
+    return C.poll(&p, 1, 2000) > 0;
+}
+
+fn flipEvent(s: Screen) ?FlipEvent {
     var ev: [64]u8 = undefined;
+    const n = C.read(s.fd, &ev, ev.len);
+    if (n < 32 or get32(&ev, 0) != 2) return null; // DRM_EVENT_FLIP_COMPLETE
+    return .{ .sequence = get32(&ev, 24), .sec = get32(&ev, 16), .usec = get32(&ev, 20) };
+}
+
+fn drm(card: [*:0]const u8, hold_ms: i64, flips: u32) u8 {
+    const s = screen(card) orelse return 1;
+    sleepUntil(now() + hold_ms * 1_000_000);
     for (0..flips) |i| {
-        var flip: [24]u8 = @splat(0);
-        put32(&flip, 0, crtcs[0]);
-        put32(&flip, 4, if (i % 2 == 0) fb_b else fb_a);
-        put32(&flip, 8, 1); // DRM_MODE_PAGE_FLIP_EVENT
-        if (C.ioctl(fd, DRM_PAGE_FLIP, &flip) < 0) return fail("flip {s}", .{errName(errno())});
-        var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
-        if (C.poll(&p, 1, 2000) <= 0) return fail("no flip event", .{});
-        const n = C.read(fd, &ev, ev.len);
-        if (n >= 32 and get32(&ev, 0) == 2) say("flip {d} {d} {d}\n", .{ get32(&ev, 24), get32(&ev, 16), get32(&ev, 20) });
+        if (!flipTo(s, if (i % 2 == 0) s.fb_b else s.fb_a)) return fail("flip {s}", .{errName(errno())});
+        if (!flipWait(s)) return fail("no flip event", .{});
+        if (flipEvent(s)) |e| say("flip {d} {d} {d}\n", .{ e.sequence, e.sec, e.usec });
     }
+    flush();
+    return 0;
+}
+
+// ---- a flip's event against the IPU's own registers ----
+// The IPU's control registers, from their start: the buffer the channel scans out, and the
+// buffers marked ready for it. A ready bit is set by the driver at a flip and cleared by the
+// IPU when it takes the buffer, at a frame's end.
+const IPU_CHA_BUF0_RDY = 0x268;
+const IPU_CHA_BUF1_RDY = 0x270;
+var hog_from: i64 = 0;
+var hog_until: i64 = 0;
+var hogs_placed = std.atomic.Value(u32).init(0);
+
+fn onCpu(pid: c_int, cpu: u8) bool {
+    var mask: [32]u8 = @splat(0);
+    mask[cpu / 8] |= @as(u8, 1) << @intCast(cpu % 8);
+    return C.sched_setaffinity(pid, mask.len, &mask) == 0;
+}
+
+fn setFifo(prio: c_int) bool {
+    return C.syscall(156, @as(c_int, 0), @as(c_int, 1), &prio) == 0; // sched_setscheduler on ARM EABI, SCHED_FIFO
+}
+
+/// Keeps the processor it is given from `hog_from` to `hog_until`, above every interrupt thread
+/// and below the thread that flips.
+fn hog(arg: ?*anyopaque) callconv(.c) ?*anyopaque {
+    const cpu: *const u8 = @ptrCast(arg.?);
+    if (onCpu(0, cpu.*) and setFifo(98)) _ = hogs_placed.fetchAdd(1, .monotonic);
+    sleepUntil(hog_from);
+    while (now() < hog_until) {}
+    return null;
+}
+
+const PlaneFb = struct { plane: u32, prop: u32 };
+
+/// The plane the screen's CRTC scans its first buffer out of, and that plane's FB_ID property:
+/// what an atomic commit of a new buffer names.
+fn planeFb(s: Screen) ?PlaneFb {
+    var cap: [16]u8 = @splat(0);
+    put64(&cap, 0, 3); // DRM_CLIENT_CAP_ATOMIC
+    put64(&cap, 8, 1);
+    if (C.ioctl(s.fd, DRM_SET_CLIENT_CAP, &cap) < 0) return null;
+    var planes: [16]u32 = undefined;
+    var res: [16]u8 = @splat(0);
+    put64(&res, 0, @intFromPtr(&planes));
+    put32(&res, 8, planes.len);
+    if (C.ioctl(s.fd, DRM_GETPLANERESOURCES, &res) < 0) return null;
+    for (planes[0..@min(get32(&res, 8), planes.len)]) |id| {
+        var pl: [32]u8 = @splat(0);
+        put32(&pl, 0, id);
+        if (C.ioctl(s.fd, DRM_GETPLANE, &pl) < 0) continue;
+        if (get32(&pl, 4) != s.crtc or get32(&pl, 8) != s.fb_a) continue;
+        var ids: [48]u32 = undefined;
+        var values: [48]u64 = undefined;
+        var op: [32]u8 = @splat(0);
+        put64(&op, 0, @intFromPtr(&ids));
+        put64(&op, 8, @intFromPtr(&values));
+        put32(&op, 16, ids.len);
+        put32(&op, 20, id);
+        put32(&op, 24, 0xeeeeeeee); // DRM_MODE_OBJECT_PLANE
+        if (C.ioctl(s.fd, DRM_OBJ_GETPROPERTIES, &op) < 0) continue;
+        for (ids[0..@min(get32(&op, 16), ids.len)]) |prop| {
+            var gp: [64]u8 = @splat(0);
+            put32(&gp, 16, prop);
+            if (C.ioctl(s.fd, DRM_GETPROPERTY, &gp) < 0) continue;
+            if (std.mem.eql(u8, std.mem.sliceTo(gp[24..56], 0), "FB_ID")) return .{ .plane = id, .prop = prop };
+        }
+    }
+    return null;
+}
+
+/// An atomic commit of `fb` on the plane, with its event, returning when the flip is done:
+/// the commit runs in this thread, and no worker of the kernel's has a part in it.
+fn commitFb(s: Screen, to: PlaneFb, fb: u32) bool {
+    var objs = [1]u32{to.plane};
+    var counts = [1]u32{1};
+    var props = [1]u32{to.prop};
+    var values = [1]u64{fb};
+    var a: [56]u8 = @splat(0);
+    put32(&a, 0, 1); // DRM_MODE_PAGE_FLIP_EVENT, without DRM_MODE_ATOMIC_NONBLOCK
+    put32(&a, 4, 1);
+    put64(&a, 8, @intFromPtr(&objs));
+    put64(&a, 16, @intFromPtr(&counts));
+    put64(&a, 24, @intFromPtr(&props));
+    put64(&a, 32, @intFromPtr(&values));
+    return C.ioctl(s.fd, DRM_ATOMIC, &a) >= 0;
+}
+
+fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, own: u8, frame_ns: i64, rounds: u32) u8 {
+    const mem = C.open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
+    if (mem < 0) return fail("open /dev/mem {s}", .{errName(errno())});
+    const page = C.mmap(null, 4096, 1, 1, mem, cm & ~@as(u32, 0xfff)); // PROT_READ, MAP_SHARED
+    if (page == std.math.maxInt(usize)) return fail("map {s}", .{errName(errno())});
+    const reg: [*]volatile u32 = @ptrFromInt(page + (cm & 0xfff));
+    const word = (channel / 32) * 4;
+    const bit = @as(u32, 1) << @intCast(channel % 32);
+    const s = screen(card) orelse return 1;
+    const to = planeFb(s) orelse return fail("no plane with the buffer, or no FB_ID: {s}", .{errName(errno())});
+    // this thread on its own processor, above the threads that keep the others busy
+    const own_placed = onCpu(0, own) and setFifo(99);
+    var hog_cpus: [8]u8 = undefined;
+    var n_hogs: usize = 0;
+    var it = std.mem.splitScalar(u8, std.mem.span(cpus), ',');
+    while (it.next()) |c| {
+        if (n_hogs == hog_cpus.len) break;
+        hog_cpus[n_hogs] = std.fmt.parseInt(u8, c, 10) catch continue;
+        n_hogs += 1;
+    }
+    if (n_hogs == 0) return fail("no processor to keep busy", .{});
+    var early: u32 = 0;
+    var early_at_rest: u32 = 0;
+    var done: u32 = 0;
+    var fb = s.fb_b;
+    for (0..rounds) |_| {
+        // at rest: the event gives the frames' phase
+        if (!commitFb(s, to, fb)) return fail("flip {s}", .{errName(errno())});
+        if ((reg[(IPU_CHA_BUF0_RDY + word) / 4] | reg[(IPU_CHA_BUF1_RDY + word) / 4]) & bit != 0) early_at_rest += 1;
+        fb = if (fb == s.fb_a) s.fb_b else s.fb_a;
+        const rest = flipEvent(s) orelse return fail("not a flip event", .{});
+        // the next frame's end the busy threads can be in place for, half a frame before it
+        var end = @as(i64, rest.sec) * 1_000_000_000 + @as(i64, rest.usec) * 1000 + frame_ns;
+        while (end - @divTrunc(frame_ns, 2) < now() + 1_000_000) end += frame_ns;
+        hog_from = end - @divTrunc(frame_ns, 2);
+        hog_until = end + @divTrunc(frame_ns * 6, 10);
+        var th: [8]usize = undefined;
+        for (0..n_hogs) |i| {
+            if (C.pthread_create(&th[i], null, hog, &hog_cpus[i]) != 0) return fail("thread", .{});
+        }
+        // the frame has ended and its interrupt's thread waits behind the busy ones: a flip
+        // now is taken at the next frame's end, and its event belongs there
+        sleepUntil(end + @divTrunc(frame_ns, 10));
+        const asked = now();
+        if (!commitFb(s, to, fb)) return fail("flip {s}", .{errName(errno())});
+        const ready = (reg[(IPU_CHA_BUF0_RDY + word) / 4] | reg[(IPU_CHA_BUF1_RDY + word) / 4]) & bit != 0;
+        const got = now();
+        fb = if (fb == s.fb_a) s.fb_b else s.fb_a;
+        _ = flipEvent(s) orelse return fail("not a flip event", .{});
+        for (th[0..n_hogs]) |t| _ = C.pthread_join(t, null);
+        say("held {d} {d} {d}\n", .{ @divTrunc(asked - end, 1000), @divTrunc(got - asked, 1000), @intFromBool(ready) });
+        if (ready) early += 1;
+        done += 1;
+    }
+    const placed = own_placed and hogs_placed.load(.monotonic) == done * n_hogs;
+    say("flips {d} early {d} early-at-rest {d} placed {d}\n", .{ done, early, early_at_rest, @intFromBool(placed) });
     flush();
     return 0;
 }
@@ -832,6 +1037,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "sleeps") and rest.len == 4) return sleeps(num(u8, rest[0]), num(c_int, rest[1]), num(usize, rest[2]), num(i64, rest[3]));
     if (eql(verb, "pcm") and rest.len == 3) return pcm(rest[0], rest[1], num(u32, rest[2]));
     if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], num(i64, rest[1]), num(u32, rest[2]));
+    if (eql(verb, "flips") and rest.len == 7) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]));
     if (eql(verb, "wdt") and rest.len == 4) return wdt(rest[0], num(i32, rest[1]), num(u32, rest[2]), num(i64, rest[3]));
     return fail("xzt: no such verb or wrong arguments", .{});
 }
