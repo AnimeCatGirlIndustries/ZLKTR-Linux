@@ -869,7 +869,42 @@
 	status = "okay";
 };
 
+/*
+ * The GPIO lines, each named by the net it carries on the schematic (manual: MAIN 6/15,
+ * 7/15, 8/15, with the far ends on 1/15, 3/15, 10/15 and 12/15). A line with no name is
+ * not connected, a test point, or a pad that carries a function other than GPIO. The
+ * names are what a line is, not who uses it: the LED_L and chip-select lines are also
+ * taken by their drivers. BT_CFG are the boot-mode straps, read by the SoC at its reset
+ * and of no use after. Where stock's pad table and the schematic number the two USB-A
+ * over-current lines the other way round, the schematic's net name is the one here.
+ */
+&gpio1 {
+	gpio-line-names =
+		"", "", "AUTH_xRST", "", "", "", "", "",
+		"", "", "", "", "MIXER_xRDY", "", "", "",
+		"ERP_REQ", "", "ERP_CONT", "", "", "", "", "",
+		"", "", "", "", "", "", "", "";
+};
+
+&gpio2 {
+	gpio-line-names =
+		"", "", "", "", "", "", "", "",
+		"", "", "", "SD_WP", "", "ENET_ETHER_INT", "", "",
+		"BT_CFG3_6", "BT_CFG3_5", "BT_CFG3_4", "BT_CFG3_3",
+		"BT_CFG3_2", "BT_CFG3_1", "BT_CFG3_0", "",
+		"", "", "BT_CFG4_5", "BT_CFG4_2",
+		"BT_CFG4_3", "BT_CFG4_4", "BT_CFG4_6", "BT_CFG4_7";
+};
+
 &gpio3 {
+	gpio-line-names =
+		"BT_CFG1_0", "BT_CFG1_1", "BT_CFG1_2", "BT_CFG1_3",
+		"BT_CFG1_4", "BT_CFG1_5", "BT_CFG1_6", "BT_CFG1_7",
+		"BT_CFG2_0", "BT_CFG2_1", "BT_CFG2_2", "BT_CFG2_3",
+		"BT_CFG2_4", "BT_CFG2_5", "BT_CFG2_6", "BT_CFG2_7",
+		"", "", "", "", "ERP_xCS", "", "", "",
+		"xRDY2", "", "", "USB_RE1_xRST", "", "", "ERP_WRITE", "USBAHUB_xRST";
+
 	usb-a-hub-reset-hog {
 		gpio-hog;
 		gpios = <31 GPIO_ACTIVE_HIGH>;
@@ -883,6 +918,38 @@
 		output-high;
 		line-name = "usb-a-redriver1-rst";
 	};
+};
+
+&gpio4 {
+	gpio-line-names =
+		"", "", "", "", "", "", "", "",
+		"", "", "", "", "", "", "TCP_xINT", "",
+		"LED_L9", "USB_RE2_xRST", "LED_L10", "LED_L11", "LED_L12", "", "", "",
+		"xRDY1", "", "", "", "IMX_IND_LED2", "IMX_IND_LED1", "USB1_OCS", "LANHUB_xRST";
+};
+
+&gpio5 {
+	gpio-line-names =
+		"BT_CFG4_1", "", "", "", "BT_CFG4_0", "", "", "",
+		"", "", "", "", "", "", "", "PNL_CONT",
+		"PNL_REQ", "", "", "BL_EN", "", "PNL_xCS1", "", "",
+		"", "", "", "", "", "", "LED_L1", "LED_L2";
+};
+
+&gpio6 {
+	gpio-line-names =
+		"LED_L3", "LED_L4", "LED_L5", "LED_L6", "LED_L7", "LED_L8", "BT_CFG3_7", "",
+		"", "", "", "", "", "", "", "SD3_xCD",
+		"", "", "", "", "", "", "", "",
+		"", "", "", "", "", "", "", "";
+};
+
+&gpio7 {
+	gpio-line-names =
+		"", "", "", "", "", "", "", "",
+		"", "", "", "", "USB2_OCS", "PMIC_xINT", "", "",
+		"", "", "", "", "", "", "", "",
+		"", "", "", "", "", "", "", "";
 };
 
 /*
