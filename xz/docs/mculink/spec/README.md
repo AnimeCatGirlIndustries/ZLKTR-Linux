@@ -131,7 +131,7 @@ waits of 100 us).
 |---|---|---|
 | `mixer` | 999 us | 997.7 |
 | each jog | 1000 us | 997.6 |
-| `power`, `panel` | 1986 and 1980 us | about 404 to 449 |
+| `power`, `panel` | 1986 and 1980 us | about 404 to 449 (the median is 2 ms; stretches of up to 6 ms, while the shared bus or the power controller's long transfer holds it, bring the mean down) |
 
 After a gated transfer stock waits only what is left of its millisecond: from a transfer's end
 to the next start was seen as short as 7 to 13 us.
@@ -207,7 +207,7 @@ device's `Link` and its arguments; none sleeps, allocates or calls the kernel.
 |---|---|
 | `_add(index, kind, now)`, `_remove`, `_opened`, `_released` | a device bound and gone; its node opened; its last writer gone (the power controller back to unheld) |
 | `_step`, `_done`, `_realigned` | the transfer path: what to do now and what to send; a transfer's end, with its reply; a slipped device's partial transfer |
-| `_write`, `_writable`, `_read`, `_readable`, `_counters` | the node's file operations; the five counters for debugfs |
+| `_write`, `_writable`, `_read`, `_readable`, `_counters` | the node's file operations; the six counters for debugfs (transfers, errors, dropped, bad-check, realigned, stalled: a gated line still asserted 500 ms after a transfer, clocked once more) |
 | `_switch`, `_outputs`, `_outputs_state`, `_power_set`, `_power_get`, `_power_off` | the power controller: its switch, its calls, the last frame |
 | `_standby`, `_standby_prepared` | the mixer's standby request at the power-off, and its answer |
 

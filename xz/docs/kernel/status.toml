@@ -42,7 +42,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.dts-unit-checks"
-title = "What the tree now states from the schematic alone, shown on the unit: (1) the five LDOs that feed nothing (VGEN1, 2, 3, 4, 6) go off about 30 s after start (the regulator summary: enabled count 0, the log's `disabling` lines) and the deck is unchanged: the five links' counters still, sound on both decks, the panel and touch, a stick on each USB-A jack, the network, the gadget seen by a computer; a rail that turns out to matter gets always-on back with what it feeds. (2) Whether the board carries the first USB-A redriver (IC1807: by eye on the main board, or gpio3_27 low and a stick on the first jack still enumerating): if it does not, the hog on its reset goes. (3) gpioinfo shows the tree's line names. Needs a key that carries these tree commits; a start of it on the unit is an ordinary one (nothing written to storage)"
+title = "What the tree states from the schematic alone, shown on the unit. Shown (key c011bf6b, 2026-12-05): the five LDOs that feed nothing (VGEN1, 2, 3, 4, 6) off when read at 89 s after a kexec and at 53 s through the loader by a warm restart, with the five links, sound, Ethernet, the USB-A hub and the flash volumes unchanged, and the loader fetching by TFTP with them off. Left, on the next key (the pads' pulls set to the board's, the debug LED nodes gone): (1) a stick in each USB-A jack, and jack 1 with gpio3_27 driven low (the schematic draws the first redriver not fitted: the hog goes if the stick still enumerates); (2) the panel and touch, and the links' counters with no bad check, on the new pulls; (3) gpioinfo's names on the unit as the tree's; (4) the recovery variant of the key started on the unit (its tree inherits every change) before it goes into kernel_b"
 state = "todo"
 phase = "bring-up"
 needs = ["kernel.dts-assumptions"]
@@ -141,8 +141,8 @@ estimate = 2
 
 [[task]]
 id = "kernel.power-controller-driver"
-title = "The power controller's driver: the link polled, the power switch as a key event and a level, the last frame from the kernel's power-off handler; shown on the emulator (the power_switch case); to show on the unit: the key on a press, the supply going at a power-off"
-state = "active"
+title = "The power controller's driver: the link polled, the power switch as a key event and a level, the last frame from the kernel's power-off handler. Shown on the emulator (power.* cases) and on the unit (2026-12-05, key d818480b, the owner listening: a cold start from the power switch and a power-off by it, both clean, the mixer prepared for standby after 14 ms). Its open items are in mculink.unit-rest (a program reading the key on a press) and mculink.power-fields (the mute line measured)"
+state = "done"
 session = "linux"
 phase = "before-unit"
 needs = ["kernel.switch-off-design", "emulator.power-switch"]
@@ -364,7 +364,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.flash-root"
-title = "The root on the deck's own NAND (the owner's ask, 2026-11-30; notes/flash-root.md): UBI over the 230 MiB stock's software holds (F2FS cannot run on raw NAND), the first four partitions unchanged for the loader, volumes system (read-only root), config and data; the release kernel mounting ubi0:system and running the supervisor as init; RAM for /run, /tmp, /var/log. Stock kept in the vault (unit/xz-1/flash/20261130-stock-reconstruction). Agree the layout with zlktr-xz, xzii-services and uboot, then the emulator, then the unit on the owner's word"
+title = "The root on the deck's own NAND (notes/flash-root.md): one ubi partition from 25 to 255 MiB, volumes system (read-only root), config and data; the release kernel mounting ubi0:system and running the supervisor. Done: the layout agreed and built (UBI and UBIFS in every variant), the emulator, and on the unit the partition laid out and the volumes mounted (rollout stages 1 to 3, 2026-12-05, the owner's word; snapshots before and after in the vault). Left: the release kernel started from kernel_a on the unit, which is the rollout's slot stage, on the owner's word in uboot's session; system updates by xs flashroot update (xzii-services 75d3ea0), which keeps config and data"
 state = "todo"
 session = "linux"
 phase = "before-unit"
@@ -372,7 +372,7 @@ estimate = 5
 
 [[task]]
 id = "kernel.ipv6"
-title = "IPv6 for the deck (the owner, 2026-11-30; zlktr-core supports it too). CONFIG_IPV6=y was already built into release and utility (recovery: off); zlktr-xz's network line asks nothing beyond the base (SLAAC, no privacy addresses, no DHCPv6; its net.md). Measured on the emulator: a stable EUI-64 link-local and a SLAAC address under QEMU's user network. The owner's decision, 2026-11-30: RFC 7217 stable-privacy addresses (addr_gen_mode 2), the supervisor writing the interface's stable_secret before it brings it up; no kernel change. To measure once written: no Ethernet address in the interface id, the same address over two starts. Left: the link-local's leaving tentative against the program's start, ff02::fb across two machines on a wire, then the unit's fec"
+title = "IPv6 for the deck (the owner, 2026-11-30): CONFIG_IPV6=y in release and utility (recovery: off, it needs none). The owner's decision: RFC 7217 stable-privacy addresses (addr_gen_mode 2), the supervisor writing the interface's stable_secret before it brings it up; no kernel change, the kernel side is done. Left, zlktr-xz's supervisor (its network line): writing the secret, then measured on the unit: no Ethernet address in the interface id, the same address over two starts, ff02::fb across two machines"
 state = "todo"
 session = "linux"
 phase = "before-unit"

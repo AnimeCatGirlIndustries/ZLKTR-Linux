@@ -26,26 +26,26 @@ def frames(ctx):
 
 # a deck's lights dark, as stock sends them: level 1 in every fourth of the 48 levels
 DARK = (bytes(3) + b"\x01") * 12 + bytes(4)
-UNMUTE_AT, STANDBY_LIGHT_AT, LEVEL_AT = 109, 104, 105
+MUTE_OFF_AT, STANDBY_LIGHT_AT, LEVEL_AT = 109, 104, 105
 
 
-def compose(left, right, unmute, standby_light):
+def compose(left, right, mute_off, standby_light):
     """The power controller's frame from its fields (the mculink spec, "The power controller's
     protocol")."""
     f = bytearray(116)
     f[0:52], f[52:104] = left, right
-    f[STANDBY_LIGHT_AT], f[LEVEL_AT], f[UNMUTE_AT] = standby_light, 0x80, unmute
+    f[STANDBY_LIGHT_AT], f[LEVEL_AT], f[MUTE_OFF_AT] = standby_light, 0x80, mute_off
     return stamp(bytes(f))
 
 
-def state_hex(left, right, unmute, standby_light, reserved=b"\0\0"):
-    return (left + right + bytes([unmute, standby_light]) + reserved).hex()
+def state_hex(left, right, mute_off, standby_light, reserved=b"\0\0"):
+    return (left + right + bytes([mute_off, standby_light]) + reserved).hex()
 
 
 def muted(frame):
     """A frame the power controller accepts that does not ask for the mute's release, with
     neither the update's nor the power-down's byte."""
-    return len(frame) == 116 and stamp(frame) == frame and frame[UNMUTE_AT] == 0 and frame[110] == 0 and frame[111] == 0
+    return len(frame) == 116 and stamp(frame) == frame and frame[MUTE_OFF_AT] == 0 and frame[110] == 0 and frame[111] == 0
 
 
 def switch_node(ctx):
@@ -211,7 +211,7 @@ def power_state(ctx):
         and refusals == ["EINVAL", "EINVAL", "EBADF", "ENOTTY"]
     return ok, (f"lights, the standby light, no request: composed as the spec says {own == compose(left, right, 0, 1)}; dark lights with the request "
                 f"is stock's wound-down frame {wound == f['stock_wound_down']}; read back {len(lines) >= 2 and lines[1] == state_hex(left, right, 0, 1)}; "
-                f"unmute 2, a reserved byte, read-only, the panel's node: {refusals}")
+                f"mute_off 2, a reserved byte, read-only, the panel's node: {refusals}")
 
 
 @case("power.node-closed")

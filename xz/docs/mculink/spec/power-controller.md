@@ -79,7 +79,7 @@ No byte reports the mute, the main supply, a fault or the controller's state. FW
 | State | Is | Leaves on |
 |---|---|---|
 | standby | the main supply off, the mute closed, the link off. After a power-down asked with the switch on, or a fault: the standby light lit (a fault: blinking every 125 ms) | the switch off then on; with the switch on, the second key |
-| starting | the supply on, the resets held about half a second, then released; the link armed | the resets released |
+| starting | the supply on, the resets held about 0.34 s (FW, executed: `c7_back`, the supply back at 1326.9 ms and the resets released at 1667.5 ms after the switch), then released; the link armed | the resets released |
 | running, muted | the link answered; the mute closed. A 10 s timer runs, started 0.44 s after the resets' release | the timer out and the release requested (109 bit 0 in an accepted frame) |
 | running, release pending | a 2 s timer runs; byte 109 is no longer read | the timer: the mute opens |
 | running, released | the mute open | only a power-down |
@@ -103,7 +103,7 @@ it can do to the sound is the main supply and the resets.
 |---|---|---|
 | The controller's own start; the main supply coming on | low | FW |
 | Running, muted: any frame, accepted or not, or none | low | FW |
-| The release | high 2 s after the first accepted frame with 109 bit 0 set that arrives once the 10 s timer, started 0.44 s after the resets' release, has run out; so: the later of (release of the resets + 0.44 s + 10 s) and the request, plus 2 s | FW, executed (`val_early`, `val_late`); SM |
+| The release | high 2 s after the first accepted frame with 109 bit 0 set that arrives once the 10 s timer, started 0.44 s after the resets' release, has run out; so: the later of (release of the resets + 0.44 s + 10 s) and the request, plus 2 s; a request already standing when the 10 s runs out is taken at the controller's next main-loop step, so its 2 s starts about 0.24 s after the 10 s ends (`c6_wait`: 10 s out at 11486.9 ms, the 2 s loaded at 11728.7 ms, released at 13775.8 ms; `c5_on` the same) | FW, executed (`val_early`, `val_late`); SM |
 | Released: an accepted frame with 109 bit 0 clear, or with the lights dark; zeros; no frame | no change: nothing the SoC sends closes it again | FW, executed (`c1_hi`, `c2_hi`, `c3_hi`, `c4_fields`: the wound-down frame, the unheld frame, zeros, silence, and each light field alone, after the release); SM (the light fields reach lights only). What was heard on the unit as the dark-lights frame muting (TR, 2026-11-20; 2026-12-05) is not the controller's doing: [the audit](../notes/power-controller-audit.md#what-closes-the-mute) |
 | A supply fault | low after 4 ms of the fault input; back as it was if the input recovers; after 50 ms the power-down | FW; SM |
 | A power-down: byte 111 = `53` accepted, or the switch off for 100 s with no `53`, or the switch off with no frame ever received | on `53`: low 8 ms after the frame, the supply off 310 ms after that (318 ms after the frame), the switch on or off; the other two: low, then the supply off about 310 ms later | `53` FW, executed (`c5_on`, `c5_off`); the 100 s FW, executed (`c6_wait`: the line low 102 s after the switch went off, the supply 310 ms after that); no frame ever received FW |
