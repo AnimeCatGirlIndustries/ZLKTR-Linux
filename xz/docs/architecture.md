@@ -64,8 +64,9 @@ The rule is that the tree states the board; a loader fixes up only what a tree c
 
 The stock kernel had no device tree. The tree is transcribed from the stock board file of the
 vendor's GPL package, and each line says where it came from with a mark: `stock:` (the board
-file or a stock driver), `manual:` (the service manual) or `ASSUMED` (neither; to settle on a
-unit). The pin settings are generated from the stock pad table by `xz/pads.py`, which matches
+file or a stock driver), `manual:` (the service manual's schematics, by sheet), `firmware:` (a
+microcontroller's firmware) or `unit:` (read or seen on the unit); nothing in it is marked
+assumed. The pin settings are generated from the stock pad table by `xz/pads.py`, which matches
 pads by register offset and mux mode, never by name. `pads.py --check` holds the tree to that
 table. Where the stock table left a pad to the boot loader, the tree states the value read off
 the running unit, so the tree does not depend on which loader ran
@@ -419,9 +420,11 @@ the detail and the task.
 - **Audio:** the unknowns are in the [Audio](#audio) section and the audio spec's Gaps.
 - **The kernel's log:** six lines at warning level or above on the unit, none of them the
   display's; the task is to clear them (`kernel.log-warnings`).
-- **The tree's `ASSUMED` entries:** the panel
-  controller's request-line polarity, and which PMIC rails are used (`kernel.dts-assumptions`).
-  Whether to scale the core rails with the CPU's speed is open.
+- **The tree against the unit:** nothing in the tree is marked assumed any more; the panel
+  controller's request line and the PMIC's rail use are settled from the firmware and the
+  schematic. Not yet seen on the unit: the five unused LDOs switched off, and whether the first
+  USB-A redriver is fitted (`kernel.dts-unit-checks`). Whether to scale the core rails with the
+  CPU's speed is open.
 - **Never exercised on the unit:** the USB device side, the second USB-A port, both ports'
   over-current lines, and opening the watchdog. Whether the ramoops region survives the warm and
   watchdog resets is measured by the first read on the unit.

@@ -38,7 +38,7 @@ Offsets are this driver's wire order, decimal, from 0.
 | 104 bit 0 | the standby light (the light of the second key, shared with REC) | the pin is driven to the bit's inverse; which value lights it: 1, by the firmware lighting it with the pin low in standby | FW; the sense INF |
 | 105 bits 7 and 6 | a level for the lights | stock sends `80` in every running frame | FW; TR |
 | 106, 107 | not read | | FW |
-| 108 | a mode for the controller's request and write lines | 0 as stock runs; 1 to 5 move those lines (used around updates) | FW |
+| 108 | a mode for the controller's request and write lines (`ERP_REQ`, `ERP_WRITE`, `ERP_PNL_WRITE`) | 0 as stock runs: the request line low. 3: the request line copies `ERP_CONT`. 4: the request line high. 5: the two write lines copy `ERP_CONT`, the request line low. 1 and 2 set a state of the controller's own (not read further), the request line low. Any other value acts as 0. The stock host's factory port tests of these lines fit it (INF) | FW |
 | 109 bit 0 | `bMuteOff` (the stock host's name): the request to release the analogue mute | 1: requested. Read only when the byte changes | FW; HOST |
 | 110 | `55`: the controller blanks its lights and enters its firmware update | never sent by this driver | FW |
 | 111 | the standby request (the stock host's name; its `goStandby` path): `53`: power down. Any other value but 0 is latched and makes the controller deaf to a later `53` from the SoC until its next power-down by the switch or a fault | never sent but in the last frame | FW; TR (the last frame) |

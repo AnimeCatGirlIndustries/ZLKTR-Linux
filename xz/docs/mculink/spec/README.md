@@ -62,7 +62,7 @@ mcu@0 {
 |---|---|
 | `label` | the device's name: the node under `/dev`. Required |
 | `ready-gpios` | the microcontroller allows a transfer while this line is asserted (low on the XZ). Required for `mixer` and the jogs |
-| `request-gpios` | the request lines of `power` and `panel`, kept in the tree as wiring. The driver does not use them: stock never reads them and neither moves on the unit |
+| `request-gpios` | the `REQ` lines of `power` and `panel`, kept in the tree as wiring, active high. Each is an output its microcontroller's firmware holds low as the deck runs and moves only in a factory test mode or an update ([power-controller.md](power-controller.md), byte 108; [panel.md](panel.md)): not a request for a transfer. The driver does not use them: stock never reads them and neither moves on the unit |
 | `spi-max-frequency`, `spi-cpha` | the bus's speed and mode, as for any SPI device |
 
 The numbers are stock's on the unit: [the table of kinds](#the-table-of-kinds).

@@ -320,4 +320,3 @@ from the tables above.
 | Gap | Task |
 |---|---|
 | The wake from the device is measured over 100 s a run; runs of minutes, and three cases at xzii's newer lane cost, are named as not measured ([The wake from the device](#the-wake-from-the-device)). They need the unit with its owner at it and decide nothing that is waiting | |
-| The service manual's audio sheets (MAIN 6/15, 15/15) are not read | `kernel.schematic-sheets` |

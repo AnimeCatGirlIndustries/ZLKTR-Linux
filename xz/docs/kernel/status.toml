@@ -34,11 +34,19 @@ estimate = 2
 
 [[task]]
 id = "kernel.dts-assumptions"
-title = "Settle the device tree's ASSUMED entries against the unit: PNL_REQ's polarity and the PMIC's rail use (the glass size and the backlight's enable line are settled: kernel.backlight, and the service manual's LCDB sheet)"
+title = "The device tree's ASSUMED entries, settled without the unit (2026-12-05) and the mark gone from the tree. PNL_REQ: an output the panel microcontroller's firmware holds low as the deck runs and moves only in a factory test mode and its update, on a net with no pull (MAIN 1/15, 7/15), low throughout on the unit: active high, not a data-ready line. The PMIC's rails: by the schematic (MAIN 3/15, 4/15, 11/15) eight feed the SoC, the memory, the board's 3.3 V and the USB VBUS pins and stay always-on; SW4, VGEN1 to VGEN4 and VGEN6 feed nothing and are left to the regulator core (board values, pmic.rails). What the unit has still to show is kernel.dts-unit-checks (the glass size and the backlight's enable line were settled before: kernel.backlight, and the service manual's LCDB sheet)"
+state = "done"
+phase = "bring-up"
+needs = ["bench.pmic-registers", "kernel.backlight", "kernel.schematic-sheets"]
+estimate = 3
+
+[[task]]
+id = "kernel.dts-unit-checks"
+title = "What the tree now states from the schematic alone, shown on the unit: (1) the five LDOs that feed nothing (VGEN1, 2, 3, 4, 6) go off about 30 s after start (the regulator summary: enabled count 0, the log's `disabling` lines) and the deck is unchanged: the five links' counters still, sound on both decks, the panel and touch, a stick on each USB-A jack, the network, the gadget seen by a computer; a rail that turns out to matter gets always-on back with what it feeds. (2) Whether the board carries the first USB-A redriver (IC1807: by eye on the main board, or gpio3_27 low and a stick on the first jack still enumerating): if it does not, the hog on its reset goes. (3) gpioinfo shows the tree's line names. Needs a key that carries these tree commits; a start of it on the unit is an ordinary one (nothing written to storage)"
 state = "todo"
 phase = "bring-up"
-needs = ["bench.pmic-registers", "kernel.backlight"]
-estimate = 3
+needs = ["kernel.dts-assumptions"]
+estimate = 1
 
 [[task]]
 id = "kernel.boot-on-unit"
@@ -58,8 +66,8 @@ needs = ["kernel.xz-dts"]
 
 [[task]]
 id = "kernel.schematic-sheets"
-title = "Read MAIN sheets 1, 6, 9 and 15 of 15: connectors, audio links, the reset path"
-state = "todo"
+title = "MAIN sheets 1, 6, 9 and 15 of 15 read (2026-12-05), and with them, again, the parts of sheets 3, 4, 7, 8, 10, 11 and 12 that carry an SoC pin or a net the tree names: the connectors and what crosses them, Ethernet, NAND and the authentication IC, the SoC's reset, boot mode and clocks, the DSP's serial ports and the audio links' clocks. What they give is in the tree's comments by sheet, its gpio-line-names and board values (mcu.side_lines, mcu.resets, audio.clocks, pmic.*, usb.*, gpio.lan_switch_reset); the renders are in ../xz-vault/runs/xz-linux/20261205-dts-fill/. Not read for the tree: MAIN 2, 5, 13 and 14 beyond what earlier readings took, and the other boards' sheets"
+state = "done"
 phase = "before-unit"
 estimate = 2
 
@@ -304,7 +312,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.stock-image"
-title = "The stock 3.0.101 kernel started by the modern loader's FIT at power-on or reset and by kexec from recovery or utility, behind a shim that turns the tree it is handed into the tags a 3.0 kernel needs (notes/stock-image.md; the build is xzii-services' stock/, nothing of the store or a key changes). Start sequences by a power cycle into it: cold for the microcontrollers, through our loader for the SoC. What the kernel position reads under it: kernel.unit-controller-registers, kernel.key-led-levels, kernel.dts-assumptions, kernel.lan-switch, the USB-A hub's six other registers, the touch controller's reports around a release, and for mculink the power controller's first exchange, the second key and stock's switch-off"
+title = "The stock 3.0.101 kernel started by the modern loader's FIT at power-on or reset and by kexec from recovery or utility, behind a shim that turns the tree it is handed into the tags a 3.0 kernel needs (notes/stock-image.md; the build is xzii-services' stock/, nothing of the store or a key changes). Start sequences by a power cycle into it: cold for the microcontrollers, through our loader for the SoC. What the kernel position reads under it: kernel.unit-controller-registers, kernel.key-led-levels, kernel.lan-switch, the USB-A hub's six other registers, the touch controller's reports around a release, and for mculink the power controller's first exchange, the second key and stock's switch-off"
 state = "todo"
 phase = "instrument"
 estimate = 3
