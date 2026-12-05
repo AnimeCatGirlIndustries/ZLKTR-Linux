@@ -66,8 +66,10 @@ pub const standby_bit: u8 = 0x80;
 /// Stock's byte 0 with the request: the request and the start-up flag (bit 5).
 pub const mixer_standby_byte0: u8 = 0xa0;
 
-/// The power controller's reply: where the power switch is (1 on, 0 off).
+/// The power controller's reply: where the power switch is, bit 0 (1 on, 0 off). The
+/// firmware writes the bit alone; the byte's other bits are not the switch.
 pub const switch_at = 27;
+pub const switch_bit: u8 = 0x01;
 /// The frame stock sends last, after which the power controller removes the supply: zeros
 /// but these two bytes, and the check over the first `last_frame_check_at` bytes.
 pub const last_frame_one_at = 109;
@@ -566,7 +568,7 @@ pub const Link = struct {
         var result: Done = .{};
         if (l.mixer) l.standby_prepared = reply[0] & standby_bit != 0;
         if (l.power) {
-            const on = reply[switch_at] != 0;
+            const on = reply[switch_at] & switch_bit != 0;
             result.switch_changed = l.switch_on == null or l.switch_on.? != on;
             l.switch_on = on;
         }
@@ -1290,6 +1292,27 @@ test "the power switch: read from the reply, reported when first read and when i
     m.init(mixer, 0);
     try testing.expect(!m.done(true, &replyOf(mixer, 1), 0, 0, 0).switch_changed);
     try testing.expectEqual(@as(?bool, null), m.switch_on);
+}
+
+/// The power controller's reply at rest with byte 27 as given, its check stamped.
+fn powerReply(switch_byte: u8) [max_frame]u8 {
+    var f = replyOf(power, 0);
+    f[switch_at] = switch_byte;
+    const c = crc16(f[0..power.check_len]);
+    f[power.check_len] = @truncate(c >> 8);
+    f[power.check_len + 1] = @truncate(c);
+    return f;
+}
+
+test "the power switch is bit 0 of byte 27 alone: another bit set with bit 0 clear reads off" {
+    var l: Link = .{};
+    l.init(power, 0);
+    try testing.expect(l.done(true, &powerReply(0x01), 0, 0, 0).switch_changed);
+    try testing.expectEqual(@as(?bool, true), l.switch_on);
+    try testing.expect(l.done(true, &powerReply(0xfe), 2, 0, 2).switch_changed);
+    try testing.expectEqual(@as(?bool, false), l.switch_on);
+    try testing.expect(l.done(true, &powerReply(0x81), 4, 0, 4).switch_changed);
+    try testing.expectEqual(@as(?bool, true), l.switch_on);
 }
 
 test "not answering: a ready line that never comes, a failed transfer; answering again with one that works" {
