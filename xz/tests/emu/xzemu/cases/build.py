@@ -27,7 +27,6 @@ UNBOUND = {
     "fsl,imx6q-gpt": "the system timer: set up by the kernel's early timer code, not a driver",
     "arm,cortex-a9-twd-timer": "the per-processor timer: the same",
     "arm,pl310-cache": "the level-2 cache controller: set up by the architecture code",
-    "fsl,imx6q-usb": "the USB device port: QEMU's controller is host-only (xz-emu's emulator.usb-device)",
     "virtio,mmio": "the stand-in transports with nothing plugged in: xz-emu fills one, for entropy",
 }
 # Every device with a node and no driver; I2C adapters are their controllers' children.

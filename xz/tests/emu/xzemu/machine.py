@@ -17,6 +17,15 @@ from pathlib import Path
 # The microcontrollers' sockets in the run directory, by the label the tree gives each node.
 MCUS = ("power", "panel", "mixer", "jog-l", "jog-r")
 POLLED = ("power", "panel")
+# The sockets that speak only when something changes: the polled microcontrollers', which hand on
+# a sent frame that differs from the one before, and the sound path's. The mixer's and the jogs'
+# hand on every transfer, and their ready lines are low but while a frame is processed, so the
+# driver clocks them without pause: those sockets are never quiet.
+SPARSE = POLLED + ("sound",)
+# No wait here is without a bound: a monitor or a socket that does not answer in this long is a
+# failed case with a message, never a run that hangs.
+QMP_S = 30
+SOCKET_S = 10
 TRAILER = re.compile(rb"\x00XZT:(\d+)\n$")
 
 
@@ -31,6 +40,7 @@ class Qmp:
 
     def __init__(self, path):
         self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.s.settimeout(QMP_S)
         self.s.connect(str(path))
         self.f = self.s.makefile("rwb", buffering=0)
         self.events = []
@@ -111,6 +121,7 @@ class Machine:
         for label in MCUS + ("sound",):
             c = socket.socket(socket.AF_UNIX)
             c.connect(str(self.run / label))
+            c.settimeout(SOCKET_S)
             self.socks[label] = c
             self.heard[label] = bytearray()
         threading.Thread(target=self._listen, daemon=True).start()
@@ -257,13 +268,15 @@ class Machine:
             buf.clear()
         return data
 
-    def drain(self, quiet=0.1):
-        """Forget what the sockets have heard, once they have been quiet for `quiet` seconds."""
+    def drain(self, quiet=0.1, limit=1.0):
+        """Forget what the sockets have heard, once those that speak only on a change have been
+        quiet for `quiet` seconds, or after `limit` seconds whatever they do."""
+        end = time.time() + limit
         with self.hearing:
-            while True:
-                sizes = [len(b) for b in self.heard.values()]
-                self.hearing.wait(quiet)
-                if sizes == [len(b) for b in self.heard.values()]:
+            while time.time() < end:
+                sizes = [len(self.heard[k]) for k in SPARSE]
+                self.hearing.wait_for(lambda s=sizes: s != [len(self.heard[k]) for k in SPARSE], quiet)
+                if sizes == [len(self.heard[k]) for k in SPARSE]:
                     break
             for b in self.heard.values():
                 b.clear()
