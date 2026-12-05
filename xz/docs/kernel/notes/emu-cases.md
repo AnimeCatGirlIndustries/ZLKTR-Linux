@@ -192,6 +192,15 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
+## On key 8d19913a
+
+`8d19913a5eb6…`, 2026-12-05, every case on xz-emu `v20261205-9` (`4140ba9`), both places held:
+75 passed and none failed in 605 s, the host's load 20.5 at the start. On the unit by kexec:
+the recovery variant three times and the utility once with no zero reply from the power
+controller (the previous key: two to eight in each recovery start); the five links with no bad
+check and no stall; the polled two at 489 a second, the mixer at 2,220, each jog at 1,670; the
+kernel's system time 24 % of the four processors.
+
 ## On key 651398ba
 
 `651398ba3cd8…`, 2026-12-05, every case on xz-emu `v20261205-9` (`4140ba9`: the ECSPI's
