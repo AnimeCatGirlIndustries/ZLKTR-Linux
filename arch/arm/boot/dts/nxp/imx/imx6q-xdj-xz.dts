@@ -564,10 +564,10 @@
  * on GPIO_16 through 22 ohm. The switch's interrupt is ENET_ETHER_INT, gpio2_13. Its reset
  * is LANHUB_xRST, gpio4_31, active low, with a 4.7k pull-down at the switch (and 75k inside
  * it): the switch runs only while the SoC drives that line high. unit (stock): the line is
- * an output, high. The loader raises it; the stock kernel never touches it and neither does
- * this tree, and a GPIO nobody takes keeps the direction and level it was left with. So the
- * switch being out of reset is the loader's doing, like the two register writes: a kernel
- * started without a loader on a deck would find the switch held in reset.
+ * an output, high. The loader raises it and the stock kernel never touches it. Here the line
+ * is held high by the tree (&gpio4, below), because the board needs it so whatever started
+ * the kernel: already high from the loader, it does not move. The switch's two register
+ * writes remain the loader's.
  */
 &fec {
 	pinctrl-names = "default";
@@ -985,6 +985,14 @@
 		"", "", "", "", "", "", "TCP_xINT", "",
 		"LED_L9", "USB_RE2_xRST", "LED_L10", "LED_L11", "LED_L12", "", "", "",
 		"xRDY1", "", "", "", "IMX_IND_LED2", "IMX_IND_LED1", "USB1_OCS", "LANHUB_xRST";
+
+	/* the LAN switch out of reset: see &fec */
+	lan-switch-reset-hog {
+		gpio-hog;
+		gpios = <31 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "lan-switch-rst";
+	};
 };
 
 &gpio5 {
