@@ -56,8 +56,8 @@ mcu@0 {
 
 | Compatible | Reply, written frame | Transfers | Devices |
 |---|---|---|---|
-| `pioneerdj,xdj-xz-power-mcu` | 36, 116 bytes | every 2 ms, start to start | `power` |
-| `pioneerdj,xdj-xz-panel-mcu` | 20, 20 bytes | every 2 ms, start to start | `panel` |
+| `pioneerdj,xdj-xz-power-mcu` | 36, 116 bytes | every 2 ms, start to start, and at least 1 ms after a transfer's end | `power` |
+| `pioneerdj,xdj-xz-panel-mcu` | 20, 20 bytes | every 2 ms, start to start, and at least 1 ms after a transfer's end | `panel` |
 | `pioneerdj,xdj-xz-mixer-mcu` | 56, 96 bytes | while `ready-gpios` is asserted | `mixer` |
 | `pioneerdj,xdj-xz-jog-mcu` | 24, 148 bytes | while `ready-gpios` is asserted | `jog-l`, `jog-r` |
 
@@ -83,6 +83,7 @@ tested on the host); the numbers and the reasons are in
 | Rule | |
 |---|---|
 | A polled device (`power`, `panel`) transfers from the moment it binds, every 2 ms from one transfer's start to the next's, as stock | it has no line to act on, so a timer paces it. (Until this rule the period ran from a transfer's end, which put the polls about 2.6 to 2.8 ms apart: [the audit](../notes/power-controller-audit.md#what-the-driver-did-at-each-moment-and-does-now)) |
+| A polled device is not clocked sooner than 1 ms after its last transfer ended | both frame a transfer by their chip select and arm their port again only some samples after the select goes high; the power controller's firmware, run in the harness, takes 0.4 to 0.85 ms, and a transfer begun sooner is not received and reads back all zeros (vault `runs/xz-linux/20261205-erp-zero-replies`). With two devices on one bus a transfer can wait for the other's after its recorded start, and the 2 ms grid alone then brought the next one too soon: on the unit on keys a396bc29 and 651398ba, up to eight zero replies in a start. Stock keeps no such gap, and 24 % of the power controller's replies in its cold-start trace are zeros, nearly all after a gap under 0.6 ms. An all-zero reply fails its check: counted as `bad-check`, delivered to no one, the frame carried by the next transfer |
 | A gated device (`mixer`, the jogs) transfers once each time its ready line is asserted, with no least gap: after a transfer the driver waits to see the line go away and come back before it clocks again | the rule: the driver acts on the signal a microcontroller emits where there is one, not on a timer (the owner's). The microcontroller paces the link by its line; idle, it costs nothing. A frame written while the line is not asserted waits for it, and after 500 ms the device is not answering. This runs faster than stock ever did: about 2,200 to 2,700 exchanges a second with the mixer by its frame and ready-drop times, against stock's 998 ([stock's timing](#stocks-link-timing)); its bad checks and CPU cost are to see on the unit, with stock's 1 ms start-to-start pacing as the fallback (`mculink.unit-rest`). It replaced a least gap of 1 ms from a transfer's end, under which the unit exchanged about 705 times a second with the mixer and 625 with each jog (key `c011bf6b00b6`, 2026-12-05) |
 | What is sent | on every transfer the longer of the two lengths. The panel, the mixer and the jogs: zeros until the first write, then the frame last written, which stays after its writer has closed the node (zeros are no frame to a microcontroller: each drops a frame whose check fails). The power controller: never zeros and never a written frame; the frame the driver composes ([its protocol](power-controller.md)); at the kernel's power-off, the last frame |
 | The machine's outputs | the power controller holds the machine's analogue mute and releases it on a request in its frame (`bMuteOff`, the stock host's name; `mute_off` in the state calls: [its protocol](power-controller.md)). The driver never asks by itself. Unheld, from the first transfer after binding and whenever no file is open for writing on the node (a program stopped, or died): a frame the controller accepts, the release not requested, the lights dark. Held: what its holder asks through [the state calls](#the-power-controllers-calls). Bringing the outputs up is the deck program's alone (the owner's decision, 2026-11-20); a kernel with no program, recovery included, never asks. Once the controller has released the mute nothing the SoC sends closes it: only the controller's power-down does. So across a restart, a kexec, a halt, a program's stop or its death the outputs are as the last release left them, and the driver does nothing that pretends otherwise: no hardware the SoC reaches can mute them (the schematic: [the audit](../notes/power-controller-audit.md)) |
@@ -229,7 +230,7 @@ bounds, which the code enforces:
 | Bound | Value | Enforced by |
 |---|---|---|
 | Work in the line's handler (a thread, under the fully pre-emptible kernel) | one GPIO read, one atomic store, one work item queued | `mculink_line_irq` |
-| Transfers per device | one per 2 ms, start to start, on a polled device; on a gated one, one per assertion of its line | `Pace.decide` |
+| Transfers per device | one per 2 ms, start to start, and none within 1 ms of the last one's end, on a polled device; on a gated one, one per assertion of its line | `Pace.decide` |
 | Bytes per transfer | the longer of the kind's two lengths, from binding: 148 at most (a realignment clocks 1 to 7 bits) | the kind |
 | Copies per frame | one into the queue, one out of it | `Queue.push`, `Queue.pop` |
 | Queue | 64 records; a 65th drops the oldest and is counted | `Queue.push` |

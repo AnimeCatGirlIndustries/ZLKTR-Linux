@@ -241,6 +241,13 @@ const EOPNOTSUPP = 95;
 /// seen that transfer end. It is clocked once more, counted (`stalls`) and logged; then
 /// again after as long, if the line still has not gone away. Never sooner: no spin.
 pub const stall_ns: u64 = 500_000_000;
+/// A polled device frames a transfer by its chip select and arms its port again only some
+/// samples after the select goes high: the power controller's firmware takes 0.4 to 0.85 ms
+/// (run in the firmware harness, vault runs/xz-linux/20261205-erp-zero-replies), and a
+/// transfer begun sooner is not received and reads back zeros (stock, which keeps no gap,
+/// got 24 % zero replies so). The panel's firmware frames the same way (panel.md). There is
+/// no line to tell when it is armed, so the least time from a transfer's end to the next.
+pub const rearm_ns: u64 = 1 * ms;
 
 /// When a device transfers.
 pub const Pace = struct {
@@ -262,6 +269,9 @@ pub const Pace = struct {
     /// When the last transfer started: a polled device's period runs from it, as stock's
     /// timer, re-armed before each transfer, runs from one start to the next.
     last_transfer_ns: ?u64 = null,
+    /// When the last transfer ended: a polled device is not clocked again until `rearm_ns`
+    /// after it, whatever the period says.
+    last_end_ns: ?u64 = null,
     timeout_reported: bool = false,
 
     pub const Action = union(enum) {
@@ -278,7 +288,9 @@ pub const Pace = struct {
 
     pub fn decide(p: *Pace, now: u64) Action {
         if (p.period_ns != 0) {
-            const due = if (p.last_transfer_ns) |t| t + p.period_ns else 0;
+            const on_period = if (p.last_transfer_ns) |t| t + p.period_ns else 0;
+            const rearmed = if (p.last_end_ns) |t| t + rearm_ns else 0;
+            const due = @max(on_period, rearmed);
             return if (now >= due) .transfer else .{ .wait = due };
         }
         if (!p.line_asserted or p.asserted_anew) p.armed = true;
@@ -307,8 +319,9 @@ pub const Pace = struct {
     /// A transfer that started at `start` has ended; `sent` is whether it carried the waiting
     /// frame and worked, so the frame has gone out and the slot is free. A gated device then
     /// waits for its line to go away or be asserted anew.
-    pub fn transferred(p: *Pace, start: u64, sent: bool) void {
+    pub fn transferred(p: *Pace, start: u64, end: u64, sent: bool) void {
         p.last_transfer_ns = start;
+        p.last_end_ns = end;
         p.armed = false;
         if (sent) p.tx_pending = false;
         p.timeout_reported = false;
@@ -579,7 +592,7 @@ pub const Link = struct {
     pub fn done(l: *Link, ok: bool, rx: []const u8, start: u64, edge: u64, after: u64) Done {
         // the waiting frame has gone out only if this transfer carried it and worked; a frame
         // written during the transfer, or one whose transfer failed, still waits
-        l.pace.transferred(start, ok and l.carrying);
+        l.pace.transferred(start, after, ok and l.carrying);
         if (ok and l.carrying and l.power and l.state_sent_ns == null) l.state_sent_ns = after;
         l.carrying = false;
         if (!ok) {
@@ -631,7 +644,7 @@ pub const Link = struct {
     /// by the next slipped replies). It is one word of a few bits, so its end stands for its
     /// start in the period.
     pub fn realigned(l: *Link, ok: bool, after: u64) void {
-        l.pace.transferred(after, false);
+        l.pace.transferred(after, after, false);
         if (!ok) {
             l.errors += 1;
             return;
@@ -968,7 +981,7 @@ test "a gated device does nothing while idle; its line starts a transfer; no sec
     try testing.expectEqual(Pace.Action{ .wait = null }, g.decide(0));
     g.line_asserted = true;
     try testing.expectEqual(Pace.Action.transfer, g.decide(5 * ms));
-    g.transferred(5 * ms, false);
+    g.transferred(5 * ms, 5 * ms, false);
     // the line still asserted just after (the mixer drops it 13 to 81 us later): no
     // transfer, at no time short of the stall, however often it is asked
     for ([_]u64{ 5 * ms, 5 * ms + 10_000, 6 * ms, 100 * ms, 504 * ms }) |t|
@@ -984,7 +997,7 @@ test "a gated device: one transfer per assertion of its line, seen away or asser
         g.line_asserted = true;
         if (g.decide(t) == .transfer) {
             n += 1;
-            g.transferred(t + 400_000, false);
+            g.transferred(t + 400_000, t + 400_000, false);
         }
         try testing.expect(g.decide(t + 400_000) != .transfer);
         g.line_asserted = false;
@@ -995,16 +1008,16 @@ test "a gated device: one transfer per assertion of its line, seen away or asser
     // away and back too fast for a level read to see: the asserting edge arms it, once
     g.line_asserted = true;
     try testing.expectEqual(Pace.Action.transfer, g.decide(t));
-    g.transferred(t, false);
+    g.transferred(t, t, false);
     try testing.expect(g.decide(t) != .transfer);
     g.asserted_anew = true;
     try testing.expectEqual(Pace.Action.transfer, g.decide(t + 1));
-    g.transferred(t + 1, false);
+    g.transferred(t + 1, t + 1, false);
     // a line that toggled many times during that transfer is one edge flag: one transfer,
     // never a queue of them
     g.asserted_anew = true;
     try testing.expectEqual(Pace.Action.transfer, g.decide(t + 2));
-    g.transferred(t + 2, false);
+    g.transferred(t + 2, t + 2, false);
     try testing.expect(g.decide(t + 3) != .transfer);
     try testing.expect(g.decide(t + 4) != .transfer);
 }
@@ -1036,9 +1049,22 @@ test "a gated line that never goes away after a transfer stalls: clocked once mo
 test "a polled device transfers at once and then every period, line or no line" {
     var p: Pace = .{ .period_ns = 2 * ms };
     try testing.expectEqual(Pace.Action.transfer, p.decide(7 * ms));
-    p.transferred(7 * ms, false);
+    p.transferred(7 * ms, 7 * ms, false);
     try testing.expectEqual(Pace.Action{ .wait = 9 * ms }, p.decide(8 * ms));
     try testing.expectEqual(Pace.Action.transfer, p.decide(9 * ms));
+}
+
+test "a polled device is not clocked again until rearm_ns after a transfer's end, even when its period is due sooner" {
+    var p: Pace = .{ .period_ns = 2 * ms };
+    try testing.expectEqual(Pace.Action.transfer, p.decide(10 * ms));
+    // the transfer waited for the shared bus: started at 10 ms by the record, ended at 11.8 ms
+    p.transferred(10 * ms, 11_800_000, false);
+    // the period is due at 12 ms; the device is armed again only from 12.8 ms
+    try testing.expectEqual(Pace.Action{ .wait = 12_800_000 }, p.decide(12 * ms));
+    try testing.expectEqual(Pace.Action.transfer, p.decide(12_800_000));
+    // an ordinary transfer: the period decides
+    p.transferred(12_800_000, 13_420_000, false);
+    try testing.expectEqual(Pace.Action{ .wait = 14_800_000 }, p.decide(13_500_000));
 }
 
 test "a polled device's period runs from a transfer's start, as stock's: a 1 ms transfer is followed by the next 2 ms after the first began" {
@@ -1058,7 +1084,7 @@ test "a frame written to a gated device waits for its line; a line that never co
     try testing.expectEqual(Pace.Action{ .wait = null }, g.decide(600 * ms));
     g.line_asserted = true;
     try testing.expectEqual(Pace.Action.transfer, g.decide(700 * ms));
-    g.transferred(700 * ms, true);
+    g.transferred(700 * ms, 700 * ms, true);
     try testing.expect(!g.tx_pending and !g.timeout_reported);
 }
 
