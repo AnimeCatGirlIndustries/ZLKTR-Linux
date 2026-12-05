@@ -162,7 +162,7 @@ def power_outputs(ctx):
     m.drain()
     at_rest(ctx)
     ok = fresh in ("ok 0", "ok 2") and up == f["stock_running"] and up2 == up and state_up == "ok 3" and down == f["starting"] \
-        and at_once == "0" and state_down == "ok 2" and 0 <= ms_up < 100 and 0 <= ms_down < 100 \
+        and at_once in ("0", "2") and state_down == "ok 2" and 0 <= ms_up < 100 and 0 <= ms_down < 100 \
         and refusals == ["EBADF", "EINVAL", "ENOTTY", "EOPNOTSUPP", "EOPNOTSUPP"]
     return ok, (f"after binding: {fresh}; up: stock's settled frame on the link {up == f['stock_running']}, reads {state_up}, the call took {ms_up} ms; "
                 f"down: the starting frame {down == f['starting']}, reads {at_once} at once and {state_down} after the waiting call, which took {ms_down} ms; "

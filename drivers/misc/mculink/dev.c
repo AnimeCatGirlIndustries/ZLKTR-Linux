@@ -674,6 +674,7 @@ ATTRIBUTE_GROUPS(mculink_power);
 static int mculink_power_off_prepare(struct sys_off_data *data)
 {
 	struct mculink_dev *d = data->cb_data;
+	ktime_t asked;
 	int i, waited;
 
 	/*
@@ -692,12 +693,14 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 		mculink_link_standby(m->index, ktime_get_ns());
 		mutex_unlock(&m->lock);
 		queue_work(mculink_wq, &m->work);
-		for (waited = 0; waited < MCULINK_STANDBY_WAIT_MS && !prepared; waited += 2) {
-			msleep(2);
+		asked = ktime_get();
+		do {
+			usleep_range(1000, 2000);
 			mutex_lock(&m->lock);
 			prepared = mculink_link_standby_prepared(m->index);
 			mutex_unlock(&m->lock);
-		}
+			waited = ktime_ms_delta(ktime_get(), asked);
+		} while (!prepared && waited < MCULINK_STANDBY_WAIT_MS);
 		if (prepared)
 			dev_info(&m->spi->dev, "power-off: the mixer is prepared for standby after %d ms\n", waited);
 		else
@@ -714,6 +717,16 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 		MCULINK_POWER_OFF_WAIT_MS);
 	for (;;)
 		msleep(1000);
+	return NOTIFY_DONE;
+}
+
+/*
+ * With a power-off handler registered the kernel powers off; with none it turns a power-off
+ * into a halt and the prepare step above, which does the work and does not return, is never
+ * run. So this is registered, and has nothing left to do.
+ */
+static int mculink_power_off(struct sys_off_data *data)
+{
 	return NOTIFY_DONE;
 }
 
@@ -842,6 +855,9 @@ static int mculink_probe(struct spi_device *spi)
 		ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF_PREPARE,
 							    SYS_OFF_PRIO_DEFAULT,
 							    mculink_power_off_prepare, d);
+		if (!ret)
+			ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF,
+							    SYS_OFF_PRIO_DEFAULT, mculink_power_off, d);
 		if (ret) {
 			dev_err_probe(dev, ret, "the power-off handler\n");
 			if (d->line)
