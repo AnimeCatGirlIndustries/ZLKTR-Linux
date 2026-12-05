@@ -306,8 +306,9 @@ def display_scanout(ctx):
 
 @case("display.vblank")
 def display_vblank(ctx):
-    """The flip event's sequence rises by one a flip, at the panel's rate: 60 flips, each
-    waited for, against the machine's frame time."""
+    """A client that flips at every event is shown a frame a refresh: 60 flips, each waited
+    for, the event's sequence rising by one a flip, the events a frame apart, and the 60
+    taking 59 frames: the panel's rate, not half of it."""
     m = ctx.m
     out = m.out(f"xzt drm {drm_card(ctx)} 200 60", timeout=60)
     flips = [tuple(map(int, line.split()[1:])) for line in out.splitlines() if line.startswith("flip ")]
@@ -316,9 +317,13 @@ def display_vblank(ctx):
     times = [s * 1_000_000 + us for _, s, us in flips]
     gaps = sorted(b - a for a, b in zip(times, times[1:], strict=False))
     median = gaps[len(gaps) // 2] if gaps else 0
-    ok = len(flips) == 60 and all(s == 1 for s in steps) and abs(median * 1000 - frame_ns) <= frame_ns * 0.05
+    whole = times[-1] - times[0] if times else 0
+    rate = (len(times) - 1) * 1_000_000 / whole if whole else 0
+    ok = (len(flips) == 60 and all(s == 1 for s in steps) and abs(median * 1000 - frame_ns) <= frame_ns * 0.05
+          and abs(whole * 1000 - 59 * frame_ns) <= 59 * frame_ns * 0.05)
     return ok, (f"{len(flips)} flip events; sequence steps {sorted(set(steps))} ({sum(1 for s in steps if s != 1)} not one); "
-                f"median time between events {median} us against the machine's frame {frame_ns / 1000:.0f} us")
+                f"median time between events {median} us against the machine's frame {frame_ns / 1000:.0f} us; "
+                f"{rate:.1f} frames a second against the panel's {1e9 / frame_ns:.1f}")
 
 
 # the i.MX6Q's IPU: its control registers' offset in the unit, and the channel of a display's

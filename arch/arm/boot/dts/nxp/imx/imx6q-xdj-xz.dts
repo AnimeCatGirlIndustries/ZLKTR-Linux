@@ -87,8 +87,9 @@
 	 * on the 66 MHz clock, 846 of 1320.
 	 *
 	 * The stock code pulses the enable line (high 2 ms, low 50 ms, high) "for
-	 * IS31BL3555-ZLS4 errata"; pwm-backlight only raises it. ASSUMED good enough; watch
-	 * the first power-up.
+	 * IS31BL3555-ZLS4 errata"; pwm-backlight only raises it. unit (2026-12-05, by eye):
+	 * raised once from off, the driver starts and the light is at the level asked, at
+	 * levels 89 and 248; and the levels rise with the light as stated above.
 	 */
 	backlight: backlight {
 		compatible = "pwm-backlight";
@@ -106,7 +107,8 @@
 	 * (DWX4375). stock: mode "LDB-WVGA", RGB666, LDB_SEP0 on IPU0. The stock ldb.c has two
 	 * timing sets under that name, 30 and 33 MHz. unit (stock 1.25, fbset): pixel clock
 	 * 33333 ps, margins 40/40/29/13, sync 48/3: 30 MHz over 928 x 525, 61.58 frames a
-	 * second, a frame every 16.24 ms. The glass size is ASSUMED (7 inch at 15:9).
+	 * second, a frame every 16.24 ms. manual (LCDB 3/4): the module is "7.0inch WVGA",
+	 * which at 15:9 is 152 x 91 mm.
 	 */
 	panel {
 		compatible = "panel-lvds";

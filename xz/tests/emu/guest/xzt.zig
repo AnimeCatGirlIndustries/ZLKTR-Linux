@@ -59,7 +59,9 @@
 //!                                         before a frame's end, through MORE further whole
 //!                                         frames, to 0.6 of a frame after the last end; the
 //!                                         flip is asked 0.1 of a frame after that last end.
-//!                                         With IDLE_MS, nothing is asked for that long
+//!                                         The program first moves itself to the root
+//!                                         control group, which has every processor. With
+//!                                         IDLE_MS, nothing is asked for that long
 //!                                         before each flip at rest: long enough, and the
 //!                                         kernel has switched the display's interrupt off.
 //!                                           rest DONE_US READY CLEAR_US TOGGLE_US
@@ -1016,6 +1018,13 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
     const c: Channel = .{ .reg = @ptrFromInt(page + (cm & 0xfff)), .word = (channel / 32) * 4, .bit = @as(u32, 1) << @intCast(channel % 32) };
     const s = screen(card) orelse return 1;
     const to = planeFb(s) orelse return fail("no plane with the buffer, or no FB_ID: {s}", .{errName(errno())});
+    // out of whatever group of processes this was started in, which may not have every
+    // processor (the deck's root starts a shell in one confined to two): the root group has
+    const procs = C.open("/sys/fs/cgroup/cgroup.procs", O_WRONLY);
+    if (procs >= 0) {
+        _ = C.write(procs, "0\n", 2);
+        _ = C.close(procs);
+    }
     // this thread on its own processor, above the threads that keep the others busy
     const own_cpu = onCpu(0, own);
     const own_cpu_errno = errno();
