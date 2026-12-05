@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0
 //! mculink's logic: what a link to one of the deck's microcontrollers does, as plain state.
 //!
-//! This file is built as a freestanding object and linked into the kernel module beside
-//! dev.c, which makes every kernel call (the SPI driver, the line's interrupt, the timer,
-//! the device node, the locks). dev.c calls the functions exported at the end of this file
-//! with the device's mutex held, so nothing here is concurrent and nothing here sleeps,
-//! allocates or calls the kernel. The same file is tested on the
-//! host: `zig test drivers/mculink/link.zig`.
+//! This file is built as a freestanding object and linked into the kernel (the driver is
+//! built in) beside dev.c, which makes every kernel call (the SPI driver, the line's
+//! interrupt, the timer, the device node, the locks). dev.c calls the functions exported at
+//! the end of this file with the device's mutex held, so nothing here is concurrent and
+//! nothing here sleeps, allocates or calls the kernel. The same file is tested on the host:
+//! `zig test drivers/misc/mculink/link.zig`.
 //!
 //! What is decided here:
 //!   - when a device transfers (`Pace`): a polled device every period; a ready-gated one
@@ -29,8 +29,9 @@
 //!     has waited `ready_timeout_ns` for a ready line; it answers again with the next
 //!     transfer that works. A reader is told through the state record.
 //!
-//! Beyond the check and the switch byte, frames are moved and not interpreted. The kernel has no 64-bit divide helper for modules
-//! on 32-bit ARM, so nothing in this file divides a u64 by anything but a power of two.
+//! Beyond the check and the switch byte, frames are moved and not interpreted. The kernel
+//! has no 64-bit divide helper (__aeabi_uldivmod) on 32-bit ARM, so nothing in this file
+//! divides a u64 by anything but a power of two.
 
 /// The most devices and the longest frame; dev.c's MCULINK_MAX and MCULINK_MAX_FRAME.
 pub const max_links = 8;
@@ -38,7 +39,7 @@ pub const max_frame = 256;
 pub const header_len = 16;
 /// Received frames kept per device for a reader that is behind.
 pub const queue_frames = 64;
-/// What a kind of microcontroller is (docs/components/mculink/spec/README.md, the table of
+/// What a kind of microcontroller is (xz/docs/mculink/spec/README.md, the table of
 /// kinds). dev.c holds one per compatible and hands it over at bind.
 pub const Kind = extern struct {
     /// The reply's length: what a frame record carries.
@@ -57,9 +58,9 @@ pub const Kind = extern struct {
 
 /// The mixer's standby request and its answer, as the stock host names them: sent byte 0
 /// bit 7 "standby request", reply byte 0 bit 7 "standby prepared". While the request stands
-/// the mixer winds down: it answers prepared after some ticks and then holds the DSP in
-/// reset, which powers the converters down, and nothing but a power cycle lets the DSP go
-/// again. So the request is sent at the kernel's power-off only, before the power
+/// the mixer winds down: it answers prepared after 11 passes of its system task (about
+/// 11 ms, mixer.md) and then holds the DSP in reset, which powers the converters down, and
+/// nothing but a power cycle lets the DSP go again. So the request is sent at the kernel's power-off only, before the power
 /// controller's last frame, and never at a restart, a kexec or a halt.
 pub const standby_bit: u8 = 0x80;
 /// Stock's byte 0 with the request: the request and the start-up flag (bit 5).
@@ -184,10 +185,12 @@ pub fn checkPasses(frame: []const u8, covered: usize) bool {
     return frame[covered] == @as(u8, @truncate(c >> 8)) and frame[covered + 1] == @as(u8, @truncate(c));
 }
 /// A polled device whose replies all fail their check, but pass once moved a few bits, has
-/// slipped: its serial port counts bits from its own power-up, not from the chip select,
-/// and keeps the slip across our boots (it is on the standby rail). This many replies in a
-/// row with the same slip are taken as one, and the next transfer clocks that many bits
-/// alone, which brings its frame back onto ours.
+/// slipped (seen on the unit: the power controller 6 bits, the panel 3). The cause is not
+/// established: both firmwares frame a transfer by the chip select and throw a cut one
+/// away at the next arming, so a slip should not outlast a frame (panel.md, "Whether a bit
+/// slip can last"). This many replies in a row with the same slip are taken as one, and the
+/// next transfer clocks that many bits alone, which brought the frame back onto ours on the
+/// unit.
 pub const slip_replies = 3;
 /// Not more often than this: a reply that only seems to pass at a slip does not make the
 /// driver clock partial words without end.
@@ -215,7 +218,7 @@ pub const ready_timeout_ns: u64 = 500_000_000;
 pub const Reason = enum { no_answer, ready_timeout };
 
 /// The header's `kind`: what a record is.
-/// docs/components/mculink/spec/README.md#devmcu-label.
+/// xz/docs/mculink/spec/README.md#devmcu-label.
 pub const kind_frame: u16 = 0;
 pub const kind_state: u16 = 1;
 /// A state record's payload: state, reason, two zero bytes.
@@ -409,7 +412,7 @@ pub const Link = struct {
     state_since_ns: u64 = 0,
     state_at: u64 = 0,
     /// What the reader knows: nothing since the node was last opened, or the state it read.
-    /// (Every field's default is zero or false, so the table of links is in the module's bss.)
+    /// (Every field's default is zero or false, so the table of links is in the kernel's bss.)
     reader_told: bool = false,
     reader_reason: ?Reason = null,
     transfers: u64 = 0,
@@ -467,7 +470,7 @@ pub const Link = struct {
     /// The last file open for writing was closed, by a program that stopped or one that
     /// died. The power controller goes back to the state the driver holds by itself; every
     /// other kind keeps being sent the frame last written (zeros are a frame no
-    /// microcontroller accepts, and the mixer drops its host on one).
+    /// microcontroller accepts).
     pub fn released(l: *Link, now: u64) void {
         if (!l.power) return;
         l.lights_set = false;

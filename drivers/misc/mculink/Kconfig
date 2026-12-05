@@ -5,6 +5,7 @@ config XZ_MCULINK
 	help
 	  One device node per microcontroller of the Pioneer DJ XDJ-XZ
 	  (/dev/mcu-<label>), moving its frames over SPI, paced by its ready
-	  or request line; the power switch as an input device and the power
-	  controller's last frame at power-off. The logic is a Zig object
-	  (link.zig), built with the zig compiler, which must be on the path.
+	  line or its poll; the power switch as an input device; at power-off
+	  the mixer's standby request, then the power controller's last frame.
+	  The logic is a Zig object (link.zig), built with the zig compiler,
+	  which must be on the path.

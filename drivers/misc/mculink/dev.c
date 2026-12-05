@@ -2,10 +2,10 @@
 /*
  * mculink: the links to the deck's microcontrollers, one device per microcontroller.
  *
- * The XDJ-XZ's SoC is SPI master to five microcontrollers (docs/boards/xdj-xz/hardware.md).
- * Each has a node in the device tree whose compatible says what kind it is; for each one
- * that binds, this module makes /dev/mcu-<label> and moves that microcontroller's frames.
- * The interface is docs/components/mculink/spec/README.md.
+ * The XDJ-XZ's SoC is SPI master to five microcontrollers. Each has a node
+ * in the device tree whose compatible says what kind it is; for each one that binds, this
+ * driver (built in) makes /dev/mcu-<label> and moves that microcontroller's frames. The
+ * interface is xz/docs/mculink/spec/README.md, each microcontroller's protocol beside it.
  *
  * Two halves. link.zig decides: when a device transfers, what a read returns, what is
  * sent, when a device is not answering. This file makes every kernel call: the SPI driver, the line's
@@ -52,7 +52,7 @@
 
 /*
  * What a kind of microcontroller is, by its compatible: link.zig's Kind, field for field.
- * The numbers are stock's on the unit (docs/components/mculink/spec/README.md, the table of
+ * The numbers are stock's on the unit (xz/docs/mculink/spec/README.md, the table of
  * kinds): this table is the one place they are written.
  */
 struct mculink_kind {
@@ -81,7 +81,8 @@ static const struct mculink_kind kind_jog = {
 #define MCULINK_POWER_OFF_WAIT_MS	3000
 
 /* How long the power-off waits for the mixer to answer its standby request: stock waits for
- * the answer with no limit; the mixer gives it some ticks after the request. */
+ * the answer with no limit; the mixer gives it 11 passes of its system task after the
+ * request, about 11 ms (mixer.md). */
 #define MCULINK_STANDBY_WAIT_MS		500
 
 /* How long a state may wait to go out on the wire before the link is taken as not answering:
@@ -349,8 +350,9 @@ static void mculink_work(struct work_struct *work)
 
 /*
  * With debugfs, every transfer from binding is kept until MCULINK_FIRST of them are: when it
- * ended, its number, whether it went, what was sent in the bytes the kinds' written frames
- * are told apart by, and the whole reply, check or no check. The node's own queue holds the
+ * ended, its number, whether it went, one flag for what was sent (whether it was all
+ * zeros), and the whole reply, check or no check. A realignment's partial transfer is not
+ * recorded. The node's own queue holds the
  * latest 64 good replies and the program opens it seconds after binding, so how a
  * microcontroller answers in its first seconds is seen nowhere else.
  *
@@ -976,13 +978,12 @@ static void mculink_remove(struct spi_device *spi)
 
 /*
  * The system is going down (a restart, a kexec, a halt or a power-off): the link stops at a
- * frame's end, so no transfer is cut part way by the reset or the next kernel. A cut frame
- * leaves the microcontroller's serial port that many bits out of step, and it keeps the slip
- * until its standby supply goes (seen on the unit: the power controller 6 bits and the panel
- * 3 bits out after restarts). The power controller's link and the mixer's keep running at a
- * power-off: the mixer's standby request, then the
- * last frame is sent on it after this, and the controller closes its mute itself, 310 ms
- * before it takes the supply away.
+ * frame's end, so no transfer is cut part way by the reset or the next kernel. The slips
+ * seen on the unit after restarts (the power controller 6 bits, the panel 3) have no
+ * established cause: both firmwares frame a transfer by the chip select and throw a cut one
+ * away at the next arming (panel.md). The power controller's link and the mixer's keep
+ * running at a power-off: the mixer's standby request, then the last frame, are sent after
+ * this, and the controller closes its mute itself, 310 ms before it takes the supply away.
  */
 static void mculink_shutdown(struct spi_device *spi)
 {
