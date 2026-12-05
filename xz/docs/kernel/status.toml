@@ -270,7 +270,7 @@ estimate = 1
 
 [[task]]
 id = "kernel.log-warnings"
-title = "The kernel log on the unit has no line at warning level or above: read on the utility variant of key a897c633fe69 it has twelve (two usb_phy_generic dummy-supply lines, a bad erase block, six imx-drm lines about a pixel format with alpha and no blend mode, the L2 cache's, the Ethernet driver's invalid-address line before an address is given, and kernel memory protection not selected); each is settled as fixed in the tree or configuration, or stated as expected with its reason. busybox's dmesg has no -l: read with dmesg -r and the level prefix. One more appears only when someone reads an SSI's regmap file in debugfs (fsl-ssi-dai: using zero-initialized flat cache): the reader's doing, not the boot's"
+title = "The kernel log on the unit has no line at warning level or above: read on the utility variant of key a897c633fe69 it has twelve (two usb_phy_generic dummy-supply lines, a bad erase block, six imx-drm lines about a pixel format with alpha and no blend mode (gone from key b430ae7172f1 on: the planes say how their alpha is blended; not yet read again on the unit), the L2 cache's, the Ethernet driver's invalid-address line before an address is given, and kernel memory protection not selected); each is settled as fixed in the tree or configuration, or stated as expected with its reason. busybox's dmesg has no -l: read with dmesg -r and the level prefix. One more appears only when someone reads an SSI's regmap file in debugfs (fsl-ssi-dai: using zero-initialized flat cache): the reader's doing, not the boot's"
 state = "todo"
 phase = "bring-up"
 estimate = 2
@@ -312,7 +312,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.emu-cases"
-title = "The kernel's own emulator cases, granular, one property each, run on every key before it is handed to zlktr-xz (the owner's decision, 2026-11-22): the harness in xz/tests/emu (outside the key), a test initramfs of our own, the far ends driven by the case; notes/emu-cases.md. Built: 66 cases, `uv run --project xz xzemu KEY`; on key 667da93315fd, 65 passed and boot.log-clean failed (kernel.log-warnings). Not built: wdt.boot-handover (kernel.emu-boot-handover)"
+title = "The kernel's own emulator cases, granular, one property each, run on every key before it is handed to zlktr-xz (the owner's decision, 2026-11-22): the harness in xz/tests/emu (outside the key), a test initramfs of our own, the far ends driven by the case; notes/emu-cases.md. Built: 68 cases, `uv run --project xz xzemu KEY`; on key b430ae7172f1, 67 passed and boot.log-clean failed (kernel.log-warnings). Not built: wdt.boot-handover (kernel.emu-boot-handover)"
 state = "done"
 session = "linux"
 phase = "bring-up"
@@ -327,7 +327,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.flip-early"
-title = "A page flip's event can go out one refresh before the IPU takes the new buffer: for a plane without the PRE, ipu_plane_atomic_update_pending always reports nothing pending (upstream's comment accepts the race), and under PREEMPT_RT the end-of-frame handler is a thread, so a frame's end that falls during the plane update's register writes can have its event armed by the commit before the handler runs. Seen on the emulator by zlktr-xz's screen session (1 flip in 150: event 427 us after the flip, the panel's count two on instead of three). Fix: report the update pending while the selected buffer's IDMAC buffer-ready bit is still set. Not urgent: zlktr-xz's driver uses three buffers in turn"
+title = "A page flip's event on the unit's IPU. The event could go out one refresh before the IPU took the new buffer (the end-of-frame handler, a thread under PREEMPT_RT, running late after a flip that followed its frame's end; seen by zlktr-xz's screen session as 1 flip in 150 on the emulator). Changed: for a plane without the PRE the driver reports the update pending while a buffer-ready bit of the plane's channel stands, so the event waits for the frame's end that takes the buffer. Shown on the emulator by display.flip-taken, which makes the race: on key 667da93315fd 20 of 20 held flips early, on key b430ae7172f1 none. To show on the unit: the same reading there (xzt flips reads the IPU's ready bits through /dev/mem on the utility variant): the bit clear at every event, the IPU clearing it at the frame's end as the machine's model does, and no flip_done time-out in the log. zlktr-xz's screen keeps its three buffers and its twice-shown wait until then"
 state = "todo"
 phase = "bring-up"
 estimate = 2

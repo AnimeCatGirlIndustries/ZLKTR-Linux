@@ -373,7 +373,7 @@ The full option lists, and why each is there, are in the kernel spec's
 | the build's own checks | every fragment option in the final configuration; the same compiler in every variant | `xz/build.sh` |
 | `xz/tests/test_store.py` | the store with a stand-in build, no container and no kernel: publishing once, the consumer's checks, refusing a dirty tree, the per-variant trees, a tooling change keeping the key | `uv run --project xz pytest -q xz/tests` |
 | `xz/pads.py --check` | the tree's pins against the stock pad table | by hand |
-| the kernel's emulator cases | one property each, 66 of them: the boot and the tree, every device bound, the release variant's drivers and every variant's configuration (without booting), the microcontroller links and the power controller, NAND with its correction and the chip's faults, the SoC's fuses, temperature, power domain, timers and tracing, the watchdog, a panic, both power-offs, the recovery kernel's console kept, the display, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. A key's utility and recovery kernels on xz-emu's machine with a test root built here (BusyBox and `xz/tests/emu/guest/xzt.zig`), the far ends driven by the cases ([emu-cases](kernel/notes/emu-cases.md)) | `uv run --project xz xzemu KEY`, before every hand-over |
+| the kernel's emulator cases | one property each, 68 of them: the boot and the tree, every device bound, the release variant's drivers and every variant's configuration (without booting), the microcontroller links and the power controller, NAND with its correction and the chip's faults, the SoC's fuses, temperature, power domain, timers and tracing, the watchdog, a panic, both power-offs, the recovery kernel's console kept, the display, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. A key's utility and recovery kernels on xz-emu's machine with a test root built here (BusyBox and `xz/tests/emu/guest/xzt.zig`), the far ends driven by the cases ([emu-cases](kernel/notes/emu-cases.md)) | `uv run --project xz xzemu KEY`, before every hand-over |
 
 Before a key is handed over its emulator cases pass, or the hand-over names each failure and
 its reason ([AGENTS.md](../../AGENTS.md), "How a kernel change lands").
@@ -411,8 +411,9 @@ the detail and the task.
 - **Audio:** the unknowns are in the [Audio](#audio) section and the audio spec's Gaps.
 - **Display:** the backlight's levels follow the schematic and the LED driver's datasheet, and
   have not been looked at on the unit since the tree's table was turned over
-  (`kernel.backlight`). A page flip's event can go out one
-  refresh early (`kernel.flip-early`). Twelve kernel log lines at warning level or above were
+  (`kernel.backlight`). A page flip's event no longer goes
+  out a refresh early on the emulator; that is not yet shown on the unit's IPU
+  (`kernel.flip-early`). Twelve kernel log lines at warning level or above were
   read on the unit, and the task is to clear them (`kernel.log-warnings`).
 - **The tree's `ASSUMED` entries:** the glass size, the backlight enable pulse, the panel
   controller's request-line polarity, and which PMIC rails are used (`kernel.dts-assumptions`).

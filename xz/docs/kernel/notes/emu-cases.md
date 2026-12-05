@@ -145,12 +145,20 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
-## On key 667da933
+## On key b430ae71
 
-`667da93315fd…` (commit `7bcec09f`), 2026-12-03, every case, on xz-emu's QEMU build of that day:
-65 passed and 1 failed in 166 s, the host's load 1.7 at the start. The failure is
-`boot.log-clean`: eight lines at warning or above. Seven are of the kinds `kernel.log-warnings`
-names from the unit (the L2 cache's aux control, two `usb_phy_generic` dummy supplies, three
-`imx-drm` planes with alpha and no blend mode, kernel memory protection not selected); the eighth
-is `ci_hdrc ci_hdrc.0: no supported roles`, from the ChipIdea controller whose device port the
-machine does not model (`drivers.bound` lists it). That task settles them.
+`b430ae7172f1…` (the key of commit `b779ab50`; built before that commit was rebased onto the
+branch, from the same inputs), 2026-12-04, every case, on xz-emu's QEMU build of that day: 67 passed and 1 failed in 171 s,
+the host's load 2.7 at the start. The failure is `boot.log-clean`: five lines at warning or
+above. Four are of the kinds `kernel.log-warnings` names from the unit (the L2 cache's aux
+control, two `usb_phy_generic` dummy supplies, kernel memory protection not selected); the
+fifth is `ci_hdrc ci_hdrc.0: no supported roles`, from the ChipIdea controller whose device
+port the machine does not model (`drivers.bound` lists it). That task settles them. The three
+`imx-drm` lines of key `667da93315fd` (planes with alpha and no blend mode) are gone: the
+planes have the property.
+
+The two cases new on this key: `display.flip-taken`, none of 20 held flips early and none of
+20 at rest, a held flip done 14.4 to 15.0 ms after it was asked (the frame 16.24 ms), where
+on key `667da93315fd` all 20 held flips were early, done 8.0 to 9.3 ms after; and
+`backlight.levels`, level 89 a sample of 846 of 1320, level 248 of 0, level 10 of 1266, level
+0 the PWM off and the enable line low.
