@@ -223,16 +223,16 @@ def link_gated_idle(ctx):
 @case("link.zeros-first")
 def link_zeros_first(ctx):
     """Zeros of the longer length until the first write, then the written frame on every
-    transfer."""
+    transfer (the power controller is never sent zeros: power.starting-frame)."""
     f = facts(ctx)
     m = ctx.m
-    pw = f["power"]["wire"]
-    # the power controller's model hands on a period's bytes only when they differ from the
+    pw = f["panel"]["wire"]
+    # a polled microcontroller's model hands on a period's bytes only when they differ from the
     # period before: a frame stands on its link before the rebind, so the zeros after it show
-    m.out(f"xzt link write power {frame_of(f['power']['write'], 0x01).hex()}")
+    m.out(f"xzt link write panel {frame_of(f['panel']['write'], 0x01).hex()}")
     time.sleep(0.2)
     m.drain()
-    rebind(ctx, "mixer", "power")
+    rebind(ctx, "mixer", "panel")
     w = f["mixer"]["wire"]
     m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", b"\x10")))
     first = m.recv("mixer", w)
@@ -242,17 +242,17 @@ def link_zeros_first(ctx):
     second = m.recv("mixer", w)
     m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", b"\x12")))
     third = m.recv("mixer", w)
-    power_first = m.recv("power", pw)
-    pframe = frame_of(f["power"]["write"], 0x40)
-    m.out(f"xzt link write power {pframe.hex()}")
-    power_then = m.recv("power", pw)
-    rebind(ctx, "mixer", "power")
+    power_first = m.recv("panel", pw)
+    pframe = frame_of(f["panel"]["write"], 0x40)
+    m.out(f"xzt link write panel {pframe.hex()}")
+    power_then = m.recv("panel", pw)
+    rebind(ctx, "mixer", "panel")
     m.drain()
     padded = frame + bytes(w - len(frame))
     ok = first == bytes(w) and sent.startswith("sent") and second == padded and third == padded \
         and power_first == bytes(pw) and power_then == pframe + bytes(pw - len(pframe))
     return ok, (f"mixer: the first transfer {w} bytes, all zero: {first == bytes(w)}; after a write of {len(frame)} the next two transfers "
-                f"each the frame: {second == padded}, {third == padded}; power: zeros of {pw} first: {power_first == bytes(pw)}, "
+                f"each the frame: {second == padded}, {third == padded}; panel: zeros of {pw} first: {power_first == bytes(pw)}, "
                 f"then the written frame: {power_then[:len(pframe)] == pframe}")
 
 
@@ -357,18 +357,18 @@ def link_send_polled(ctx):
     """A frame for a polled device goes out with its next transfer and stays."""
     m = ctx.m
     f = facts(ctx)
-    rebind(ctx, "power")
+    rebind(ctx, "panel")
     time.sleep(0.2)
     m.drain()
-    frame = frame_of(f["power"]["write"], 0x55)
-    m.out(f"xzt link write power {frame.hex()}")
-    out = m.recv("power", f["power"]["wire"])
+    frame = frame_of(f["panel"]["write"], 0x55)
+    m.out(f"xzt link write panel {frame.hex()}")
+    out = m.recv("panel", f["panel"]["wire"])
     time.sleep(0.5)
-    recs = first_records(ctx, "power")
+    recs = first_records(ctx, "panel")
     flags = [r[4] for r in recs if r[3]]
     turned = flags.index(1) if 1 in flags else len(flags)
     after = flags[turned:]
-    rebind(ctx, "power")
+    rebind(ctx, "panel")
     m.drain()
     ok = out[:len(frame)] == frame and len(after) >= 10 and all(after)
     return ok, (f"the frame on the next transfer: {out[:len(frame)] == frame}; then {len(after)} transfers in the driver's record, "
@@ -398,27 +398,28 @@ def link_ready_timeout(ctx):
     """A line that never comes is "not answering" after 500 ms, and other devices go on."""
     m = ctx.m
     f = facts(ctx)
-    rebind(ctx, "jog-l", "power")
+    rebind(ctx, "jog-l", "panel")
     time.sleep(0.2)
     m.drain()
     bg = Background(ctx, "xzt link read jog-l 2 2500")
     time.sleep(0.4)
     written = float(m.out(f"cut -d' ' -f1 /proc/uptime; xzt link write jog-l {frame_of(f['jog-l']['write'], 0x10).hex()} > /dev/null").split()[0])
     time.sleep(0.2)
-    pframe = frame_of(f["power"]["write"], 0x77)
-    m.out(f"xzt link write power {pframe.hex()}")
-    power = m.recv("power", f["power"]["wire"], timeout=1)
+    pframe = frame_of(f["panel"]["write"], 0x77)
+    m.out(f"xzt link write panel {pframe.hex()}")
+    power = m.recv("panel", f["panel"]["wire"], timeout=1)
     _, out = bg.join()
     recs = records(out)
     m.send("jog-l", on_wire(ctx, "jog-l", reply(ctx, "jog-l")))
     time.sleep(0.2)
-    rebind(ctx, "jog-l", "power")
+    rebind(ctx, "jog-l", "panel")
     m.drain()
+    at_rest(ctx)
     late = [r for r in recs if r[0] == "state" and r[1] == 1]
     after = late[0][4] / 1e9 - written if late else None
     ok = bool(late) and late[0][2] == 1 and 0.48 <= after <= 1.0 and power[:len(pframe)] == pframe
     return ok, (f"jog-l: not answering, reason {late[0][2] if late else '-'}, {after if after is None else round(after, 3)} s after the write "
-                f"(the machine's clock, the write's time read 10 ms coarse); power's frame went out meanwhile: {power[:len(pframe)] == pframe}")
+                f"(the machine's clock, the write's time read 10 ms coarse); the panel's frame went out meanwhile: {power[:len(pframe)] == pframe}")
 
 
 @case("link.writable")

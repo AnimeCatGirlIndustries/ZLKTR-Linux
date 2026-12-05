@@ -5,22 +5,47 @@ import re
 import time
 
 from . import case
-from .links import Background, at_rest, facts, power_reply, rebind, stamp
+from .links import Background, at_rest, facts, first_records, power_reply, rebind, stamp
 
 SWITCH = "/sys/class/misc/mcu-power/switch"
 EV_KEY, KEY_POWER = 1, 116
 
 
 def frames(ctx):
-    """The outputs call's two frames, as the key's link.zig holds them, with their check: what
-    the far end must see."""
+    """Stock's two frames as the key's link.zig keeps them for its tests, with their check, and
+    the starting frame composed here from the spec's fields: what the far end must see."""
     text = ctx.source("drivers/misc/mculink/link.zig").decode()
     got = {}
-    for name in ("power_running", "power_wound_down"):
-        body = re.search(rf"pub const {name} = \[_\]u8\{{(.*?)\}};", text, re.S)[1]
+    for name in ("stock_running", "stock_wound_down"):
+        body = re.search(rf"const {name} = \[_\]u8\{{(.*?)\}};", text, re.S)[1]
         data = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", body))
         got[name] = stamp(data + bytes(4))
+    got["starting"] = compose(DARK, DARK, 0, 0)
     return got
+
+
+# a deck's lights dark, as stock sends them: level 1 in every fourth of the 48 levels
+DARK = (bytes(3) + b"\x01") * 12 + bytes(4)
+UNMUTE_AT, STANDBY_LIGHT_AT, LEVEL_AT = 109, 104, 105
+
+
+def compose(left, right, unmute, standby_light):
+    """The power controller's frame from its fields (the mculink spec, "The power controller's
+    protocol")."""
+    f = bytearray(116)
+    f[0:52], f[52:104] = left, right
+    f[STANDBY_LIGHT_AT], f[LEVEL_AT], f[UNMUTE_AT] = standby_light, 0x80, unmute
+    return stamp(bytes(f))
+
+
+def state_hex(left, right, unmute, standby_light, reserved=b"\0\0"):
+    return (left + right + bytes([unmute, standby_light]) + reserved).hex()
+
+
+def muted(frame):
+    """A frame the power controller accepts that does not ask for the mute's release, with
+    neither the update's nor the power-down's byte."""
+    return len(frame) == 116 and stamp(frame) == frame and frame[UNMUTE_AT] == 0 and frame[110] == 0 and frame[111] == 0
 
 
 def switch_node(ctx):
@@ -74,11 +99,40 @@ def power_switch_key(ctx):
     return ok, f"{node}: switched off, key events {keys(off)}; switched on, {keys(on)}"
 
 
+@case("power.starting-frame")
+def power_starting_frame(ctx):
+    """From its first transfer after binding the power controller is sent a frame it accepts
+    that does not ask for the mute's release, the lights dark; never zeros."""
+    m = ctx.m
+    f = frames(ctx)
+    wire = facts(ctx)["power"]["wire"]
+    # the model hands on a period's bytes only when they differ from the period before: the
+    # running frame stands before the rebind, so the first frame after it shows
+    bg = Background(ctx, "xzt outputs /dev/mcu-power w up 400")
+    time.sleep(0.2)
+    m.drain()
+    rebind(ctx, "power")
+    first = m.recv("power", wire)
+    bg.join()
+    time.sleep(0.4)
+    more = m.recv("power", wire, timeout=0.3)
+    recs = first_records(ctx, "power")
+    sent = [r[4] for r in recs if r[3]]
+    rebind(ctx, "power")
+    m.drain()
+    at_rest(ctx)
+    ok = muted(first) and first == f["starting"] and more == b"" and len(sent) >= 10 and all(sent)
+    return ok, (f"the first frame on the wire after binding: its check passes and byte 109 is 00: {muted(first)}; it is the starting frame "
+                f"(stock's dark lights): {first == f['starting']}; nothing else follows it: {more == b''}; "
+                f"the driver's record: {sum(sent)} of the first {len(sent)} transfers carried a frame, none zeros")
+
+
 @case("power.outputs")
 def power_outputs(ctx):
-    """The outputs call puts the running and wound-down frames on the link, and reads back
-    what was last asked; it wants a node open for writing, a value of 0 or 1, and the power
-    controller's node."""
+    """The outputs call: up is stock's settled frame and returns once it is on the wire; down
+    is the starting frame and returns once it has stood for the guard; it reads back the mute
+    field; it wants a node open for writing, a value of 0 or 1, and the power controller's
+    node. A frame written to the node is refused."""
     m = ctx.m
     f = frames(ctx)
     wire = facts(ctx)["power"]["wire"]
@@ -86,20 +140,91 @@ def power_outputs(ctx):
     time.sleep(0.2)
     m.drain()
     fresh = m.out("xzt outputs /dev/mcu-power r get")
-    m.out("xzt outputs /dev/mcu-power w up")
+    bg = Background(ctx, "xzt outputs /dev/mcu-power w up-wait 600")
     up = m.recv("power", wire)
+    time.sleep(0.1)
     state_up = m.out("xzt outputs /dev/mcu-power r get")
-    m.out("xzt outputs /dev/mcu-power w down")
+    _, took_up = bg.join()
+    # that program has closed the node: see power.node-closed. Down, from up, by one holder:
+    m.drain()
+    bg = Background(ctx, "(exec 3>/dev/mcu-power; xzt outputs /dev/mcu-power w up-wait; xzt outputs /dev/mcu-power w down; xzt outputs /dev/mcu-power r get; xzt outputs /dev/mcu-power w down-wait; xzt outputs /dev/mcu-power r get)")
+    up2 = m.recv("power", wire)
     down = m.recv("power", wire)
-    state_down = m.out("xzt outputs /dev/mcu-power r get")
+    _, took = bg.join()
+    t = took.split()
+    # "ok MS" up, "ok MS" down, "ok V" at once, "ok MS" down-wait, "ok V" after it
+    at_once, ms_down, state_down = (t[5], int(t[7]), "ok " + t[9]) if len(t) == 10 else ("?", -1, "?")
+    ms_up = int(took_up.split()[1]) if took_up.startswith("ok ") else -1
     refusals = [m.out("xzt outputs /dev/mcu-power r up"), m.out("xzt outputs /dev/mcu-power w 2"),
-                m.out("xzt outputs /dev/mcu-panel w up")]
+                m.out("xzt outputs /dev/mcu-panel w up"), m.out(f"xzt link write power {bytes(116).hex()}").split()[0],
+                m.out(f"xzt link write power {f['stock_running'].hex()}").split()[0]]
     rebind(ctx, "power")
     m.drain()
     at_rest(ctx)
-    ok = fresh == "ok -1" and up == f["power_running"] and state_up == "ok 1" and down == f["power_wound_down"] \
-        and state_down == "ok 0" and refusals == ["EBADF", "EINVAL", "ENOTTY"]
-    return ok, (f"after binding: {fresh}; up: the running frame on the link {up == f['power_running']}, reads {state_up}; "
-                f"down: the wound-down frame {down == f['power_wound_down']}, reads {state_down}; "
-                f"read-only, 2, on the panel's node: {refusals}")
+    ok = fresh in ("ok 0", "ok 2") and up == f["stock_running"] and up2 == up and state_up == "ok 3" and down == f["starting"] \
+        and at_once == "0" and state_down == "ok 2" and 0 <= ms_up < 100 and 300 <= ms_down < 500 \
+        and refusals == ["EBADF", "EINVAL", "ENOTTY", "EOPNOTSUPP", "EOPNOTSUPP"]
+    return ok, (f"after binding: {fresh}; up: stock's settled frame on the link {up == f['stock_running']}, reads {state_up}, the call took {ms_up} ms; "
+                f"down: the starting frame {down == f['starting']}, reads {at_once} at once and {state_down} after the waiting call, which took {ms_down} ms (the guard is 310); "
+                f"read-only, 2, on the panel's node, a written frame of zeros, a written frame with its check: {refusals}")
 
+
+@case("power.state")
+def power_state(ctx):
+    """The state call composes the frame from its fields: the lights where they belong, the
+    standby light, the mute's request, stock's level; stock's wound-down frame is the dark
+    lights with the request; a reserved byte or a value out of range is refused."""
+    m = ctx.m
+    f = frames(ctx)
+    wire = facts(ctx)["power"]["wire"]
+    rebind(ctx, "power")
+    time.sleep(0.2)
+    m.drain()
+    left, right = bytes(range(1, 53)), bytes(range(101, 153))
+    bg = Background(ctx, f"(exec 3>/dev/mcu-power; xzt power /dev/mcu-power w {state_hex(left, right, 0, 1)}; sleep 0.3; "
+                         f"xzt power /dev/mcu-power r get; xzt power /dev/mcu-power w {state_hex(DARK, DARK, 1, 0)}; sleep 0.3; "
+                         f"xzt outputs /dev/mcu-power w down; xzt power /dev/mcu-power r get)")
+    own = m.recv("power", wire)
+    wound = m.recv("power", wire)
+    down = m.recv("power", wire)
+    _, out = bg.join()
+    lines = out.split()
+    refusals = [m.out(f"xzt power /dev/mcu-power w {state_hex(DARK, DARK, 2, 0)}"), m.out(f"xzt power /dev/mcu-power w {state_hex(DARK, DARK, 0, 0, bytes([0, 1]))}"),
+                m.out(f"xzt power /dev/mcu-power r {state_hex(DARK, DARK, 0, 0)}"), m.out(f"xzt power /dev/mcu-panel w {state_hex(DARK, DARK, 0, 0)}")]
+    rebind(ctx, "power")
+    m.drain()
+    at_rest(ctx)
+    # after the program's own state, the outputs call moves the mute's field alone
+    ok = own == compose(left, right, 0, 1) and wound == f["stock_wound_down"] and down == compose(DARK, DARK, 0, 0) \
+        and len(lines) >= 5 and lines[1] == state_hex(left, right, 0, 1) and lines[-1] == state_hex(DARK, DARK, 0, 0) \
+        and refusals == ["EINVAL", "EINVAL", "EBADF", "ENOTTY"]
+    return ok, (f"lights, the standby light, no request: composed as the spec says {own == compose(left, right, 0, 1)}; dark lights with the request "
+                f"is stock's wound-down frame {wound == f['stock_wound_down']}; read back {len(lines) >= 2 and lines[1] == state_hex(left, right, 0, 1)}; "
+                f"unmute 2, a reserved byte, read-only, the panel's node: {refusals}")
+
+
+@case("power.node-closed")
+def power_node_closed(ctx):
+    """When the last file open for writing on the node is closed, by a stop or by a program
+    killed, the starting frame stands again."""
+    m = ctx.m
+    f = frames(ctx)
+    wire = facts(ctx)["power"]["wire"]
+    rebind(ctx, "power")
+    time.sleep(0.2)
+    m.drain()
+    bg = Background(ctx, "xzt outputs /dev/mcu-power w up 300")
+    up = m.recv("power", wire)
+    after_exit = m.recv("power", wire, timeout=2)
+    bg.join()
+    m.out("xzt outputs /dev/mcu-power w up 60000 > /dev/null 2>&1 & echo $! > /tmp/holder; sleep 0.3")
+    up2 = m.recv("power", wire)
+    m.out("kill -9 $(cat /tmp/holder)")
+    after_kill = m.recv("power", wire, timeout=2)
+    state = m.out("xzt outputs /dev/mcu-power r get")
+    rebind(ctx, "power")
+    m.drain()
+    at_rest(ctx)
+    ok = up == f["stock_running"] and after_exit == f["starting"] and up2 == up and after_kill == f["starting"] and state in ("ok 0", "ok 2")
+    return ok, (f"up, then the program exits: the starting frame {after_exit == f['starting']}; up, then the program is killed: "
+                f"the starting frame {after_kill == f['starting']}; the mute field reads {state}")

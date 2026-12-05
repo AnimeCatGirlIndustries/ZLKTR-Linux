@@ -20,7 +20,13 @@
 //!                                         each when poll says writable (bytes 0-1 its number),
 //!                                         another thread reading the node all the while:
 //!                                         "written W refused R read F"
-//!   xzt outputs NODE r|w get|up|down|N    the outputs call: "ok", "ok V" or the error's name
+//!   xzt outputs NODE r|w get|up|down|up-wait|down-wait|N [HOLD]  the outputs call (-wait: the
+//!                                         one that returns when in effect): "ok MS" (how long the call
+//!                                         took), "ok V" for get, or the error's name; the node
+//!                                         is then kept open HOLD ms
+//!   xzt power NODE r|w get|HEX [HOLD]     the power controller's state call: get prints the
+//!                                         108 bytes; HEX sets them: "ok" or the error's name;
+//!                                         the node is then kept open HOLD ms
 //!   xzt uevents MS PREFIX                 the kernel's device events whose DEVNAME starts
 //!                                         with PREFIX: "ACTION SUBSYSTEM DEVNAME" each
 //!   xzt input PATH MS                     an input device's events: "TYPE CODE VALUE" each
@@ -210,6 +216,7 @@ fn errName(e: c_int) []const u8 {
         74 => "EBADMSG",
         77 => "EBADFD",
         86 => "ESTRPIPE",
+        95 => "EOPNOTSUPP",
         110 => "ETIMEDOUT",
         117 => "EUCLEAN",
         else => "E?",
@@ -477,7 +484,17 @@ fn linkSequence(label: [*:0]const u8, len: usize, count: u32) u8 {
 const IOC_OUTPUTS: c_ulong = 0x4004d801;
 const IOC_OUTPUTS_STATE: c_ulong = 0x8004d802;
 
-fn outputs(path: [*:0]const u8, mode: [*:0]const u8, what: [*:0]const u8) u8 {
+const IOC_OUTPUTS_WAIT: c_ulong = 0x4004d805;
+const IOC_POWER_SET: c_ulong = 0x406cd803;
+const IOC_POWER_GET: c_ulong = 0x806cd804;
+
+fn hold(ms: i64) void {
+    if (ms <= 0) return;
+    const ts = Timespec{ .sec = @divTrunc(ms, 1000), .nsec = @intCast(@mod(ms, 1000) * 1_000_000) };
+    _ = C.__clock_nanosleep_time64(CLOCK_MONOTONIC, 0, &ts, null);
+}
+
+fn outputs(path: [*:0]const u8, mode: [*:0]const u8, what: [*:0]const u8, hold_ms: i64) u8 {
     const fd = C.open(path, if (eql(mode, "w")) O_WRONLY else O_RDONLY);
     if (fd < 0) return fail("open {s}", .{errName(errno())});
     var v: i32 = 0;
@@ -485,11 +502,33 @@ fn outputs(path: [*:0]const u8, mode: [*:0]const u8, what: [*:0]const u8) u8 {
         if (C.ioctl(fd, IOC_OUTPUTS_STATE, &v) < 0) return fail("{s}", .{errName(errno())});
         say("ok {d}\n", .{v});
     } else {
-        v = if (eql(what, "up")) 1 else if (eql(what, "down")) 0 else num(i32, what);
-        if (C.ioctl(fd, IOC_OUTPUTS, &v) < 0) return fail("{s}", .{errName(errno())});
+        const wait = eql(what, "up-wait") or eql(what, "down-wait");
+        v = if (eql(what, "up") or eql(what, "up-wait")) 1 else if (eql(what, "down") or wait) 0 else num(i32, what);
+        const t0 = now();
+        if (C.ioctl(fd, if (wait) IOC_OUTPUTS_WAIT else IOC_OUTPUTS, &v) < 0) return fail("{s}", .{errName(errno())});
+        say("ok {d}\n", .{@divTrunc(now() - t0, 1_000_000)});
+    }
+    flush();
+    hold(hold_ms);
+    return 0;
+}
+
+fn powerState(path: [*:0]const u8, mode: [*:0]const u8, what: [*:0]const u8, hold_ms: i64) u8 {
+    const fd = C.open(path, if (eql(mode, "w")) O_WRONLY else O_RDONLY);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var state: [108]u8 = undefined;
+    if (eql(what, "get")) {
+        if (C.ioctl(fd, IOC_POWER_GET, &state) < 0) return fail("{s}", .{errName(errno())});
+        hex(&state);
+        say("\n", .{});
+    } else {
+        const len = unhex(std.mem.span(what), &state) orelse return fail("bad hex", .{});
+        if (len != state.len) return fail("not 108 bytes", .{});
+        if (C.ioctl(fd, IOC_POWER_SET, &state) < 0) return fail("{s}", .{errName(errno())});
         say("ok\n", .{});
     }
     flush();
+    hold(hold_ms);
     return 0;
 }
 
@@ -1132,7 +1171,8 @@ pub fn main(init: std.process.Init.Minimal) u8 {
         if (eql(what, "second")) return linkSecond(label);
         if (eql(what, "sequence") and rest.len == 4) return linkSequence(label, num(usize, rest[2]), num(u32, rest[3]));
     }
-    if (eql(verb, "outputs") and rest.len == 3) return outputs(rest[0], rest[1], rest[2]);
+    if (eql(verb, "outputs") and (rest.len == 3 or rest.len == 4)) return outputs(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
+    if (eql(verb, "power") and (rest.len == 3 or rest.len == 4)) return powerState(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
     if (eql(verb, "uevents") and rest.len == 2) return uevents(num(i64, rest[0]), rest[1]);
     if (eql(verb, "input") and rest.len == 2) return input(rest[0], num(i64, rest[1]));
     if (eql(verb, "spi") and rest.len == 3) return spi(rest[0], num(u32, rest[1]), rest[2]);
