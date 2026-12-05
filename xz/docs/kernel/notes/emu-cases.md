@@ -200,7 +200,9 @@ load 5.1 at the start; on `v20261205-4` (`b8f5d2a`) before it, the same in 327 s
 
 On the unit, the key's utility kernel by kexec, 2026-12-05: at 89 s the PMIC's VGEN1, 2, 3, 4
 and 6 disabled and the rest on, the five links counting with no error, both sound streams
-running, Ethernet up, the USB-A hub present, the flash volumes mounted, the deck program running.
+running, Ethernet up, the USB-A hub present, the flash volumes mounted, the deck program running. Then a warm restart
+through the loader with those five rails off: the loader fetched the image by TFTP and the kernel
+came up the same, the rails off again by 53 s, the log's one line at warning level the chip's bad block.
 
 The same cases on that key and `v20261205-4` with the host's load 15.2 at the start: 71 passed and 4
 failed in 390 s, all four by time: `link.polled-rate` (551 and 576 transfers in 1125 periods,
