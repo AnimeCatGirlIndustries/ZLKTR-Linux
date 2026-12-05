@@ -85,7 +85,7 @@ What the tree describes:
 | Sound | a `simple-audio-card` with two links to the DSP, the audio mux and both SSIs ([Audio](#audio)) |
 | Display | IPU1, the LDB's channel 0, an LVDS panel and a PWM backlight ([The display](#the-display)) |
 | Touch | a TSC2007 touch controller at 0x48 on I2C3 |
-| USB | host 1 with the USB-A hub, released over I2C1 at 0x44; two of the tree's three GPIO hogs hold the hub's and the first redriver's resets high; the OTG port as a USB device only |
+| USB | host 1 with the USB-A hub, released over I2C1 at 0x44; one of the tree's two GPIO hogs holds the hub's reset high (the redrivers are not fitted); the OTG port as a USB device only |
 | Ethernet | RMII with a fixed 100 Mbit full-duplex link to the board's switch, which has no driver; the third GPIO hog holds the switch's reset high |
 | LEDs | the twelve key LEDs as `gpio-leds`, named `xz:<name>`, off at boot; the two debug LEDs are not fitted and not described |
 | PMIC | a PF0100 on I2C2; by the schematic, the eight rails that feed something are always-on and the six that feed nothing (SW4, VGEN1 to VGEN4, VGEN6) are not |
@@ -425,8 +425,8 @@ the detail and the task.
   display's; the task is to clear them (`kernel.log-warnings`).
 - **The tree against the unit:** nothing in the tree is marked assumed any more; the panel
   controller's request line and the PMIC's rail use are settled from the firmware and the
-  schematic. Not yet seen on the unit: the five unused LDOs switched off, and whether the first
-  USB-A redriver is fitted (`kernel.dts-unit-checks`). Whether to scale the core rails with the
+  schematic. Seen on the unit: the five unused LDOs switched off, and the first USB-A redriver not
+  fitted (2026-12-05). Whether to scale the core rails with the
   CPU's speed is open.
 - **Never exercised on the unit:** the USB device side, the second USB-A port, both ports'
   over-current lines, and opening the watchdog. Whether the ramoops region survives the warm and

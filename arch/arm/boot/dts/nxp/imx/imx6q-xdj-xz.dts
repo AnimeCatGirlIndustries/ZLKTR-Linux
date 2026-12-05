@@ -894,14 +894,10 @@
  * (USB_RE1_xRST on gpio3_27, USB_RE2_xRST on gpio4_17) pulled down by 4.7k. The sheet draws
  * both redrivers not fitted, the data lines passing round them. The stock kernel raises the
  * hub's reset and pulses the first redriver's (low 50 us, then high); the second's is
- * commented out there and marked NC. Here the hub's and the first redriver's are simply
- * held high: unit (2026-11-16), the hub and a stick come up with them so.
- *
- * The first redriver's hog: the schematic (MAIN 10/15) draws IC1807 not fitted, its reset
- * net USB_RE1_xRST pulled to ground by R1865 (4.7k), so by the drawing the hog drives that
- * resistor and the capacitor at the empty place's reset pin, and nothing else. It stays
- * until a stick on jack 1 is shown working on the unit with the line low
- * (kernel.dts-unit-checks); then it goes.
+ * commented out there and marked NC. Here the hub's reset is held high; neither redriver's
+ * line is driven. unit (2026-12-05, key 8d19913a with this hog made output-low): a stick in
+ * jack 1 enumerated at high speed, was mounted and read with USB_RE1_xRST low, so the first
+ * redriver is not fitted, as drawn, and its line rests at its pull-down.
  *
  * gpio3_29 is a strap, "for judgment USB HUB IC", pulled down by 4.7k with a test point
  * (TP1501): how a board would say which hub part it carries. Nothing here reads it. The hub
@@ -970,13 +966,6 @@
 		gpios = <31 GPIO_ACTIVE_HIGH>;
 		output-high;
 		line-name = "usb-a-hub-rst";
-	};
-
-	usb-a-redriver1-reset-hog {
-		gpio-hog;
-		gpios = <27 GPIO_ACTIVE_HIGH>;
-		output-high;
-		line-name = "usb-a-redriver1-rst";
 	};
 };
 
