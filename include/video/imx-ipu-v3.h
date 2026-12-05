@@ -187,6 +187,9 @@ static inline int ipu_channel_alpha_channel(int ch_num)
 int ipu_map_irq(struct ipu_soc *ipu, int irq);
 int ipu_idmac_channel_irq(struct ipu_soc *ipu, struct ipuv3_channel *channel,
 		enum ipu_channel_irq irq);
+void ipu_idmac_clear_channel_irq(struct ipu_soc *ipu,
+				 struct ipuv3_channel *channel,
+				 enum ipu_channel_irq irq);
 
 #define IPU_IRQ_DP_SF_START		(448 + 2)
 #define IPU_IRQ_DP_SF_END		(448 + 3)

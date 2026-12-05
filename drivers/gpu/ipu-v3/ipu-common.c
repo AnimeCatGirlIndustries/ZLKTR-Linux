@@ -1085,6 +1085,22 @@ int ipu_idmac_channel_irq(struct ipu_soc *ipu, struct ipuv3_channel *channel,
 }
 EXPORT_SYMBOL_GPL(ipu_idmac_channel_irq);
 
+/*
+ * Forget a channel's interrupt that was latched while its line was masked. The
+ * IPU latches an interrupt whether or not its line is on, and the interrupt
+ * chip acknowledges one only as it delivers it: left latched, it is delivered
+ * when the line is unmasked, however long ago it happened.
+ */
+void ipu_idmac_clear_channel_irq(struct ipu_soc *ipu,
+				 struct ipuv3_channel *channel,
+				 enum ipu_channel_irq irq_type)
+{
+	unsigned int irq = irq_type + channel->num;
+
+	ipu_cm_write(ipu, BIT(irq % 32), IPU_INT_STAT(irq / 32));
+}
+EXPORT_SYMBOL_GPL(ipu_idmac_clear_channel_irq);
+
 static void ipu_submodules_exit(struct ipu_soc *ipu)
 {
 	ipu_smfc_exit(ipu);

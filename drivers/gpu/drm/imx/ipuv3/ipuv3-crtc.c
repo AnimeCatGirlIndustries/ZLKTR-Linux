@@ -11,6 +11,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/errno.h>
 #include <linux/export.h>
+#include <linux/irq.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
 
@@ -151,7 +152,14 @@ static void imx_drm_crtc_destroy_state(struct drm_crtc *crtc,
 static int ipu_enable_vblank(struct drm_crtc *crtc)
 {
 	struct ipu_crtc *ipu_crtc = to_ipu_crtc(crtc);
+	struct ipu_soc *ipu = dev_get_drvdata(ipu_crtc->dev->parent);
 
+	/*
+	 * A frame's end from while the interrupt was off is not one from now
+	 * on. Left latched it would be delivered at once and counted, and a
+	 * commit that has just armed its event would take it for its own.
+	 */
+	ipu_idmac_clear_channel_irq(ipu, ipu_crtc->plane[0]->ipu_ch, IPU_IRQ_EOF);
 	enable_irq(ipu_crtc->irq);
 
 	return 0;
@@ -460,6 +468,11 @@ static int ipu_drm_bind(struct device *dev, struct device *master, void *data)
 	}
 
 	ipu_crtc->irq = ipu_plane_irq(ipu_crtc->plane[0]);
+	/*
+	 * Switched off, the interrupt is masked at once: one that arrived while
+	 * it was only marked off would be delivered again when it is switched on.
+	 */
+	irq_set_status_flags(ipu_crtc->irq, IRQ_DISABLE_UNLAZY);
 	ret = devm_request_threaded_irq(ipu_crtc->dev, ipu_crtc->irq,
 					ipu_irq_frame_end, ipu_irq_handler,
 					IRQF_NO_THREAD | IRQF_NO_AUTOEN,
