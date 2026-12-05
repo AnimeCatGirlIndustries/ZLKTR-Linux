@@ -201,7 +201,7 @@ frame.
 is sent) or take them down (stock's wound-down frame), and read back what it last asked. The
 driver never sends either frame of its own accord, so a kernel with no program, recovery
 included, leaves the outputs muted. The numbers and errors are in
-[the outputs call](mculink/spec/README.md#the-outputs-call).
+[the outputs call](mculink/spec/README.md#the-power-controllers-calls).
 
 **The power switch.** Byte 27 of every good power reply is the switch. A change is logged and
 shown in the node's attribute `/sys/class/misc/mcu-power/switch` (`on`, `off`, or `unknown`

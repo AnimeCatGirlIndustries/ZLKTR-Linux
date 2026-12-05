@@ -140,7 +140,7 @@ through these links, as this kernel runs them, is out at the master output and t
 (xzii's record, 2026-11-20: heard on the unit by its owner). What had kept the outputs silent
 was the power controller's analogue mute, which is released by a frame on that
 microcontroller's link (today the program asks the link driver for it:
-[mculink](../../mculink/spec/README.md#the-outputs-call)), not by anything on the audio links.
+[mculink](../../mculink/spec/README.md#the-power-controllers-calls)), not by anything on the audio links.
 
 ### The wake from the device
 
