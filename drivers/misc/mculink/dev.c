@@ -63,17 +63,35 @@ struct mculink_kind {
 	u32 read_len;	/* the reply: what a frame record carries */
 	u32 write_len;	/* a frame the program writes */
 	u32 check_len;	/* bytes of the reply its check covers */
-	u32 period_ns;	/* polled every so often; 0: gated by its ready line */
+	u32 period_ns;	/* polled every so often; 0: written, or gated by its ready line */
+	u32 rearm_ns;	/* framed by its chip select: the least time from a transfer's end to
+			 * the next one's start, while its port arms again; 0: gated */
 	bool power;	/* the power controller: the power switch, the last frame */
 	u8 standby_byte0;	/* the mixer, a jog: byte 0 of a frame of zeros with the standby
 				 * request before the power goes; 0: no such request */
+	bool written;	/* transfers once for each frame written, never otherwise */
 };
 
+/*
+ * The power controller arms its port again 0.4 to 0.85 ms after its select goes high (its
+ * firmware, executed: vault runs/xz-linux/20261205-erp-zero-replies); a transfer begun sooner
+ * reads back zeros and its frame is not taken.
+ */
 static const struct mculink_kind kind_power = {
-	.read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * NSEC_PER_MSEC, .power = true,
+	.read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * NSEC_PER_MSEC,
+	.rearm_ns = NSEC_PER_MSEC, .power = true,
 };
+/*
+ * The panel microcontroller's port on this bus is its update port (the schematic's "For Update
+ * from i.MX"; panel.md): nothing on the deck needs a transfer on it, so it is written, never
+ * polled. Its firmware reads the select once per scan tick (at least 120 us apart, up to 144 us
+ * in the firmware harness), arms the port at the third high reading after a low one and
+ * enables it at the fourth: 0.55 ms at the latest in the harness, up to 1 ms in stock's trace
+ * (vault runs/xz-linux/20261206-panel-cs-sampling). Twice that. The select's least low time,
+ * so that a reading sees it, is the tree's spi-cs-hold-delay-ns.
+ */
 static const struct mculink_kind kind_panel = {
-	.read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * NSEC_PER_MSEC,
+	.read_len = 20, .write_len = 20, .check_len = 16, .rearm_ns = 2 * NSEC_PER_MSEC, .written = true,
 };
 static const struct mculink_kind kind_mixer = {
 	.read_len = 56, .write_len = 96, .check_len = 52, .standby_byte0 = 0xa0,
@@ -166,7 +184,7 @@ void mculink_link_realigned(u32 index, bool ok, u64 after);
 
 struct mculink_dev {
 	struct spi_device *spi;		/* NULL: the slot is free */
-	struct gpio_desc *line;		/* the ready line; NULL on a polled device */
+	struct gpio_desc *line;		/* the ready line; NULL on a polled or a written device */
 	int irq;
 	struct input_dev *key;		/* the power switch; NULL but on the power controller */
 	u32 index;
@@ -191,12 +209,12 @@ struct mculink_dev {
 	atomic64_t edge_ns;		/* when the line was asserted, until a transfer takes it */
 	atomic_t asserts;		/* asserting edges of the line seen, ever */
 	int asserts_at_transfer;	/* that count just before the last transfer began */
-	struct work_struct work;	/* a gated device's transfers, on mculink_wq */
+	struct work_struct work;	/* a gated or a written device's transfers, on mculink_wq */
 	/*
-	 * A polled device's transfers (the power controller, the panel) run on a worker of their
-	 * own at the lowest real-time priority, so a gated device clocked at every assertion of
-	 * its line cannot keep them from their period: the power controller's link carries the
-	 * power switch and the power-off.
+	 * A polled device's transfers (the power controller) run on a worker of their own at the
+	 * lowest real-time priority, so a gated device clocked at every assertion of its line
+	 * cannot keep them from their period: the power controller's link carries the power
+	 * switch and the power-off.
 	 */
 	struct kthread_worker *kw;
 	struct kthread_work kwork;
@@ -1023,7 +1041,8 @@ static int mculink_probe(struct spi_device *spi)
 	d->line = NULL;
 	d->irq = 0;
 	d->key = NULL;
-	if (!kind->period_ns) {
+	/* a gated device: neither polled nor written */
+	if (!kind->period_ns && !kind->written) {
 		d->line = devm_gpiod_get(dev, "ready", GPIOD_IN);
 		if (IS_ERR(d->line)) {
 			ret = dev_err_probe(dev, PTR_ERR(d->line), "ready line\n");
@@ -1135,11 +1154,16 @@ static int mculink_probe(struct spi_device *spi)
 		dev_info(dev, "/dev/%s: %u bytes read, %u written, every %u us, %u Hz, mode %u\n", d->name,
 			 kind->read_len, kind->write_len, kind->period_ns / 1000, spi->max_speed_hz,
 			 (unsigned int)(spi->mode & SPI_MODE_X_MASK));
+	else if (kind->written)
+		dev_info(dev, "/dev/%s: %u bytes read, %u written, a transfer for each frame written, %u Hz, mode %u\n",
+			 d->name, kind->read_len, kind->write_len, spi->max_speed_hz,
+			 (unsigned int)(spi->mode & SPI_MODE_X_MASK));
 	else
 		dev_info(dev, "/dev/%s: %u bytes read, %u written, ready line, %u Hz, mode %u\n", d->name,
 			 kind->read_len, kind->write_len, spi->max_speed_hz,
 			 (unsigned int)(spi->mode & SPI_MODE_X_MASK));
-	/* a polled device starts now; a gated one's line may already be asserted */
+	/* a polled device starts now; a gated one's line may already be asserted; a written one
+	 * waits for a frame */
 	mculink_kick(d);
 	return 0;
 

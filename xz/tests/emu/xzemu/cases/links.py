@@ -14,10 +14,14 @@ import threading
 import time
 
 from .. import tree
-from ..machine import MCUS, POLLED
+from ..machine import MCUS, NODE, POLLED, WRITTEN
 from . import case
 
-GATED = tuple(label for label in MCUS if label not in POLLED)
+GATED = tuple(label for label in MCUS if label not in POLLED + WRITTEN)
+# a node label in the tree -> the microcontroller's name in xz-emu, which the cases use
+DEVICE = {node: label for label, node in NODE.items()}
+# the bus the power controller and the panel's update port share, each under its own select
+SHARED = ("power", "panel")
 # the power controller's reply: the power switch's byte, 1 on and 0 off (the spec)
 SWITCH_AT = 27
 
@@ -41,8 +45,9 @@ def stamp(frame):
 
 
 def facts(ctx):
-    """What the cases need of the links, read once a boot: label -> its SPI device, lengths,
-    lines and speed."""
+    """What the cases need of the links, read once a boot: the microcontroller's name (xz-emu's)
+    -> its SPI device, lengths, lines and speed. The tree and the driver name it by its node's
+    label (NODE)."""
     if "links" in ctx.facts:
         return ctx.facts["links"]
     all_nodes = ctx.tree(ctx.boot)
@@ -56,16 +61,18 @@ def facts(ctx):
                 if name in props:
                     phandle, offset, _ = tree.cells(props, name)
                     line = (name, tree.cells(handles[phandle][1], "reg")[0], offset)
-            by_label[tree.text(props, "label")] = {"hz": tree.cells(props, "spi-max-frequency")[0], "line": line}
+            node = tree.text(props, "label")
+            by_label[DEVICE.get(node, node)] = {"hz": tree.cells(props, "spi-max-frequency")[0], "line": line, "node": node}
     m = ctx.m
     out = m.out("for d in /sys/bus/spi/devices/*; do [ -e $d/of_node/label ] && echo ${d##*/} $(cat $d/of_node/label); done; dmesg")
     for line in out.splitlines():
         w = line.split()
-        if len(w) == 2 and w[1] in by_label:
-            by_label[w[1]]["spi"] = w[0]
+        if len(w) == 2 and DEVICE.get(w[1], w[1]) in by_label:
+            by_label[DEVICE.get(w[1], w[1])]["spi"] = w[0]
         if found := re.search(r"/dev/mcu-(\S+): (\d+) bytes read, (\d+) written", line):
-            by_label[found[1]]["read"] = int(found[2])
-            by_label[found[1]]["write"] = int(found[3])
+            dev = DEVICE.get(found[1], found[1])
+            by_label[dev]["read"] = int(found[2])
+            by_label[dev]["write"] = int(found[3])
     for f in by_label.values():
         f["wire"] = max(f.get("read", 0), f.get("write", 0))
     ctx.facts["links"] = by_label
@@ -138,7 +145,7 @@ def rebind(ctx, *labels):
     the debugfs record of first transfers begun again. True once every node is back."""
     f = facts(ctx)
     devs = " ".join(f[label]["spi"] for label in labels)
-    nodes = " ".join(f"/dev/mcu-{label}" for label in labels)
+    nodes = " ".join(f"/dev/mcu-{NODE[label]}" for label in labels)
     status, _ = ctx.m.sh(f"for d in {devs}; do echo $d > /sys/bus/spi/drivers/mculink/unbind; done; "
                          f"for d in {devs}; do echo $d > /sys/bus/spi/drivers/mculink/bind; done; "
                          f"for i in $(seq 50); do ok=1; for n in {nodes}; do [ -e $n ] || ok=0; done; "
@@ -148,7 +155,7 @@ def rebind(ctx, *labels):
 
 
 def counters(ctx, label):
-    w = ctx.m.out(f"cat /sys/kernel/debug/mculink/{label}").split()
+    w = ctx.m.out(f"cat /sys/kernel/debug/mculink/{NODE[label]}").split()
     return dict(zip(w[0::2], map(int, w[1::2]), strict=False))
 
 
@@ -165,7 +172,7 @@ def records(out):
 
 
 def read(ctx, label, n, ms, frames=False):
-    return records(ctx.m.out(f"xzt link read {label} {n} {ms}{' frames' if frames else ''}", timeout=ms / 1000 + 30))
+    return records(ctx.m.out(f"xzt link read {NODE[label]} {n} {ms}{' frames' if frames else ''}", timeout=ms / 1000 + 30))
 
 
 class Background:
@@ -187,7 +194,7 @@ def frame_of(n, first):
 
 def first_records(ctx, label):
     """The debugfs record of the first transfers: (t_ns, number, len, went, nonzero, reply) each."""
-    blob = base64.b64decode(ctx.m.out(f"base64 /sys/kernel/debug/mculink/{label}.first", timeout=120))
+    blob = base64.b64decode(ctx.m.out(f"base64 /sys/kernel/debug/mculink/{NODE[label]}.first", timeout=120))
     n = facts(ctx)[label]["read"]
     size = 16 + n
     return [struct.unpack_from("<QIHBB", blob, i) + (blob[i + 16:i + size],) for i in range(0, len(blob) - size + 1, size)]
@@ -207,16 +214,16 @@ def link_nodes(ctx):
                     "echo $(cat $d/of_node/label) $(basename $(readlink $d/driver) 2>/dev/null); done; ls /dev/mcu-*")
     bound = dict(line.split() for line in out.splitlines() if len(line.split()) == 2)
     nodes = [w for w in out.split() if w.startswith("/dev/mcu-")]
-    ok = sorted(f) == sorted(MCUS) and all(bound.get(label) == "mculink" for label in f) \
-        and sorted(nodes) == sorted(f"/dev/mcu-{label}" for label in MCUS)
-    return ok, f"the tree's {len(f)} devices: " + ", ".join(f"{label} on {f[label].get('spi')} bound to {bound.get(label)}" for label in f) \
+    ok = sorted(f) == sorted(MCUS) and all(bound.get(NODE[label]) == "mculink" for label in f) \
+        and sorted(nodes) == sorted(f"/dev/mcu-{NODE[label]}" for label in MCUS)
+    return ok, f"the tree's {len(f)} devices: " + ", ".join(f"{label} ({NODE[label]}) on {f[label].get('spi')} bound to {bound.get(NODE[label])}" for label in f) \
         + f"; nodes {' '.join(nodes)}"
 
 
 def rates(ctx, labels, seconds=2):
     """Each device's transfers over `seconds` of the machine's time, by the driver's count:
     ({label: count}, the time it was)."""
-    script = "; ".join(f"cat /sys/kernel/debug/mculink/{label}" for label in labels)
+    script = "; ".join(f"cat /sys/kernel/debug/mculink/{NODE[label]}" for label in labels)
     out = ctx.m.out(f"cat /proc/uptime; {script}; sleep {seconds}; cat /proc/uptime; {script}").splitlines()
     k = len(labels)
     t0, t1 = float(out[0].split()[0]), float(out[k + 1].split()[0])
@@ -238,12 +245,12 @@ def gap_range(ctx, label, sending=False):
 
 @case("link.polled-rate")
 def link_polled_rate(ctx):
-    """The polled two are asked every 2 ms from one transfer's start to the next, as stock
-    paces them, never faster, and they keep that period while the gated three are clocked at
-    every assertion of their lines (the polled ones run on real-time workers of their own).
-    The driver's record has each transfer's end, not its start: the two share a bus, so a
-    transfer that waited for the other's ends late and the next, started on time, can end
-    close after it. So the record is asked for a mean of 2 ms or more between ends, and the
+    """The polled power controller is asked every 2 ms from one transfer's start to the next,
+    as stock paces it, never faster, and it keeps that period while the gated three are clocked
+    at every assertion of their lines (it runs on a real-time worker of its own). The driver's
+    record has each transfer's end, not its start: the bus is shared with the panel's update
+    port, so a transfer that waited for one there ends late and the next, started on time, can
+    end close after it. So the record is asked for a mean of 2 ms or more between ends, and the
     count for no more than a period's and at least half of them (the machine's processors run at a
     speed the host's load sets: on the unit, key a396bc29, 97 %). That no start comes
     sooner than 2 ms after the last is link.zig's (its host tests)."""
@@ -274,7 +281,7 @@ def link_gated_pace(ctx):
     m = ctx.m
     rebind(ctx, *GATED)
     for label in GATED:
-        m.out(f"xzt link write {label} {good(ctx, label, 0x15).hex()}")
+        m.out(f"xzt link write {NODE[label]} {good(ctx, label, 0x15).hex()}")
     time.sleep(0.3)
     far0 = {label: m.far(label, "accepted", "refused") for label in GATED}
     asked, seconds = rates(ctx, GATED)
@@ -295,17 +302,16 @@ def link_gated_pace(ctx):
 
 @case("link.zeros-first")
 def link_zeros_first(ctx):
-    """Zeros of the longer length until the first write, then the written frame on every
-    transfer (the power controller is never sent zeros: power.starting-frame)."""
+    """A gated device is sent zeros of the longer length until the first write, then the
+    written frame on every transfer; the panel's update port, written, is sent nothing until
+    the first write and then that frame once (the power controller is never sent zeros:
+    power.starting-frame)."""
     f = facts(ctx)
     m = ctx.m
     pw = f["panel"]["wire"]
-    # a polled microcontroller's model hands on a period's bytes only when they differ from the
-    # period before: a frame stands on its link before the rebind, so the zeros after it show
-    m.out(f"xzt link write panel {frame_of(f['panel']['write'], 0x01).hex()}")
-    time.sleep(0.2)
     m.drain()
     rebind(ctx, "mixer", "panel")
+    panel0 = m.far("panel", "periods")["periods"]
     w = f["mixer"]["wire"]
     # the mixer's socket hands on every transfer: all it heard from binding to the write
     m.forget("mixer")
@@ -319,45 +325,33 @@ def link_zeros_first(ctx):
     after = m.recv("mixer", 20 * w)
     m.far_reaches("mixer", "accepted", far1["accepted"] + 20)
     far2 = m.far("mixer", "accepted", "refused")
-    panel_first = m.recv("panel", pw)
+    # the panel: nothing on its link since the rebind, the mixer's 20 transfers and more later
+    panel_quiet = m.far("panel", "periods")["periods"] - panel0
     pframe = frame_of(f["panel"]["write"], 0x40)
-    m.out(f"xzt link write panel {pframe.hex()}")
+    m.out(f"xzt link write {NODE['panel']} {pframe.hex()}")
     panel_then = m.recv("panel", pw)
+    time.sleep(0.3)
+    panel_once = m.far("panel", "periods")["periods"] - panel0
     rebind(ctx, "mixer", "panel")
     m.drain()
     zeros = before is not None and len(before) >= w and before == bytes(len(before))
     took = far2["accepted"] - far1["accepted"]
     ok = zeros and sent.startswith("sent") and after == padded * 20 and far1["refused"] > far0["refused"] \
         and took >= 20 and far2["refused"] == far1["refused"] \
-        and panel_first == bytes(pw) and panel_then == pframe + bytes(pw - len(pframe))
+        and panel_quiet == 0 and panel_then == pframe + bytes(pw - len(pframe)) and panel_once == 1
     return ok, (f"mixer: {0 if before is None else len(before) // w} transfers of {w} bytes before the write, all zero: {zeros}, "
                 f"which its far end refused ({far1['refused'] - far0['refused']} around them, accepted {far1['accepted'] - far0['accepted']}); "
                 f"after a write of {len(frame)} the next 20 transfers each the frame: {after == padded * 20}, the far end then accepting {took} "
-                f"and refusing {far2['refused'] - far1['refused']}; panel: zeros of {pw} first: {panel_first == bytes(pw)}, "
-                f"then the written frame: {panel_then[:len(pframe)] == pframe}")
+                f"and refusing {far2['refused'] - far1['refused']}; panel: transfers before its write {panel_quiet}, the written frame on the "
+                f"next: {panel_then[:len(pframe)] == pframe}, transfers in all {panel_once}")
 
 
 @case("link.changes-only")
 def link_changes_only(ctx):
-    """A reply equal to the last delivered is not delivered; one after every open. The panel
-    answers with what the last frame it accepted held, a jog with its inputs."""
+    """A reply equal to the last delivered is not delivered; one after every open: a jog,
+    clocked all the while, answers with its inputs. (The panel's update port is transferred only
+    for a frame written: link.panel-armed.)"""
     m = ctx.m
-    rebind(ctx, "panel")
-    a, b = good(ctx, "panel", 0x11), good(ctx, "panel", 0x22)
-    r1, r2 = panel_echo(a), panel_echo(b)
-    m.out(f"xzt link write panel {a.hex()}")
-    time.sleep(0.2)
-    read(ctx, "panel", 70, 300)  # what was queued since binding, before any reader
-    at_open = [r for r in read(ctx, "panel", 10, 400) if r[0] == "frame"]
-    bg = Background(ctx, "xzt link read panel 20 1500")
-    time.sleep(0.4)
-    m.out(f"xzt link write panel {b.hex()}")
-    time.sleep(0.4)
-    m.out(f"xzt link write panel {b.hex()}")
-    _, out = bg.join()
-    polled = [r for r in records(out) if r[0] == "frame"]
-    reopened = [r for r in read(ctx, "panel", 10, 400) if r[0] == "frame"]
-    rebind(ctx, "panel")
     # a gated device, clocked all the while: its inputs the same again, then others
     rebind(ctx, "jog-l")
     m.out(f"xzt link write jog-l {good(ctx, 'jog-l', 0x12).hex()}")
@@ -377,11 +371,8 @@ def link_changes_only(ctx):
     rebind(ctx, "jog-l")
     m.drain()
     want_gated = [("state", (0, 0)), ("frame", rest), ("frame", x), ("frame", y)]
-    ok = [r[4] for r in at_open] == [r1] and [r[4] for r in polled] == [r1, r2] and [r[4] for r in reopened] == [r2] \
-        and gated == want_gated and answered >= 3
-    return ok, (f"panel: at an open {len(at_open)} record of the reply standing; a reader open across a change and a repeat "
-                f"read {len(polled)} ({'the old then the new' if [r[4] for r in polled] == [r1, r2] else 'not the two'}); "
-                f"opened again {len(reopened)}; jog-l, answering {answered} transfers, its inputs set, the same again, then others: "
+    ok = gated == want_gated and answered >= 3
+    return ok, (f"jog-l, answering {answered} transfers, its inputs set, the same again, then others: "
                 + ", ".join(k if k == 'frame' else f"state {v[0]} {v[1]}" for k, v in gated)
                 + f" ({'the three replies' if gated == want_gated else 'not the three replies'})")
 
@@ -460,24 +451,68 @@ def sending(ctx, label):
     return turned, flags[turned:]
 
 
-@case("link.send-polled")
-def link_send_polled(ctx):
-    """A frame for a polled device goes out with its next transfer and stays."""
+@case("link.send-written")
+def link_send_written(ctx):
+    """A frame for a written device (the panel's update port) goes out with one transfer, at
+    once, and is not sent again: the driver's record holds that one transfer, carrying it, and
+    the node is writable again once it has gone."""
     m = ctx.m
     f = facts(ctx)
     rebind(ctx, "panel")
     time.sleep(0.2)
     m.drain()
     frame = frame_of(f["panel"]["write"], 0x55)
-    m.out(f"xzt link write panel {frame.hex()}")
+    sent = m.out(f"xzt link write {NODE['panel']} {frame.hex()}")
     out = m.recv("panel", f["panel"]["wire"])
     time.sleep(0.5)
-    turned, after = sending(ctx, "panel")
+    recs = [r for r in first_records(ctx, "panel") if r[3]]
+    writable = m.out(f"xzt link write {NODE['panel']} {frame.hex()} nb").split()[0]
+    time.sleep(0.2)
+    again = [r for r in first_records(ctx, "panel") if r[3]]
     rebind(ctx, "panel")
     m.drain()
-    ok = out[:len(frame)] == frame and len(after) >= 10 and all(after)
-    return ok, (f"the frame on the next transfer: {out[:len(frame)] == frame}; then {len(after)} transfers in the driver's record, "
-                f"{sum(after)} of them sending it ({turned} of zeros before the write)")
+    ok = sent.startswith("sent") and out[:len(frame)] == frame and len(recs) == 1 and recs[0][4] == 1 \
+        and writable == "sent" and len(again) == 2
+    return ok, (f"the frame on the transfer after the write: {out[:len(frame)] == frame}; the driver's record 0.5 s later: {len(recs)} "
+                f"transfer{'s' if len(recs) != 1 else ''}, {sum(r[4] for r in recs)} carrying a frame; a second write at once: {writable}, "
+                f"{len(again)} transfers then")
+
+
+@case("link.panel-armed")
+def link_panel_armed(ctx):
+    """Every frame written to the panel's update port is taken by its firmware, with the gated
+    three clocked at every assertion of their lines beside it: 100 frames written one after
+    another (each write waiting for the one before to go out) are 100 transfers its model
+    accepts, none refused, none begun before its port was enabled again (`missed`), none after a
+    select whose low no reading of its scan tick saw (`unseen`: the model of its firmware's
+    sampling, at the read intervals measured by executing it; the select's low time is the
+    driver's frame and the tree's spi-cs-hold-delay-ns); the driver counts no bad check; the
+    last reply is the echo of the frame before the last (its reply's lag); and nothing more is
+    sent in the second after (panel.md)."""
+    m = ctx.m
+    rebind(ctx, "panel", *GATED)
+    for label in GATED:
+        m.out(f"xzt link write {NODE[label]} {good(ctx, label, 0x16).hex()}")
+    time.sleep(0.3)
+    props = ("periods", "accepted", "refused", "unseen", "missed")
+    far0 = m.far("panel", *props)
+    frames = [good(ctx, "panel", 1 + k) for k in range(100)]
+    status, _ = m.sh("; ".join(f"xzt link write {NODE['panel']} {fr.hex()} > /dev/null" for fr in frames), timeout=180)
+    time.sleep(0.2)
+    far1 = m.far("panel", *props)
+    time.sleep(1.0)
+    after = m.far("panel", "periods")["periods"] - far1["periods"]
+    c = counters(ctx, "panel")
+    last = [r for r in read(ctx, "panel", 70, 300) if r[0] == "frame"]
+    rebind(ctx, "panel", *GATED)
+    m.drain()
+    d = {k: far1[k] - far0[k] for k in props}
+    echoed = bool(last) and last[-1][4] == panel_echo(frames[-2])
+    ok = status == 0 and d == {"periods": 100, "accepted": 100, "refused": 0, "unseen": 0, "missed": 0} and after == 0 \
+        and c.get("bad-check") == 0 and c.get("errors") == 0 and echoed
+    return ok, (f"100 frames written: the panel's model saw {d['periods']} transfers, accepted {d['accepted']}, refused {d['refused']}, "
+                f"unseen {d['unseen']}, missed {d['missed']}; in the second after, {after} more; the driver's counters {c}; "
+                f"the last reply the echo of the frame before the last: {echoed}")
 
 
 @case("link.send-gated")
@@ -586,7 +621,7 @@ def link_sequence(ctx):
     time.sleep(0.2)
     m.forget(label)
     started = time.time()
-    _, out = m.sh(f"xzt link sequence {label} {w} {count}", timeout=120)
+    _, out = m.sh(f"xzt link sequence {NODE[label]} {w} {count}", timeout=120)
     # everything the far end heard up to the last frame
     last = sequence_frame(w, count - 1)
     data = m.find(label, last, timeout=10)
@@ -630,30 +665,34 @@ def link_state(ctx):
 @case("link.first")
 def link_first(ctx):
     """The debugfs record of the first transfers holds them in its format: numbered from 0,
-    in time order, the read length, whether a frame was sent, the reply as received."""
+    in time order, the read length, whether a frame was sent, the reply as received (the
+    mixer's, clocked from binding: zeros until a write, then the frame; its replies carry its
+    inputs, which a case stands)."""
     m = ctx.m
-    was, frame = good(ctx, "panel", 0x41), good(ctx, "panel", 0x42)
-    m.out(f"xzt link write panel {was.hex()}")
+    inputs = {"b16": 0x02, "b21": 0x07}
+    m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", **inputs)))
     time.sleep(0.2)
-    rebind(ctx, "panel")
+    rebind(ctx, "mixer")
     time.sleep(0.3)
-    m.out(f"xzt link write panel {frame.hex()}")
-    time.sleep(0.5)
-    recs = first_records(ctx, "panel")
-    rebind(ctx, "panel")
-    n = facts(ctx)["panel"]["read"]
+    m.out(f"xzt link write mixer {good(ctx, 'mixer', 0x42).hex()}")
+    time.sleep(0.3)
+    recs = first_records(ctx, "mixer")
+    m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer")))
+    rebind(ctx, "mixer")
+    m.drain()
+    n = facts(ctx)["mixer"]["read"]
     numbers = [x[1] for x in recs]
     times = [x[0] for x in recs]
     flags = [x[4] for x in recs]
     turned = flags.index(1) if 1 in flags else len(flags)
-    # zeros change nothing at the panel: its reply stays the frame before's until the new one
-    replies = turned > 10 and all(x[5] == panel_echo(was) for x in recs[:turned]) and bool(recs) and recs[-1][5] == panel_echo(frame)
+    # every reply after the first exchange is the mixer's, with its check and the inputs stood
+    replies = len(recs) > 1 and all(stamp(x[5]) == x[5] and all(x[5][int(k[1:])] == v for k, v in inputs.items()) for x in recs[1:])
     ok = len(recs) > 50 and numbers == list(range(len(recs))) and times == sorted(times) and all(x[2] == n for x in recs) \
         and all(x[3] == 1 for x in recs) and 0 < turned < len(flags) and all(flags[turned:]) and replies
     return ok, (f"{len(recs)} records; numbered from 0 without a gap: {numbers == list(range(len(recs)))}; times in order: "
                 f"{times == sorted(times)}; length {set(x[2] for x in recs)}; all went: {all(x[3] == 1 for x in recs)}; "
-                f"{turned} marked as zeros sent, then {sum(flags[turned:])} of {len(flags) - turned} as a frame sent; the replies: the echo of the "
-                f"frame before the binding while zeros went, the written frame's in the last: {replies}")
+                f"{turned} marked as zeros sent, then {sum(flags[turned:])} of {len(flags) - turned} as a frame sent; the replies after the first "
+                f"with their check and the inputs stood: {replies}")
 
 
 @case("link.spidev")
@@ -689,21 +728,21 @@ def link_spidev(ctx):
         return now["periods"] - before["periods"], now["accepted"] - before["accepted"]
     ok = True
     # the shared bus: the power controller and the panel, each under its own chip select
-    start = {label: far(label) for label in POLLED}
+    start = {label: far(label) for label in SHARED}
     lit = power.compose(power.DARK, power.DARK, 0, 1)
     rx = xfer("power", lit)[:f["power"]["read"]]
     got = m.recv("power", len(lit))
-    by_power = {label: moved(label, start[label]) for label in POLLED}
+    by_power = {label: moved(label, start[label]) for label in SHARED}
     good_reply = len(rx) == f["power"]["read"] and stamp(rx) == rx and rx[SWITCH_AT] == 1
     part = good_reply and got == lit and by_power == {"power": (1, 1), "panel": (0, 0)}
     seen.append(f"power: its reply on MISO, check good and the switch on: {good_reply}; MOSI at its socket: {got == lit}; "
                 f"transfers seen and accepted at the far ends {by_power}")
     ok &= part
-    start = {label: far(label) for label in POLLED}
+    start = {label: far(label) for label in SHARED}
     frame = good(ctx, "panel", 0x5a)
     xfer("panel", frame)
     rx = xfer("panel", frame)
-    by_panel = {label: moved(label, start[label]) for label in POLLED}
+    by_panel = {label: moved(label, start[label]) for label in SHARED}
     part = rx == panel_echo(frame) and by_panel == {"power": (0, 0), "panel": (2, 2)}
     seen.append(f"panel: the frame's echo on MISO at the second transfer: {rx == panel_echo(frame)}; at the far ends {by_panel}")
     ok &= part
@@ -735,7 +774,7 @@ def link_spidev(ctx):
                 f"for d in {devs}; do echo $d > /sys/bus/spi/drivers/spidev/unbind; "
                 "echo > /sys/bus/spi/devices/$d/driver_override; echo $d > /sys/bus/spi/drivers/mculink/bind; done; wait; cat /tmp/uevents")
     events = sorted(out.splitlines()[1:])
-    back_ok = events == sorted(f"add misc mcu-{label}" for label in MCUS)
+    back_ok = events == sorted(f"add misc mcu-{NODE[label]}" for label in MCUS)
     seen.append(f"given back: {', '.join(events)}")
     m.drain()
     at_rest(ctx)

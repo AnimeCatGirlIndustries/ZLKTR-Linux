@@ -485,7 +485,13 @@
  * operation from MIXER UCOM". firmware: so it is; nothing of the panel travels on this bus
  * as the deck runs (xz/docs/mculink/spec/panel.md).
  *
- * Both are polled: the stock driver (subucom_spi.c) transfers on a timer, and so does ours.
+ * The stock driver (subucom_spi.c) polls both on a timer. Ours polls the power controller,
+ * whose replies carry the power switch and the deck's keys and whose frame carries the lights
+ * and the mute's release. The panel's half of this bus is its microcontroller's update port
+ * (manual, RRV4698 block diagram: "SPI/CS For only update"; firmware: what the SoC sends it is
+ * only echoed, and the mixer section's keys, knobs and lights travel on PNL_xCS2, the mixer
+ * microcontroller's link): it is transferred to only when a frame is written to it
+ * (xz/docs/mculink/spec/panel.md), and its node is named for that.
  * The lines beside the bus are not part of a transfer, and no driver drives or reads them:
  *
  *   ERP_REQ   gpio1_16  an output of the power controller (P6_0). manual (MAIN 7/15): 4.7k
@@ -545,9 +551,19 @@
 	mcu@1 {
 		compatible = "pioneerdj,xdj-xz-panel-mcu";
 		reg = <1>;
-		label = "panel";
+		label = "panel-update";
 		spi-max-frequency = <1500000>;
 		spi-cpha;
+		/*
+		 * firmware (executed): the panel reads its select once per scan tick, 120 to 144 us
+		 * apart, and arms its port again only after a reading has seen the select low. A
+		 * 20-byte frame at 1.5 MHz is 107 us: without this the select's low time can fall
+		 * between two readings, and the next frame is answered with zeros and not taken.
+		 * 150 us more makes the low time at least 257 us, 1.8 times the longest interval
+		 * (vault runs/xz-linux/20261206-panel-cs-sampling). The SPI core applies it before it
+		 * releases the GPIO select.
+		 */
+		spi-cs-hold-delay-ns = <150000>;
 		request-gpios = <&gpio5 16 GPIO_ACTIVE_HIGH>;
 	};
 };

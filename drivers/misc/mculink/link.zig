@@ -9,10 +9,12 @@
 //! `zig test drivers/misc/mculink/link.zig`.
 //!
 //! What is decided here:
-//!   - when a device transfers (`Pace`): a polled device every period; a ready-gated one
-//!     once per assertion of its line: after a transfer, not again until the line has gone
-//!     away or been asserted anew (`stall_ns` for a line that never goes). Every decision is
-//!     taken on an event, or on a timer an earlier decision asked for;
+//!   - when a device transfers (`Pace`): a polled device every period; a written one once
+//!     for each frame written; a ready-gated one once per assertion of its line: after a
+//!     transfer, not again until the line has gone away or been asserted anew (`stall_ns` for
+//!     a line that never goes). A device framed by its chip select (polled or written) not
+//!     sooner than its re-arm time after its last transfer ended. Every decision is taken on
+//!     an event, or on a timer an earlier decision asked for;
 //!   - what a read returns: received frames, oldest first (`Queue`), each with a 16-byte
 //!     header (u64 t_ns, u32 seq, u16 len, u16 kind; little endian), and among them, in
 //!     order, a state record whenever whether the device answers has changed, and first of
@@ -50,14 +52,23 @@ pub const Kind = extern struct {
     write_len: u32,
     /// How many bytes of the reply its check covers; the check follows them, high byte first.
     check_len: u32,
-    /// A polled device transfers every `period_ns`; 0 means it is gated by its ready line.
+    /// A polled device transfers every `period_ns`. 0: it is not polled, and is either written
+    /// (`written`) or gated by its ready line.
     period_ns: u32,
+    /// A device that frames a transfer by its chip select (the power controller, the panel's
+    /// update port) and arms its port again only some time after the select goes high: the
+    /// least time from a transfer's end to the next one's start. There is no line to say when
+    /// it is armed. 0 for a gated device, which says so with its line.
+    rearm_ns: u32 = 0,
     /// The power controller: its reply carries the power switch, and it takes the last frame.
     power: bool,
     /// A kind that takes the standby request before the machine's power goes (the mixer and
     /// the jogs): byte 0 of the frame of zeros that carries it when no program ever wrote a
     /// frame. 0: the kind has no standby request.
     standby_byte0: u8,
+    /// A written device (the panel's update port) transfers once for each frame written to it,
+    /// and never otherwise: nothing on the deck needs it to run (panel.md).
+    written: bool = false,
 };
 
 /// The standby request and its answer, as the stock host names them, at the same place on the
@@ -339,18 +350,16 @@ const EOPNOTSUPP = 95;
 /// seen that transfer end. It is clocked once more, counted (`stalls`) and logged; then
 /// again after as long, if the line still has not gone away. Never sooner: no spin.
 pub const stall_ns: u64 = 500_000_000;
-/// A polled device frames a transfer by its chip select and arms its port again only some
-/// samples after the select goes high: the power controller's firmware takes 0.4 to 0.85 ms
-/// (run in the firmware harness, vault runs/xz-linux/20261205-erp-zero-replies), and a
-/// transfer begun sooner is not received and reads back zeros (stock, which keeps no gap,
-/// got 24 % zero replies so). The panel's firmware frames the same way (panel.md). There is
-/// no line to tell when it is armed, so the least time from a transfer's end to the next.
-pub const rearm_ns: u64 = 1 * ms;
 
 /// When a device transfers.
 pub const Pace = struct {
-    /// A polled device's period; 0 for a device gated by its ready line.
+    /// A polled device's period; 0 for a written device or one gated by its ready line.
     period_ns: u64 = 0,
+    /// A device framed by its chip select: the least time from a transfer's end to the next
+    /// one's start (`Kind.rearm_ns`); 0 for a gated device.
+    rearm_ns: u64 = 0,
+    /// A written device: it transfers only while a written frame waits.
+    written: bool = false,
     line_asserted: bool = false,
     /// A gated device: the line was asserted anew (an asserting edge) since the last
     /// transfer started. Set by the caller before each decision; consumed by it.
@@ -367,8 +376,8 @@ pub const Pace = struct {
     /// When the last transfer started: a polled device's period runs from it, as stock's
     /// timer, re-armed before each transfer, runs from one start to the next.
     last_transfer_ns: ?u64 = null,
-    /// When the last transfer ended: a polled device is not clocked again until `rearm_ns`
-    /// after it, whatever the period says.
+    /// When the last transfer ended: a device framed by its chip select is not clocked again
+    /// until `rearm_ns` after it, whatever its period says.
     last_end_ns: ?u64 = null,
     timeout_reported: bool = false,
 
@@ -385,9 +394,12 @@ pub const Pace = struct {
     };
 
     pub fn decide(p: *Pace, now: u64) Action {
-        if (p.period_ns != 0) {
-            const on_period = if (p.last_transfer_ns) |t| t + p.period_ns else 0;
-            const rearmed = if (p.last_end_ns) |t| t + rearm_ns else 0;
+        if (p.period_ns != 0 or p.written) {
+            // a written device has nothing to do until a frame is written; it is then clocked
+            // once its port is armed again, and the frame's transfer clears `tx_pending`
+            if (p.written and !p.tx_pending) return .{ .wait = null };
+            const on_period = if (p.period_ns == 0) 0 else if (p.last_transfer_ns) |t| t + p.period_ns else 0;
+            const rearmed = if (p.last_end_ns) |t| t + p.rearm_ns else 0;
             const due = @max(on_period, rearmed);
             return if (now >= due) .transfer else .{ .wait = due };
         }
@@ -566,7 +578,7 @@ pub const Link = struct {
             .check_len = kind.check_len,
             .power = kind.power,
             .standby_byte0 = kind.standby_byte0,
-            .pace = .{ .period_ns = kind.period_ns },
+            .pace = .{ .period_ns = kind.period_ns, .rearm_ns = kind.rearm_ns, .written = kind.written },
             .queue = .{ .record_len = header_len + kind.read_len },
             .state_since_ns = now,
             .deliver_next = true,
@@ -730,8 +742,9 @@ pub const Link = struct {
         if (!checkPasses(reply, l.check_len)) {
             // the first exchange after binding is lost on some links: not a fault
             if (l.transfers > 1) l.bad_check += 1;
-            // a polled device that passes at the same slip, replies in a row: realign it
-            if (l.pace.period_ns != 0) {
+            // a device framed by its chip select that passes at the same slip, replies in a
+            // row: realign it
+            if (l.pace.rearm_ns != 0) {
                 const k = slipOf(reply, l.check_len);
                 l.slip_run = if (k != 0 and k == l.slip) l.slip_run +| 1 else @intFromBool(k != 0);
                 l.slip = k;
@@ -1097,8 +1110,11 @@ export fn mculink_link_counters(index: u32, out: *[6]u64) void {
 const testing = @import("std").testing;
 const ms: u64 = 1_000_000;
 
-const power: Kind = .{ .read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * ms, .power = true, .standby_byte0 = 0 };
-const panel: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .power = false, .standby_byte0 = 0 };
+const power: Kind = .{ .read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .power = true, .standby_byte0 = 0 };
+const panel: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 0, .rearm_ns = 2 * ms, .power = false, .standby_byte0 = 0, .written = true };
+/// A polled kind with the panel's lengths and no power controller's composed frame: the pacing
+/// alone.
+const polled: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .power = false, .standby_byte0 = 0 };
 const mixer: Kind = .{ .read_len = 56, .write_len = 96, .check_len = 52, .period_ns = 0, .power = false, .standby_byte0 = mixer_standby_byte0 };
 const jog: Kind = .{ .read_len = 24, .write_len = 148, .check_len = 20, .period_ns = 0, .power = false, .standby_byte0 = jog_standby_byte0 };
 
@@ -1214,7 +1230,7 @@ test "a polled device transfers at once and then every period, line or no line" 
 }
 
 test "a polled device is not clocked again until rearm_ns after a transfer's end, even when its period is due sooner" {
-    var p: Pace = .{ .period_ns = 2 * ms };
+    var p: Pace = .{ .period_ns = 2 * ms, .rearm_ns = 1 * ms };
     try testing.expectEqual(Pace.Action.transfer, p.decide(10 * ms));
     // the transfer waited for the shared bus: started at 10 ms by the record, ended at 11.8 ms
     p.transferred(10 * ms, 11_800_000, false);
@@ -1228,12 +1244,51 @@ test "a polled device is not clocked again until rearm_ns after a transfer's end
 
 test "a polled device's period runs from a transfer's start, as stock's: a 1 ms transfer is followed by the next 2 ms after the first began" {
     var l: Link = .{};
-    l.init(panel, 0);
+    l.init(polled, 0);
     var tx: [max_frame]u8 = undefined;
     try testing.expectEqual(Link.Step{ .transfer = 20 }, l.step(10 * ms, false, &tx));
-    _ = l.done(true, &replyOf(panel, 1), 10 * ms, 0, 11 * ms);
+    _ = l.done(true, &replyOf(polled, 1), 10 * ms, 0, 11 * ms);
     try testing.expectEqual(Link.Step{ .idle = 12 * ms }, l.step(11 * ms, false, &tx));
     try testing.expectEqual(Link.Step{ .transfer = 20 }, l.step(12 * ms, false, &tx));
+}
+
+test "a written device does nothing until a frame is written, then transfers it once, not sooner than rearm_ns after the last transfer ended" {
+    var l: Link = .{};
+    l.init(panel, 0);
+    var tx: [max_frame]u8 = undefined;
+    // bound, opened, read: the state and nothing else; no transfer however long it waits
+    var out: [header_len + 20]u8 = undefined;
+    try expectState(&l, &out, 0, 0, state_answering, reason_none);
+    for ([_]u64{ 0, ms, 100 * ms, 10_000 * ms }) |t| try testing.expectEqual(Link.Step{ .idle = null }, l.step(t, false, &tx));
+    try testing.expect(l.writable());
+    // a frame written: not writable until it has gone out, then one transfer, at once (no
+    // transfer before it)
+    var frame: [20]u8 = @splat(0xa5);
+    try testing.expectEqual(Link.Write.taken, l.write(&frame, 20 * ms));
+    try testing.expect(!l.writable());
+    try testing.expectEqual(Link.Step{ .transfer = 20 }, l.step(20 * ms, false, &tx));
+    try testing.expectEqualSlices(u8, &frame, tx[0..20]);
+    _ = l.done(true, &replyOf(panel, 1), 20 * ms, 0, 20_300_000);
+    try testing.expect(l.writable());
+    // gone out: nothing more, though the frame stays the frame last written
+    for ([_]u64{ 21 * ms, 23 * ms, 1_000 * ms }) |t| try testing.expectEqual(Link.Step{ .idle = null }, l.step(t, false, &tx));
+    // the reply of that transfer is the one record
+    try testing.expectEqual(Link.Read{ .record = 36 }, l.read(&out));
+    try testing.expectEqual(Link.Read.empty, l.read(&out));
+    // a second frame written soon after: it waits until the port is armed again, rearm_ns from
+    // the end of the transfer before
+    frame[0] = 0x5a;
+    try testing.expectEqual(Link.Write.taken, l.write(&frame, 21 * ms));
+    try testing.expectEqual(Link.Step{ .idle = 22_300_000 }, l.step(21 * ms, false, &tx));
+    try testing.expectEqual(Link.Step{ .transfer = 20 }, l.step(22_300_000, false, &tx));
+    // a transfer that failed carries the frame again with the next, after rearm_ns
+    _ = l.done(false, &replyOf(panel, 1), 22_300_000, 0, 22_500_000);
+    try testing.expect(!l.writable());
+    try testing.expectEqual(Link.Step{ .idle = 24_500_000 }, l.step(23 * ms, false, &tx));
+    try testing.expectEqual(Link.Step{ .transfer = 20 }, l.step(24_500_000, false, &tx));
+    _ = l.done(true, &replyOf(panel, 2), 24_500_000, 0, 24_800_000);
+    try testing.expect(l.writable());
+    try testing.expectEqual(Link.Step{ .idle = null }, l.step(30 * ms, false, &tx));
 }
 
 test "a frame written to a gated device waits for its line; a line that never comes is reported once and read again every ready_timeout_ns" {
@@ -1702,7 +1757,7 @@ test "zeros of the longer length until the first write; then the written frame o
     }
     // a kind whose reply is the longer: the frame, then zeros to the read length
     var p: Link = .{};
-    p.init(.{ .read_len = 40, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .power = false, .standby_byte0 = 0 }, 0);
+    p.init(.{ .read_len = 40, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .power = false, .standby_byte0 = 0 }, 0);
     try testing.expectEqual(Link.Write.taken, p.write(frame[0..20], 0));
     try testing.expectEqual(Link.Step{ .transfer = 40 }, p.step(0, false, &tx));
     try testing.expectEqualSlices(u8, frame[0..20], tx[0..20]);

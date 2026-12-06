@@ -183,7 +183,7 @@ def power_outputs(ctx):
     at_once, ms_down, state_down = (str(int(t[5]) & 3), int(t[7]), low("ok " + t[9])) if len(t) == 10 else ("?", -1, "?")
     ms_up = int(took_up.split()[1]) if took_up.startswith("ok ") else -1
     refusals = [m.out("xzt outputs /dev/mcu-power r up"), m.out("xzt outputs /dev/mcu-power w 2"),
-                m.out("xzt outputs /dev/mcu-panel w up"), m.out(f"xzt link write power {bytes(116).hex()}").split()[0],
+                m.out("xzt outputs /dev/mcu-panel-update w up"), m.out(f"xzt link write power {bytes(116).hex()}").split()[0],
                 m.out(f"xzt link write power {f['stock_running'].hex()}").split()[0]]
     rebind(ctx, "power")
     m.drain()
@@ -217,7 +217,7 @@ def power_state(ctx):
     _, out = bg.join()
     lines = out.split()
     refusals = [m.out(f"xzt power /dev/mcu-power w {state_hex(DARK, DARK, 2, 0)}"), m.out(f"xzt power /dev/mcu-power w {state_hex(DARK, DARK, 0, 0, bytes([0, 1]))}"),
-                m.out(f"xzt power /dev/mcu-power r {state_hex(DARK, DARK, 0, 0)}"), m.out(f"xzt power /dev/mcu-panel w {state_hex(DARK, DARK, 0, 0)}")]
+                m.out(f"xzt power /dev/mcu-power r {state_hex(DARK, DARK, 0, 0)}"), m.out(f"xzt power /dev/mcu-panel-update w {state_hex(DARK, DARK, 0, 0)}")]
     rebind(ctx, "power")
     m.drain()
     at_rest(ctx)

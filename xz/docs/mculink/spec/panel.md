@@ -1,6 +1,6 @@
 # The panel microcontroller's protocol
 
-What the panel microcontroller (the `panel` node: an M16C/64A on the UCOM board, PANELM in
+What the panel microcontroller (the `panel-update` node: an M16C/64A on the UCOM board, PANELM in
 the update, PNL on the schematic, the "Sub micon" in the stock host program) does with what
 the SoC sends it, and what it answers. This is the one statement of it: the driver
 (`drivers/misc/mculink/`), the emulator's model and zlktr-xz's program follow it and do not
@@ -13,18 +13,29 @@ drives, travel on its other link, to the mixer's microcontroller, which the SoC 
 see ([mixer.md](mixer.md)). The decks' keys and lights are the power controller's
 ([power-controller.md](power-controller.md)).
 
+What this link is for is the microcontroller's firmware update: the schematic says of its
+select "PNL_xCS1: For Update from i.MX" and of the other "PNL_xCS2: For Normal operation from
+MIXER UCOM" (MAIN 1/15), and the block diagram labels the SoC's path to it "SPI/CS For only
+update" (RRV4698, p. 18). Its firmware agrees: running, it echoes the SoC's frame and does
+nothing else with it; its updater speaks on this port. So nothing on the deck needs a
+transfer on it: the driver transfers once for each frame written to the node and never
+otherwise, and the node is named for what the port is. Stock's driver polled it every 2 ms;
+under that pacing it fails its check now and then, by its firmware's framing (the transfer,
+below).
+
 Where each statement comes from is marked:
 
 | Mark | Evidence |
 |---|---|
 | FW | the microcontroller's firmware, read statically on 2026-12-05: [`../xz-vault/runs/xz-linux/20261205-panel-firmware-read/`](../../../../../xz-vault/runs/xz-linux/20261205-panel-firmware-read/) (its `README.md`; the routines' addresses are kept there, with the listing) |
 | HOST | the stock host program (1.26), read statically in the same run (its `host/` extracts) |
-| SM | the service manual: RRV4699 UCOM 1/3 (PDF p. 38), MAIN (p. 13, 19), in [`../xz-vault/manuals/pioneer-dj/xdj-xz/`](../../../../../xz-vault/manuals/pioneer-dj/xdj-xz/) |
+| EX | executed: the firmware run in a harness on 2026-12-06, [`../xz-vault/runs/xz-linux/20261206-panel-cs-sampling/`](../../../../../xz-vault/runs/xz-linux/20261206-panel-cs-sampling/) (its `README.md` says what it models and what not, and holds every run) |
+| SM | the service manual: RRV4699 UCOM 1/3 (PDF p. 38), MAIN (p. 13, 19), and RRV4698's block diagram (p. 18), in [`../xz-vault/manuals/pioneer-dj/xdj-xz/`](../../../../../xz-vault/manuals/pioneer-dj/xdj-xz/) |
 | TR | a trace or a sitting on the unit, named where used |
 | INF | inferred; the reason is given |
 | NK | not known |
 
-Nothing was run: the reading is static. Offsets are this driver's wire order, decimal, from
+The reading is static but where marked EX. Offsets are this driver's wire order, decimal, from
 0. A name in `code type` is the stock host program's own symbol.
 
 ## The transfer
@@ -34,8 +45,9 @@ Nothing was run: the reading is static. Offsets are this driver's wire order, de
 | The far end | a clock-synchronous serial port with the SoC's clock, most significant bit first, fed and drained by DMA; its lines reach it through a buffer the chip select (`PNL_xCS1`) enables | FW; SM |
 | Length | 20 bytes both ways | FW; HOST; TR |
 | The check, both ways | CRC-16/X-25 over 0 to 15, at 16 and 17, high byte first; 18 and 19 are sent as zero and not looked at when received | FW; HOST |
-| Framing | by the chip select, which the firmware samples once in its scan cycle (about 120 us; INF from its clock registers, not measured). Seen low: the port is disarmed. Seen high three times: the port is armed again from the frame's start, with the reply's first byte loaded; a fourth: enabled. So a transfer cut short is thrown away at the next arming, and a byte count cannot slip into the next frame | FW |
-| Two consequences of the sampling | the select must be low at a sample for the frame to be seen and the port re-armed after it; and the microcontroller needs about four cycles (about 0.5 ms) with the select high before it can take the next frame. The driver's 2 ms poll leaves that | INF |
+| Framing | by the chip select, which the firmware reads once in each pass of its scan tick, in the pass's third step. The tick is a timer whose count each step loads at its handler's entry (10, 100 and 10 us), so readings are at least 120 us apart, and later whenever the tick's work runs past its step (its keys, encoder and light chains): 123 to 144 us apart in the harness, 125.5 to 131 us nearly always, the long ones with the lights changing. The tick's interrupt is above the frames' (of this link and of the mixer's), so neither delays a reading. Read low: the flags of armed and enabled cleared, the port itself left as it is. Read high, the third time after a low one: the port armed again from the frame's start (turned off, its transfers set for 20 bytes each way, the reply's first byte loaded); the fourth: enabled, unless the last frame is still being handled. The frame's end checks the frame and builds the reply, and neither arms nor turns off the port: only a reading that sees the select low, and three high after it, do. So a transfer cut short is thrown away at the next arming, and a byte count cannot slip into the next frame | FW; EX |
+| What the select must do | (a) be low across at least one reading. A low that no reading sees leaves the port enabled from the frame before with nothing loaded: the next transfer is answered with zeros and its frame is not taken, and only its own low, seen, brings the port back. A 20-byte frame at 1.5 MHz is 107 us, shorter than any interval: in the harness, with 2 ms between frames, a low of 117 us was missed by 5 to 9 % of them, 127 us by 0 to 0.9 %, 132 us and more by none (137 us and more with the lights changing). (b) be high for four readings before the next frame: in the harness none failed with 0.7 ms or more from the select's going high, half at 0.45 ms; stock's trace has the same edge 100 to 200 us later, with failures up to 1 ms (its inputs, which the harness does not model, stretch the tick further). The driver holds the select low 150 us after the frame (at least 257 us in all: the tree's `spi-cs-hold-delay-ns`) and begins the next transfer no sooner than 2 ms after the last one ended. The power controller frames the same way, but its 116-byte frame (620 us) always spans a reading, so only (b) touches it | FW; EX; TR |
+| What stock saw | its cold-start trace: 134 replies of zeros in 45,035 transfers to this port. Against the gap since the transfer before: under 0.4 ms 86 %, 0.4 to 0.5 ms 63 %, 0.5 to 0.6 ms 32 %, 0.6 to 0.8 ms 0.8 %, 0.8 to 1.0 ms 1 in 7,949, 1 to 2 ms none, over 2 ms 4 in 10,696 (each after a stretch in which stock itself ran late: (a)). On the unit under our 2 ms poll (the select's low a little over 107 us, as the kernel's path makes it): 36 in 1.56 million transfers, 2026-12-06, the release from its flash with the program's lights running, none in the first 16,384 after binding (before the program) | TR; EX |
 | A frame whose check fails | nothing: not used, not counted, no flag. The reply keeps what it had. A frame of zeros is such a frame | FW |
 | No frames at all | nothing: no time-out, no counter, no state tied to the SoC's frames | FW |
 | The reply's lag | a reply is built after an accepted frame and goes out in the next transfer | FW |
@@ -145,18 +157,21 @@ level of `ERP_PNL_WRITE`, 0 unless a test sets it.
 | running | no transfers | no change, for any length of time |
 | any | the main supply going and coming | reset |
 
-A model that answers every transfer with one constant reply, as the emulator's polled model
-does today with the test setting the reply, is right for a running system once the reply is
-the stock one above; it is wrong for the transfers before the first accepted frame (zeros in
-0 to 11) and for a host that sends other bytes in 0 to 11 (they come back).
+Whether a transfer is a frame at all is the port's, by the framing above: a select whose low
+no reading saw leaves the next transfer answered with zeros and not taken; a transfer begun
+before the fourth high reading likewise. xz-emu models it from `v20261205-17` (`-18` with the 1 us table) (the readings at
+the intervals the harness measured, its counters `unseen` and `missed` on `/machine/mcu-panel`),
+and the kernel's case `link.panel-armed` asks both for 0 over 100 written frames.
 
 ## What follows for the driver and the program
 
 | | Because |
 |---|---|
-| The program's one frame for this link (`a5` twelve times) is right and complete: the three blocks have no fields. They can be named `deck[0]`, `deck[1]`, `common` | the frame |
-| Nothing is to be read from this link's replies: no control is on it. zlktr-xz's links spec's open question ("whether any control or state reaches it") is answered: none | the reply |
-| The reply can serve as a check that the link is in step: bytes 0 to 11 are the bytes last sent | the echo |
+| The deck's program has no reason to open this node: nothing on the deck needs a transfer on it. zlktr-xz agreed (2026-12-06, its integration session and its links line): its program stops opening it and drops the panel step of its start | what the link is for |
+| The driver transfers once for each frame written and never otherwise (the README's written kind), with the select held long enough for a reading and the next transfer four readings' worth after; the node is `panel-update` | the transfer |
+| Stock's frame (`a5` twelve times) is right and complete for a tool that writes one: the three blocks have no fields (`deck[0]`, `deck[1]`, `common`) | the frame |
+| Nothing is to be read from this link's replies: no control is on it | the reply |
+| The reply can serve as a check that a write was taken and the link is in step: bytes 0 to 11 are the bytes last taken, in the reply after | the echo |
 | The lights and keys of the mixer section cannot be reached from the SoC through this link. What the SoC can do to them goes through the mixer's frame: the brightness, standby and test mode | [mixer.md](mixer.md) |
 | The first replies after a cold start differ from the rest (zeros, then `a5`): two changes a reader sees, not a fault | the reply's lag |
 
@@ -172,7 +187,7 @@ the stock one above; it is wrong for the transfers before the first accepted fra
 | | Next step |
 |---|---|
 | Whether the reply's word at 12 to 13 is shown anywhere as the panel's version | the reader of the host's static panel information |
-| The stock driver's poll period and its select's timing against the 120 us sampling; the scan cycle's real length | the vendor's driver source in the vault; a scope |
+| The tick's longest interval on the chip itself: the harness does not model the key grid's, the encoder's or the XPAD's inputs, and stock's trace says the chip stretches further at times. The driver's margins (a select low of 257 us, 2 ms before the next transfer) are set above both | the unit's `bad-check` on this node under the written pacing; a scope on `PNL_xCS1` |
 | The chip's behaviour when its port is disabled part way through a byte (whether a slip can outlast a frame) | the M16C/64A manual; the unit's `realigned` counter on this link |
 | The update's protocol on this port, and the loader's | the firmware, if an update is ever wanted |
 | The link to the mixer's microcontroller frame by frame, and the XPAD's bytes | not the SoC's; the two firmwares |
