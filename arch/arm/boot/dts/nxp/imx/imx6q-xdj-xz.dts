@@ -121,9 +121,9 @@
 	 * LVDS receiver's PLL locks within 10 ms of a valid clock (BU90R104, tRPLL max); the
 	 * panel module's own time from a valid signal to its light has no datasheet here
 	 * (DWX4375). unit (2026-12-06, the owner watching, loader 97b8ea2f honouring this node,
-	 * a warm restart): with 200 ms the first frame comes up clean, black and then lit at the
-	 * level asked; with 0 and 10 ms it showed very bright with a line, then settled. Shorter
-	 * than 200 ms not tried. Linux's pwm-backlight honours it as well when it turns the light
+	 * from a warm restart and from a cold start): with 200 ms the first frame comes up clean,
+	 * black and then lit at the level asked; with 0 and 10 ms it showed very bright with a
+	 * line, then settled. Shorter than 200 ms not tried. Linux's pwm-backlight honours it as well when it turns the light
 	 * on from off.
 	 */
 	backlight: backlight {
