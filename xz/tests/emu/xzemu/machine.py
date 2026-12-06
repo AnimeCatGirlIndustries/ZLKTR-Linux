@@ -294,6 +294,28 @@ class Machine:
                     return None
                 self.hearing.wait(left)
 
+    def find_transfer(self, label, size, match, timeout=3):
+        """Wait for a transfer of `size` bytes that `match` accepts, among the whole transfers a
+        socket heard since it was last forgotten: (what was heard before it, the transfer), both
+        then forgotten; or (None, None) if none came within `timeout` seconds. For a written
+        frame, whose counter and check the driver stamps, compared by its content."""
+        end = time.time() + timeout
+        k = 0
+        with self.hearing:
+            buf = self.heard[label]
+            while True:
+                while k + size <= len(buf):
+                    t = bytes(buf[k:k + size])
+                    if match(t):
+                        before = bytes(buf[:k])
+                        del buf[:k + size]
+                        return before, t
+                    k += size
+                left = end - time.time()
+                if left <= 0:
+                    return None, None
+                self.hearing.wait(left)
+
     def forget(self, label):
         """Forget what one socket has heard so far."""
         with self.hearing:

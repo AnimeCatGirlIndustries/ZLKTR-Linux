@@ -94,10 +94,9 @@ estimate = 3
 
 [[task]]
 id = "mculink.counters"
-title = "Counters readable on the release kernel: transfers, errors, drops, the longest transfer"
-state = "todo"
+title = "The link's counts readable on every variant: the node's `stats` attribute (transfers, errors, dropped, bad check, realigned, stalled), the debugfs file it replaces gone; the mixer's and the jogs' `counter` attribute (the spec, the node's attributes). Shown by the emulator case link.counter"
+state = "done"
 phase = "before-unit"
-needs = ["mculink.kinds-table"]
 estimate = 1
 
 [[task]]
@@ -110,18 +109,11 @@ estimate = 2
 
 [[task]]
 id = "mculink.tx-fields"
-title = "The counter and the check of written frames are the driver's: stamped on every transfer that carries content while a producer holds the node, standing still once it has gone (notes/write-ring.md); with zlktr-xz's program, which stamps both today (its links spec, Open), giving both up in the same change"
-state = "todo"
+session = "linux"
+title = "The counter and the check of written frames are the driver's (the owner, 2026-12-06: the program writes and reads through io_uring and does not manage the device): the mixer's bytes 8 and 9 and a jog's 78 and 79, high byte first, 1 on the first transfer with content and +1 on every transfer that carries content while a file is open for writing on the node, standing without one; the check over all but the last four bytes on the mixer's, the jogs' and the panel's frames (notes/write-ring.md, without its ring). Built with host tests and the emulator case link.counter; zlktr-xz agreed (its integration session and links line), its program stopping its own stamping in a change that lands after the key. Left: the unit, the counter moving on the mixer's and the jogs' frames with the program running and no bad check at their far ends (their replies)"
+state = "active"
 phase = "bring-up"
 estimate = 2
-
-[[task]]
-id = "mculink.tx-ring"
-title = "A mapped ring of frames for the written side of a node, so a real-time thread queues a frame with no system call and never waits; the link's counts in its header page, on every variant (notes/write-ring.md)"
-state = "todo"
-phase = "bring-up"
-needs = ["mculink.tx-fields"]
-estimate = 5
 
 [[task]]
 id = "mculink.power-running"
@@ -171,7 +163,7 @@ estimate = 1
 [[task]]
 id = "mculink.mute-state"
 session = "linux"
-title = "The power controller's mute state as its firmware times it, for the program to wait on instead of a timer of its own (zlktr-xz's requirement, an additive seam): MCULINK_IOC_OUTPUTS_STATE bit 2 (the mute open) and bit 3 (a warm start), right from the node's creation; MCULINK_IOC_OUTPUTS_WAIT with 2 (ask the release, return when the mute is open; ETIMEDOUT after 20 s). Derived in link.zig (Mute) from when a transfer carried the request, the controller's 10.44 s timer from the resets' release placed no earlier than the truth (the loader's /bootstage/stage@3 mark, else the kernel's clock zero); cold or warm, and the mute seen open, kept in SRC_GPR10 bits 0 and 1 (reset only by a power-on reset). Built with host tests; emulator cases power.mute-open and power.mute-warm written. Left: those cases run on a key; the bound of power.mute-open set from what they measure; the opening on the unit against the line (mculink.power-fields)"
+title = "The power controller's mute state as its firmware times it, for the program to wait on instead of a timer of its own (zlktr-xz's requirement, an additive seam): MCULINK_IOC_OUTPUTS_STATE bit 2 (the mute open) and bit 3 (a warm start), right from the node's creation; MCULINK_IOC_OUTPUTS_WAIT with 2 (ask the release, return when the mute is open; ETIMEDOUT after 20 s). Derived in link.zig (Mute) from when a transfer carried the request, the controller's 10.44 s timer from the resets' release placed no earlier than the truth (the loader's /bootstage/stage@3 mark, else the kernel's clock zero); cold or warm, and the mute's release taken (set at the taking, since the mute opens 2 s later whatever follows: a restart inside those 2 s found it closed before), kept in SRC_GPR10 bits 0 and 1 (reset only by a power-on reset). Built with host tests; emulator cases power.mute-open and power.mute-warm written. Left: those cases run on a key; the bound of power.mute-open set from what they measure; the opening on the unit against the line (mculink.power-fields)"
 state = "active"
 phase = "bring-up"
 needs = ["mculink.power-fields"]
@@ -186,6 +178,7 @@ estimate = 1
 
 [[task]]
 id = "mculink.panel-bad-checks"
+session = "linux"
 title = "Settled (2026-12-06): the panel's port on the SoC's bus is its microcontroller's update port (the schematic's 'For Update from i.MX', the block diagram's 'SPI/CS For only update'; its firmware only echoes the SoC's frame, every mixer-section key, knob and light being on the mixer microcontroller's link), so the driver transfers to it once for each frame written and never otherwise, the node renamed `panel-update`; zlktr-xz's program stops opening it (agreed with its integration session and links line). The failed checks (6 in 6.5 minutes on key feae4f63; 36 in 1.56 million transfers on 2026-12-06, the release from its flash with the program's lights running, none before the program) came from the 2 ms poll against the firmware's framing, executed in a harness (vault runs/xz-linux/20261206-panel-cs-sampling): it reads its select once per scan tick, 123 to 144 us apart, re-arms only after a reading has seen the select low and three high, and a 107 us frame can fall between two readings, after which the next transfer is answered with zeros (panel.md, the transfer). For the transfers there are: the select held low 150 us after the frame (spi-cs-hold-delay-ns, at least 257 us in all) and 2 ms from one transfer's end to the next (link.zig, Kind.rearm_ns). Shown by the host tests and the emulator case link.panel-armed (100 written frames, unseen and missed 0, on xz-emu v20261205-18). Left: on the unit, the node bound with no transfer while the program runs, and a written frame taken (its echo in the reply after)"
 state = "active"
 phase = "bring-up"

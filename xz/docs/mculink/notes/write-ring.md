@@ -2,10 +2,17 @@
 
 A change to the node's contract with the deck's program, agreed with xzii's Mixer and
 Audio/Deck positions while xzii was the deck's project, and asked for by the owner (2026-11-19).
-Not built: the [spec](../spec/README.md) says what the driver does today. Tasks:
-`mculink.tx-fields`, `mculink.tx-ring`. It lands with zlktr-xz's side in one change (its
-program stamps both today: its links spec, Open): the program stops stamping the counter and
-the check, and stops counting transfers.
+Built (2026-12-06) without the ring: the counter and the check are the driver's, as "The
+contract" below has them (`mculink.tx-fields`); the link's counts are the node's `stats`
+attribute on every variant, and its counter its `counter` attribute (the
+[spec](../spec/README.md), the node's attributes). The mapped ring is not built: the owner chose
+(2026-12-06) that the program "is just writing and reading from io_uring and not actually
+managing the device". An io_uring write to the non-blocking node is retried by io_uring when the
+node polls writable, so the program queues its writes and needs no pacing of its own, and
+nothing it does waits in a system call. The rows below about the ring, its header page and its
+indexes are the design that was set aside. Agreed with zlktr-xz (its integration session and
+its links line, 2026-12-06): its program stops stamping both and writes content only, landing
+after the key that stamps them.
 
 ## Why
 

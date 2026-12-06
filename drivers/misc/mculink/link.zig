@@ -29,9 +29,13 @@
 //!     after every open and after the device was not answering); the power controller's reply carries the power switch;
 //!   - when the power controller's analogue mute opens, by its firmware's own timing from
 //!     what it was sent and when (`Mute`): no reply byte reports it;
-//!   - when a device is not answering, and why: a transfer that failed, or a frame that
-//!     has waited `ready_timeout_ns` for a ready line; it answers again with the next
-//!     transfer that works. A reader is told through the state record.
+//!   - when a device is not answering: a transfer that failed; it answers again with the
+//!     next transfer that works. A reader is told through the state record. A gated line
+//!     that does not come is no fault: the device is starting, busy or held in reset, which
+//!     nothing on the SoC tells apart, and silence is rest;
+//!   - the counter and the check of the frames sent to the mixer and the jogs, and the check
+//!     of the panel's: the driver's, stamped on every transfer (`stamp`); the program writes
+//!     content only.
 //!
 //! Beyond the check and the switch byte, frames are moved and not interpreted. The kernel
 //! has no 64-bit divide helper (__aeabi_uldivmod) on 32-bit ARM, so nothing in this file
@@ -69,6 +73,9 @@ pub const Kind = extern struct {
     /// A written device (the panel's update port) transfers once for each frame written to it,
     /// and never otherwise: nothing on the deck needs it to run (panel.md).
     written: bool = false,
+    /// Where the frame's 16-bit counter is, high byte first (the mixer 8, a jog 78); 0: the
+    /// kind's frame has none.
+    counter_at: u16 = 0,
 };
 
 /// The standby request and its answer, as the stock host names them, at the same place on the
@@ -211,12 +218,14 @@ pub const Mute = struct {
     }
 
     /// The controller received a frame at `t` (a transfer's end), its byte 109 bit 0 `req`.
-    pub fn received(m: *Mute, req: bool, t: u64) void {
+    /// True when it takes the request with this frame: from then the mute opens whatever the
+    /// SoC does next, a restart included (`mute_release_ns` later).
+    pub fn received(m: *Mute, req: bool, t: u64) bool {
         // taken, or open: byte 109 is no longer read
-        if (m.open or m.open_at_ns != null) return;
+        if (m.open or m.open_at_ns != null) return false;
         if (!req) {
             m.req_since_ns = null;
-            return;
+            return false;
         }
         const since = m.req_since_ns orelse t;
         m.req_since_ns = since;
@@ -227,6 +236,7 @@ pub const Mute = struct {
             // standing when the timer ended, and still at the next main-loop step
             m.open_at_ns = m.timer_end_ns + mute_step_ns + mute_release_ns;
         }
+        return m.open_at_ns != null;
     }
 
     /// The time is `now`: true once, when the mute opens.
@@ -320,11 +330,10 @@ pub fn slipOf(reply: []const u8, covered: usize) u8 {
     return 0;
 }
 
-/// A device that has left a frame waiting this long for its ready line is not answering.
-pub const ready_timeout_ns: u64 = 500_000_000;
-
-/// Why a device is not answering: the state record's reason.
-pub const Reason = enum { no_answer, ready_timeout };
+/// Why a device is not answering: the state record's reason. (There was a second, a frame that
+/// had waited 500 ms for a ready line: no longer, since a line that does not come is a device
+/// starting, busy or held in reset, and silence is rest.)
+pub const Reason = enum { no_answer };
 
 /// The header's `kind`: what a record is.
 /// xz/docs/mculink/spec/README.md#devmcu-label.
@@ -335,8 +344,7 @@ pub const state_len = 4;
 pub const state_answering: u8 = 0;
 pub const state_not_answering: u8 = 1;
 pub const reason_none: u8 = 0;
-/// the ready line did not come within `ready_timeout_ns` for a frame that waited
-pub const reason_ready_timeout: u8 = 1;
+/// 1 was the ready line's time-out: retired, never sent, never given to another reason
 /// the transfer itself failed
 pub const reason_no_answer: u8 = 2;
 
@@ -379,15 +387,12 @@ pub const Pace = struct {
     /// When the last transfer ended: a device framed by its chip select is not clocked again
     /// until `rearm_ns` after it, whatever its period says.
     last_end_ns: ?u64 = null,
-    timeout_reported: bool = false,
 
     pub const Action = union(enum) {
         /// Transfer now.
         transfer,
         /// Nothing to do until this time, or another event.
         wait: ?u64,
-        /// The line never came for a frame that is waiting: report it, keep waiting.
-        ready_timeout: ?u64,
         /// A gated device's line has stayed asserted `stall_ns` since the last transfer
         /// without going away: transfer once more, and count it.
         stalled,
@@ -413,21 +418,9 @@ pub const Pace = struct {
             const deadline = (p.last_transfer_ns orelse 0) + stall_ns;
             return if (now >= deadline) .stalled else .{ .wait = deadline };
         }
-        // the line is not asserted. Only a frame held for it can change that without an
-        // event: the device is not answering when the frame has waited too long. While the
-        // frame waits the line is read again every `ready_timeout_ns`, so an asserting edge
-        // that never reached the driver does not leave the frame waiting for good: the line
-        // found asserted then is clocked as a fresh assertion (it was seen away).
-        if (p.tx_pending) {
-            const deadline = p.tx_since_ns + ready_timeout_ns;
-            if (now < deadline) return .{ .wait = deadline };
-            const again = now + ready_timeout_ns;
-            if (!p.timeout_reported) {
-                p.timeout_reported = true;
-                return .{ .ready_timeout = again };
-            }
-            return .{ .wait = again };
-        }
+        // the line is not asserted: nothing to do until its edge, a frame waiting or not. The
+        // edge cannot be missed: dev.c reads the line under every decision and every edge
+        // runs one, and a binding runs one after its interrupt is requested
         return .{ .wait = null };
     }
 
@@ -439,7 +432,6 @@ pub const Pace = struct {
         p.last_end_ns = end;
         p.armed = false;
         if (sent) p.tx_pending = false;
-        p.timeout_reported = false;
     }
 };
 
@@ -513,6 +505,13 @@ pub const Link = struct {
     standby_prepared: bool = false,
     /// The standby request stands (`standby`): no written frame replaces it.
     standby_asked: bool = false,
+    /// Where the frame's counter is (`Kind.counter_at`), 0 for none.
+    counter_at: usize = 0,
+    /// A file is open for writing on the node: a producer holds it, and the counter moves.
+    held: bool = false,
+    /// The counter as last sent, and whether any frame has carried one yet.
+    counter: u16 = 0,
+    counted: bool = false,
     pace: Pace = .{},
     queue: Queue = .{ .record_len = 0 },
     /// The frame last written, sent on every transfer once there is one (`written`). One
@@ -578,6 +577,7 @@ pub const Link = struct {
             .check_len = kind.check_len,
             .power = kind.power,
             .standby_byte0 = kind.standby_byte0,
+            .counter_at = kind.counter_at,
             .pace = .{ .period_ns = kind.period_ns, .rearm_ns = kind.rearm_ns, .written = kind.written },
             .queue = .{ .record_len = header_len + kind.read_len },
             .state_since_ns = now,
@@ -609,6 +609,7 @@ pub const Link = struct {
     /// other kind keeps being sent the frame last written (zeros are a frame no
     /// microcontroller accepts).
     pub fn released(l: *Link, now: u64) void {
+        l.held = false;
         if (!l.power) return;
         l.lights_set = false;
         l.setPower(PowerState.unheld, now);
@@ -686,15 +687,14 @@ pub const Link = struct {
                 // the rest of its frame starts the next transfer and that reply fails its check
                 const n = @max(l.read_len, l.write_len);
                 @memset(tx_out[0..n], 0);
-                if (l.written) @memcpy(tx_out[0..l.write_len], l.tx[0..l.write_len]);
+                if (l.written) {
+                    @memcpy(tx_out[0..l.write_len], l.tx[0..l.write_len]);
+                    if (!l.power) l.stamp(tx_out[0..l.write_len]);
+                }
                 if (l.power and l.written) l.sent_mute_off = l.tx[mute_off_at] & 1 != 0;
                 return .{ .transfer = n };
             },
             .wait => |wake| return .{ .idle = wake },
-            .ready_timeout => |wake| {
-                l.setReason(.ready_timeout, now);
-                return .{ .idle = wake };
-            },
         }
     }
 
@@ -712,6 +712,9 @@ pub const Link = struct {
         back_on_in_wait: bool = false,
         /// The power controller's mute opened, by its firmware's timing (`Mute`).
         mute_opened: bool = false,
+        /// The power controller took the mute's release with this transfer's frame: it opens
+        /// `mute_release_ns` later whatever follows, a warm restart included.
+        mute_taken: bool = false,
     };
 
     /// The transfer `step` asked for ended at `after`. `ok` is whether it worked; `rx` is
@@ -760,7 +763,9 @@ pub const Link = struct {
         var result: Done = .{ .mute_opened = mute_opened };
         // a reply that passes its check: the controller's port was armed for this transfer
         // and it took the frame, at the transfer's end
-        if (l.power) if (sent_mute_off) |req| l.mute.received(req, after);
+        if (l.power) if (sent_mute_off) |req| {
+            result.mute_taken = l.mute.received(req, after);
+        };
         if (l.standby_byte0 != 0) l.standby_prepared = reply[0] & standby_bit != 0;
         if (l.power) {
             const on = reply[switch_at] & switch_bit != 0;
@@ -858,14 +863,43 @@ pub const Link = struct {
             @memset(l.tx[0..l.write_len], 0);
             l.tx[0] = l.standby_byte0;
         } else l.tx[0] |= standby_bit;
-        const c = crc16(l.tx[0 .. l.write_len - 4]);
-        l.tx[l.write_len - 4] = @truncate(c >> 8);
-        l.tx[l.write_len - 3] = @truncate(c);
+        // its counter and check are stamped on the way out, as every frame's
         l.written = true;
         l.standby_asked = true;
         l.pace.tx_since_ns = now;
         l.pace.tx_pending = true;
         return true;
+    }
+
+    /// The counter and the check of a frame on its way to the wire (`out`, the frame last
+    /// written): the driver's, not the program's, whose bytes there are overwritten. The
+    /// counter (a kind with one) is 1 on the first transfer that carries content after
+    /// binding and moves by one on every transfer that carries content while a producer holds
+    /// the node (`held`), wrapping to 0; with no producer the frame goes out exactly as it last
+    /// went, its counter standing, as stock's wire does when its program has stopped
+    /// (notes/write-ring.md). The check: CRC-16/X-25 over all but the last four bytes, high
+    /// byte first, then two zeros.
+    fn stamp(l: *Link, out: []u8) void {
+        if (l.counter_at != 0) {
+            if (l.held or !l.counted) {
+                l.counter +%= 1;
+                l.counted = true;
+            }
+            out[l.counter_at] = @truncate(l.counter >> 8);
+            out[l.counter_at + 1] = @truncate(l.counter);
+        }
+        const n = out.len;
+        const c = crc16(out[0 .. n - 4]);
+        out[n - 4] = @truncate(c >> 8);
+        out[n - 3] = @truncate(c);
+        out[n - 2] = 0;
+        out[n - 1] = 0;
+    }
+
+    /// The counter as last sent; null for a kind whose frame has none, or before any frame
+    /// carried one.
+    pub fn counterSent(l: *const Link) ?u16 {
+        return if (l.counter_at == 0 or !l.counted) null else l.counter;
     }
 
     /// The program's state call: every field at once. False if this is not the power
@@ -896,7 +930,6 @@ pub const Link = struct {
             out[header_len..][0..state_len].* = .{
                 if (l.reason == null) state_answering else state_not_answering,
                 if (l.reason) |r| switch (r) {
-                    .ready_timeout => reason_ready_timeout,
                     .no_answer => reason_no_answer,
                 } else reason_none,
                 0,
@@ -968,12 +1001,13 @@ export fn mculink_link_step(index: u32, now: u64, line: bool, anew: bool, tx_out
 
 /// The transfer ended. Bit 0: the power switch moved or was read for the first time; bit 1:
 /// it went back on during the controller's wait for the power-down (`Done.back_on_in_wait`);
-/// bit 2: the controller's mute opened (`Done.mute_opened`).
+/// bit 2: the controller's mute opened (`Done.mute_opened`); bit 3: the controller took the
+/// mute's release (`Done.mute_taken`).
 export fn mculink_link_done(index: u32, ok: bool, rx: [*]const u8, start: u64, edge: u64, after: u64) c_int {
     const l = slot(index) orelse return 0;
     const d = l.done(ok, rx[0..max_frame], start, edge, after);
     return @as(c_int, @intFromBool(d.switch_changed)) | (@as(c_int, @intFromBool(d.back_on_in_wait)) << 1) |
-        (@as(c_int, @intFromBool(d.mute_opened)) << 2);
+        (@as(c_int, @intFromBool(d.mute_opened)) << 2) | (@as(c_int, @intFromBool(d.mute_taken)) << 3);
 }
 
 /// The partial transfer asked for by a negative `mculink_link_step` ended.
@@ -1057,6 +1091,20 @@ export fn mculink_link_standby_prepared(index: u32) bool {
     return l.standby_byte0 != 0 and l.standby_prepared;
 }
 
+/// A file was opened for writing on the node, the first one: a producer holds it, and the
+/// frames' counter moves.
+export fn mculink_link_held(index: u32) void {
+    const l = slot(index) orelse return;
+    l.held = true;
+}
+
+/// The counter as last sent, or -1 for a kind whose frame has none or before any frame
+/// carried one.
+export fn mculink_link_counter(index: u32) c_int {
+    const l = slot(index) orelse return -1;
+    return if (l.counterSent()) |c| c else -1;
+}
+
 /// The last file open for writing on the node was closed.
 export fn mculink_link_released(index: u32, now: u64) void {
     const l = slot(index) orelse return;
@@ -1115,8 +1163,26 @@ const panel: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period
 /// A polled kind with the panel's lengths and no power controller's composed frame: the pacing
 /// alone.
 const polled: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .power = false, .standby_byte0 = 0 };
-const mixer: Kind = .{ .read_len = 56, .write_len = 96, .check_len = 52, .period_ns = 0, .power = false, .standby_byte0 = mixer_standby_byte0 };
-const jog: Kind = .{ .read_len = 24, .write_len = 148, .check_len = 20, .period_ns = 0, .power = false, .standby_byte0 = jog_standby_byte0 };
+const mixer: Kind = .{ .read_len = 56, .write_len = 96, .check_len = 52, .period_ns = 0, .power = false, .standby_byte0 = mixer_standby_byte0, .counter_at = 8 };
+const jog: Kind = .{ .read_len = 24, .write_len = 148, .check_len = 20, .period_ns = 0, .power = false, .standby_byte0 = jog_standby_byte0, .counter_at = 78 };
+
+/// What the driver puts on the wire for a written frame: the frame with the link's counter as
+/// last sent (a kind with one) and the check stamped.
+fn expectOnWire(l: *const Link, frame: []const u8, tx: []const u8) !void {
+    var want: [max_frame]u8 = undefined;
+    const n = frame.len;
+    @memcpy(want[0..n], frame);
+    if (l.counter_at != 0) {
+        want[l.counter_at] = @truncate(l.counter >> 8);
+        want[l.counter_at + 1] = @truncate(l.counter);
+    }
+    const c = crc16(want[0 .. n - 4]);
+    want[n - 4] = @truncate(c >> 8);
+    want[n - 3] = @truncate(c);
+    want[n - 2] = 0;
+    want[n - 1] = 0;
+    try testing.expectEqualSlices(u8, want[0..n], tx[0..n]);
+}
 
 /// A reply of the kind's read length filled with `fill`, its check stamped.
 fn replyOf(kind: Kind, fill: u8) [max_frame]u8 {
@@ -1267,7 +1333,7 @@ test "a written device does nothing until a frame is written, then transfers it 
     try testing.expectEqual(Link.Write.taken, l.write(&frame, 20 * ms));
     try testing.expect(!l.writable());
     try testing.expectEqual(Link.Step{ .transfer = 20 }, l.step(20 * ms, false, &tx));
-    try testing.expectEqualSlices(u8, &frame, tx[0..20]);
+    try expectOnWire(&l, &frame, tx[0..20]);
     _ = l.done(true, &replyOf(panel, 1), 20 * ms, 0, 20_300_000);
     try testing.expect(l.writable());
     // gone out: nothing more, though the frame stays the frame last written
@@ -1291,17 +1357,23 @@ test "a written device does nothing until a frame is written, then transfers it 
     try testing.expectEqual(Link.Step{ .idle = null }, l.step(30 * ms, false, &tx));
 }
 
-test "a frame written to a gated device waits for its line; a line that never comes is reported once and read again every ready_timeout_ns" {
+test "a frame written to a gated device waits for its line, with no timer and no change of state, however long" {
     var g: Pace = .{ .tx_pending = true, .tx_since_ns = ms };
-    try testing.expectEqual(Pace.Action{ .wait = 501 * ms }, g.decide(ms));
-    try testing.expectEqual(Pace.Action{ .ready_timeout = 1001 * ms }, g.decide(501 * ms));
-    // still away: read again every ready_timeout_ns, not reported twice
-    try testing.expectEqual(Pace.Action{ .wait = 1501 * ms }, g.decide(1001 * ms));
-    // the line found asserted at a re-reading, with no edge seen: clocked at once
+    for ([_]u64{ ms, 501 * ms, 10_000 * ms, 100_000 * ms }) |t| try testing.expectEqual(Pace.Action{ .wait = null }, g.decide(t));
+    // its line at last: clocked at once
     g.line_asserted = true;
-    try testing.expectEqual(Pace.Action.transfer, g.decide(1501 * ms));
-    g.transferred(1501 * ms, 1501 * ms, true);
-    try testing.expect(!g.tx_pending and !g.timeout_reported);
+    try testing.expectEqual(Pace.Action.transfer, g.decide(100_001 * ms));
+    g.transferred(100_001 * ms, 100_001 * ms, true);
+    try testing.expect(!g.tx_pending);
+    // and a device left at rest after it asks nothing either
+    var l: Link = .{};
+    l.init(mixer, 0);
+    var tx: [max_frame]u8 = undefined;
+    const rx = replyOf(mixer, 0);
+    try testing.expectEqual(Link.Write.taken, l.write(rx[0..96], 0));
+    for ([_]u64{ ms, 500 * ms, 60_000 * ms }) |t| try testing.expectEqual(Link.Step{ .idle = null }, l.step(t, false, &tx));
+    try testing.expectEqual(@as(?Reason, null), l.reason);
+    try testing.expect(!l.writable());
 }
 
 /// The next record is a state record with these fields.
@@ -1464,21 +1536,17 @@ test "the outputs call: up is stock's settled frame byte for byte, down the star
     try testing.expectEqual(Link.Write.taken, m.write(&frame, 0));
     m.released(ms);
     try testing.expectEqual(Link.Step{ .transfer = 96 }, m.step(2 * ms, true, &tx));
-    try testing.expectEqualSlices(u8, &frame, tx[0..96]);
+    try expectOnWire(&m, &frame, tx[0..96]);
 }
 
 test "the mixer's standby request: the last written frame with byte 0 bit 7 and its check again, or stock's byte 0 on zeros; prepared read from the reply; no other kind" {
     var tx: [max_frame]u8 = @splat(0xff);
     var l: Link = .{};
     l.init(mixer, 0);
-    // a program's frame stands, its check stamped by the program
+    // a program's frame stands: content only, the counter and the check the driver's
     var frame: [96]u8 = @splat(0);
     frame[0] = 0x20;
-    frame[9] = 7; // its counter
     frame[40] = 0x55;
-    const c = crc16(frame[0..92]);
-    frame[92] = @truncate(c >> 8);
-    frame[93] = @truncate(c);
     try testing.expectEqual(Link.Write.taken, l.write(&frame, 0));
     _ = l.step(ms, true, &tx);
     _ = l.done(true, &replyOf(mixer, 0x08), ms, 0, ms);
@@ -1488,7 +1556,9 @@ test "the mixer's standby request: the last written frame with byte 0 bit 7 and 
     l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(3 * ms, true, &tx));
     try testing.expectEqual(@as(u8, 0xa0), tx[0]);
-    try testing.expectEqualSlices(u8, frame[1..92], tx[1..92]);
+    var asked = frame;
+    asked[0] |= standby_bit;
+    try expectOnWire(&l, &asked, tx[0..96]);
     try testing.expect(checkPasses(tx[0..96], 92));
     // the mixer answers prepared in byte 0 bit 7 of a reply whose check passes
     _ = l.done(true, &replyOf(mixer, 0x88), 3 * ms, 0, 3 * ms);
@@ -1498,8 +1568,10 @@ test "the mixer's standby request: the last written frame with byte 0 bit 7 and 
     n.init(mixer, 0);
     try testing.expect(n.standby(0));
     try testing.expectEqual(Link.Step{ .transfer = 96 }, n.step(ms, true, &tx));
-    try testing.expectEqual(@as(u8, 0xa0), tx[0]);
-    try testing.expectEqualSlices(u8, &@as([91]u8, @splat(0)), tx[1..92]);
+    var stock: [96]u8 = @splat(0);
+    stock[0] = mixer_standby_byte0;
+    try expectOnWire(&n, &stock, tx[0..96]);
+    try testing.expectEqual(@as(u16, 1), n.counter);
     try testing.expect(checkPasses(tx[0..96], 92));
     // not the power controller or the panel
     var p: Link = .{};
@@ -1539,10 +1611,6 @@ test "a jog's standby request: the last written frame with byte 0 bit 7 and its 
     frame[5] = 0x31;
     frame[7] = 0x81;
     frame[8] = 0x21;
-    frame[9] = 5;
-    const c = crc16(frame[0..144]);
-    frame[144] = @truncate(c >> 8);
-    frame[145] = @truncate(c);
     try testing.expectEqual(Link.Write.taken, l.write(&frame, 0));
     _ = l.step(ms, true, &tx);
     _ = l.done(true, &jogReply(false), ms, 0, ms);
@@ -1555,7 +1623,9 @@ test "a jog's standby request: the last written frame with byte 0 bit 7 and its 
         l.pace.asserted_anew = true;
         try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(t, true, &tx));
         try testing.expectEqual(@as(u8, 0x82), tx[0]);
-        try testing.expectEqualSlices(u8, frame[1..144], tx[1..144]);
+        var asked = frame;
+        asked[0] |= standby_bit;
+        try expectOnWire(&l, &asked, tx[0..148]);
         try testing.expect(checkPasses(tx[0..148], 144));
         _ = l.done(true, &jogReply(prepared_in_reply), t, 0, t);
         try testing.expectEqual(i >= 2, mculinkPrepared(&l));
@@ -1571,8 +1641,9 @@ test "a jog's standby request: the last written frame with byte 0 bit 7 and its 
     n.init(jog, 0);
     try testing.expect(n.standby(0));
     try testing.expectEqual(Link.Step{ .transfer = 148 }, n.step(ms, true, &tx));
-    try testing.expectEqual(@as(u8, 0x80), tx[0]);
-    try testing.expectEqualSlices(u8, &@as([143]u8, @splat(0)), tx[1..144]);
+    var stock: [148]u8 = @splat(0);
+    stock[0] = jog_standby_byte0;
+    try expectOnWire(&n, &stock, tx[0..148]);
     try testing.expect(checkPasses(tx[0..148], 144));
     try testing.expectEqualSlices(u8, &[_]u8{ 0, 0 }, tx[146..148]);
 }
@@ -1752,7 +1823,7 @@ test "zeros of the longer length until the first write; then the written frame o
         const now = (2 + i) * ms;
         l.pace.asserted_anew = true; // the line went away and came back
         try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(now, true, &tx));
-        try testing.expectEqualSlices(u8, &frame, tx[0..148]);
+        try expectOnWire(&l, &frame, tx[0..148]);
         _ = l.done(true, &replyOf(jog, 1), now, 0, now);
     }
     // a kind whose reply is the longer: the frame, then zeros to the read length
@@ -1760,7 +1831,7 @@ test "zeros of the longer length until the first write; then the written frame o
     p.init(.{ .read_len = 40, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .power = false, .standby_byte0 = 0 }, 0);
     try testing.expectEqual(Link.Write.taken, p.write(frame[0..20], 0));
     try testing.expectEqual(Link.Step{ .transfer = 40 }, p.step(0, false, &tx));
-    try testing.expectEqualSlices(u8, frame[0..20], tx[0..20]);
+    try expectOnWire(&p, frame[0..20], tx[0..20]);
     try testing.expectEqualSlices(u8, &@as([20]u8, @splat(0)), tx[20..40]);
 }
 
@@ -1948,22 +2019,17 @@ test "the switch back on during the controller's wait: told when it reads on aft
     try testing.expect(!p.done(true, &powerReply(0x01), 2, 0, 2).back_on_in_wait);
 }
 
-test "not answering: a ready line that never comes, a failed transfer; answering again with one that works" {
+test "not answering: a failed transfer; answering again with one that works; a line that does not come is not a fault" {
     var l: Link = .{};
     l.init(mixer, 0);
     const rx = replyOf(mixer, 0);
     var tx: [max_frame]u8 = undefined;
     try testing.expectEqual(Link.Write.taken, l.write(rx[0..96], 0));
-    // held for the ready line, then not answering
-    switch (l.step(1 * ms, false, &tx)) {
-        .idle => |wake| try testing.expectEqual(@as(?u64, 500 * ms), wake),
-        .transfer, .realign => return error.TestUnexpectedResult,
-    }
-    switch (l.step(500 * ms, false, &tx)) {
-        .idle => try testing.expectEqual(@as(?Reason, .ready_timeout), l.reason),
-        .transfer, .realign => return error.TestUnexpectedResult,
-    }
-    // ready at last: the frame goes, and a transfer that fails changes the reason
+    // held for the ready line: still answering, however long
+    try testing.expectEqual(Link.Step{ .idle = null }, l.step(1 * ms, false, &tx));
+    try testing.expectEqual(Link.Step{ .idle = null }, l.step(500 * ms, false, &tx));
+    try testing.expectEqual(@as(?Reason, null), l.reason);
+    // ready at last: the frame goes, and a transfer that fails is not answering
     try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(600 * ms, true, &tx));
     _ = l.done(false, &rx, 600 * ms, 0, 601 * ms);
     try testing.expectEqual(@as(?Reason, .no_answer), l.reason);
@@ -2015,7 +2081,7 @@ test "state: not answering is read after the frames before it, and answering aga
     try testing.expectEqual(Link.Read.empty, l.read(&out));
 }
 
-test "state: a ready time-out says so, and a reader who was behind reads only the latest state" {
+test "state: a reader who was behind reads only the latest state" {
     var l: Link = .{};
     l.init(mixer, 0);
     var out: [header_len + 56]u8 = undefined;
@@ -2023,10 +2089,13 @@ test "state: a ready time-out says so, and a reader who was behind reads only th
     const frame = replyOf(mixer, 3);
     try expectState(&l, &out, 0, 0, state_answering, reason_none);
     try testing.expectEqual(Link.Write.taken, l.write(frame[0..96], 0));
-    _ = l.step(500 * ms, false, &tx);
-    try expectState(&l, &out, 500 * ms, 0, state_not_answering, reason_ready_timeout);
-    // it fails, then works, with nobody reading: the reader last read "not answering", so
-    // it is told "answering" once, ahead of the frame; the failure in between is not replayed
+    // a transfer fails: the reader is told not answering
+    try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(500 * ms, true, &tx));
+    _ = l.done(false, &frame, 500 * ms, 0, 501 * ms);
+    try expectState(&l, &out, 501 * ms, 0, state_not_answering, reason_no_answer);
+    // it fails again, then works, with nobody reading: the reader last read "not answering",
+    // so it is told "answering" once, ahead of the frame; the failure in between is not replayed
+    l.pace.asserted_anew = true;
     try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(600 * ms, true, &tx));
     _ = l.done(false, &frame, 600 * ms, 0, 601 * ms);
     l.pace.asserted_anew = true; // the line went away and came back
@@ -2055,18 +2124,18 @@ test "a write waits for the bus: refused while the frame before it waits, taken 
     // the ready line has not come: the next frame is refused, the waiting one kept
     try testing.expectEqual(Link.Write.busy, l.write(&b, ms));
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(2 * ms, true, &tx));
-    try testing.expectEqualSlices(u8, &a, tx[0..148]);
+    try expectOnWire(&l, &a, tx[0..148]);
     _ = l.done(true, &replyOf(jog, 1), 2 * ms, 0, 2 * ms);
     try testing.expect(l.writable());
     try testing.expectEqual(Link.Write.taken, l.write(&b, 3 * ms));
     l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(4 * ms, true, &tx));
-    try testing.expectEqualSlices(u8, &b, tx[0..148]);
+    try expectOnWire(&l, &b, tx[0..148]);
     _ = l.done(true, &replyOf(jog, 1), 4 * ms, 0, 4 * ms);
     // nothing new written: the last frame goes out again, and a write is taken at once
     l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(6 * ms, true, &tx));
-    try testing.expectEqualSlices(u8, &b, tx[0..148]);
+    try expectOnWire(&l, &b, tx[0..148]);
     try testing.expect(l.writable());
 }
 
@@ -2082,19 +2151,106 @@ test "a frame written while another transfer is on the bus is not taken as sent 
     // a resend of a is on the bus when b is written: b still waits after it
     l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(3 * ms, true, &tx));
-    try testing.expectEqualSlices(u8, &a, tx[0..148]);
+    try expectOnWire(&l, &a, tx[0..148]);
     try testing.expectEqual(Link.Write.taken, l.write(&b, 3 * ms));
     _ = l.done(true, &replyOf(jog, 1), 3 * ms, 0, 3 * ms);
     try testing.expect(!l.writable());
     // b's transfer fails: b still waits, and goes out with the next
     l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(5 * ms, true, &tx));
-    try testing.expectEqualSlices(u8, &b, tx[0..148]);
+    try expectOnWire(&l, &b, tx[0..148]);
     _ = l.done(false, &replyOf(jog, 1), 5 * ms, 0, 5 * ms);
     try testing.expect(!l.writable());
     l.pace.asserted_anew = true; // the line went away and came back
     try testing.expectEqual(Link.Step{ .transfer = 148 }, l.step(7 * ms, true, &tx));
-    try testing.expectEqualSlices(u8, &b, tx[0..148]);
+    try expectOnWire(&l, &b, tx[0..148]);
     _ = l.done(true, &replyOf(jog, 1), 7 * ms, 0, 7 * ms);
     try testing.expect(l.writable());
+}
+
+test "the counter: 1 on the first transfer with content, +1 on each while a producer holds the node, standing without one, wrapping; zeros before content carry none" {
+    var l: Link = .{};
+    l.init(mixer, 0);
+    var tx: [max_frame]u8 = undefined;
+    try testing.expectEqual(@as(?u16, null), l.counterSent());
+    // before any frame: zeros, no counter, no check
+    try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(0, true, &tx));
+    try testing.expectEqualSlices(u8, &@as([96]u8, @splat(0)), tx[0..96]);
+    _ = l.done(true, &replyOf(mixer, 1), 0, 0, 1);
+    // a producer opens and writes content; its bytes where the counter and check go are not kept
+    l.held = true;
+    var frame: [96]u8 = @splat(0x3c);
+    try testing.expectEqual(Link.Write.taken, l.write(&frame, ms));
+    var t: u64 = 2 * ms;
+    for (1..5) |k| {
+        l.pace.asserted_anew = true;
+        try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(t, true, &tx));
+        try testing.expectEqual(@as(u16, @intCast(k)), (@as(u16, tx[8]) << 8) | tx[9]);
+        try expectOnWire(&l, &frame, tx[0..96]);
+        _ = l.done(true, &replyOf(mixer, 1), t, 0, t);
+        t += ms;
+    }
+    try testing.expectEqual(@as(?u16, 4), l.counterSent());
+    // the producer goes: the frame goes out again exactly as it last went
+    l.released(t);
+    var last: [96]u8 = undefined;
+    l.pace.asserted_anew = true;
+    _ = l.step(t, true, &tx);
+    @memcpy(&last, tx[0..96]);
+    _ = l.done(true, &replyOf(mixer, 1), t, 0, t);
+    for (0..3) |_| {
+        t += ms;
+        l.pace.asserted_anew = true;
+        _ = l.step(t, true, &tx);
+        try testing.expectEqualSlices(u8, &last, tx[0..96]);
+        _ = l.done(true, &replyOf(mixer, 1), t, 0, t);
+    }
+    try testing.expectEqual(@as(?u16, 4), l.counterSent());
+    // a producer back: the count goes on, and wraps to 0
+    l.held = true;
+    l.counter = 0xfffe;
+    for ([_]u16{ 0xffff, 0, 1 }) |want| {
+        t += ms;
+        l.pace.asserted_anew = true;
+        _ = l.step(t, true, &tx);
+        try testing.expectEqual(want, (@as(u16, tx[8]) << 8) | tx[9]);
+        try testing.expect(checkPasses(tx[0..96], 92));
+        _ = l.done(true, &replyOf(mixer, 1), t, 0, t);
+    }
+    // a kind with no counter has its check stamped and nothing else
+    var p: Link = .{};
+    p.init(panel, 0);
+    p.held = true;
+    var pf: [20]u8 = @splat(0xa5);
+    try testing.expectEqual(Link.Write.taken, p.write(&pf, 0));
+    _ = p.step(0, false, &tx);
+    try expectOnWire(&p, &pf, tx[0..20]);
+    try testing.expectEqual(@as(?u16, null), p.counterSent());
+}
+
+test "the mute's release taken: said once, by the transfer whose frame the controller takes, before it opens" {
+    var l: Link = .{};
+    l.init(power, 0);
+    l.mute = Mute.start(false, false, 0);
+    _ = pollUntil(&l, 0, 20_000 * ms);
+    try testing.expect(l.outputs(true, 20_001 * ms));
+    // the first transfer to carry the request takes it (the timer has ended)
+    const d = powerTransfer(&l, 20_002 * ms, true);
+    try testing.expect(d.mute_taken and !d.mute_opened);
+    // not again, though every transfer carries it, and not at the opening
+    var t: u64 = 20_004 * ms;
+    var taken: u32 = 0;
+    while (t <= 22_010 * ms) : (t += 2 * ms) {
+        if (powerTransfer(&l, t, true).mute_taken) taken += 1;
+    }
+    try testing.expectEqual(@as(u32, 0), taken);
+    try testing.expect(l.mute.open);
+    // a frame whose transfer's reply failed is not taken
+    var m: Link = .{};
+    m.init(power, 0);
+    m.mute = Mute.start(false, false, 0);
+    _ = pollUntil(&m, 0, 20_000 * ms);
+    try testing.expect(m.outputs(true, 20_001 * ms));
+    try testing.expect(!powerTransfer(&m, 20_002 * ms, false).mute_taken);
+    try testing.expect(powerTransfer(&m, 20_004 * ms, true).mute_taken);
 }

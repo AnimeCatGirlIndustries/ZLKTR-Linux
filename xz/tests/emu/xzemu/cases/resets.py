@@ -9,7 +9,7 @@ import time
 
 from .. import nand as image
 from . import case
-from .links import at_rest, facts, power_reply, stamp
+from .links import at_rest, content, facts, power_reply, stamp
 from .nand import mtds, scratch
 
 BOOT_S = 240
@@ -116,7 +116,7 @@ def panic_restart(ctx):
 def power_off_switch_on(ctx):
     """A power-off with the switch on is a power-off all the same, in stock's order: the mixer
     is asked to stand by (no program having written a frame: stock's byte 0, `a0`, on zeros,
-    its check good), accepts it and answers prepared by itself, and both jogs are asked too
+    the driver's counter and check on it), accepts it and answers prepared by itself, and both jogs are asked too
     and stand by (the display dark, the lights, the backlight and the ring off); then the last
     frame goes to the power controller, which removes the supply whatever its switch says. No
     restart, no panic. The order is the driver's lines on the console, and the far ends', read
@@ -134,7 +134,9 @@ def power_off_switch_on(ctx):
     detached(ctx, "poweroff -f")
     # with its switch on the model takes the supply away and leaves the machine to the test
     early, sent, status, supply, jogs = watch_power_off(m, frames, 30)
-    asked = m.find("mixer", request, timeout=1) is not None
+    w = f["mixer"]["write"]
+    _, heard = m.find_transfer("mixer", w, lambda t: content("mixer", t) == content("mixer", request) and stamp(t) == t, timeout=1)
+    asked = heard is not None
     now = m.far("mixer", "prepared", "accepted", "state")
     text = m.console()[seen:]
     in_order = said_in_order(text)

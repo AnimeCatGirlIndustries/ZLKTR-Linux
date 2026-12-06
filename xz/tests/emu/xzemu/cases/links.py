@@ -24,6 +24,8 @@ DEVICE = {node: label for label, node in NODE.items()}
 SHARED = ("power", "panel")
 # the power controller's reply: the power switch's byte, 1 on and 0 off (the spec)
 SWITCH_AT = 27
+# where the driver puts its counter in a written frame, high byte first (the spec)
+COUNTER_AT = {"mixer": 8, "jog-l": 78, "jog-r": 78}
 
 
 def crc16_x25(data):
@@ -42,6 +44,21 @@ def stamp(frame):
     f[n - 4:n - 2] = crc16_x25(bytes(f[:n - 4])).to_bytes(2, "big")
     f[n - 2:] = b"\0\0"
     return bytes(f)
+
+
+def content(label, frame):
+    """A written frame as its content: the bytes the driver owns, its counter (the mixer, a
+    jog) and its check with the two zeros after it, cleared. What a case compares of what the
+    far end heard against what it wrote."""
+    f = bytearray(frame)
+    if label in COUNTER_AT:
+        f[COUNTER_AT[label]:COUNTER_AT[label] + 2] = b"\0\0"
+    f[len(f) - 4:] = bytes(4)
+    return bytes(f)
+
+
+def counter_of(label, frame):
+    return int.from_bytes(frame[COUNTER_AT[label]:COUNTER_AT[label] + 2], "big")
 
 
 def facts(ctx):
@@ -155,7 +172,8 @@ def rebind(ctx, *labels):
 
 
 def counters(ctx, label):
-    w = ctx.m.out(f"cat /sys/kernel/debug/mculink/{NODE[label]}").split()
+    """The link's counts, from its node's stats attribute (every variant)."""
+    w = ctx.m.out(f"cat /sys/class/misc/mcu-{NODE[label]}/stats").split()
     return dict(zip(w[0::2], map(int, w[1::2]), strict=False))
 
 
@@ -223,7 +241,7 @@ def link_nodes(ctx):
 def rates(ctx, labels, seconds=2):
     """Each device's transfers over `seconds` of the machine's time, by the driver's count:
     ({label: count}, the time it was)."""
-    script = "; ".join(f"cat /sys/kernel/debug/mculink/{NODE[label]}" for label in labels)
+    script = "; ".join(f"cat /sys/class/misc/mcu-{NODE[label]}/stats" for label in labels)
     out = ctx.m.out(f"cat /proc/uptime; {script}; sleep {seconds}; cat /proc/uptime; {script}").splitlines()
     k = len(labels)
     t0, t1 = float(out[0].split()[0]), float(out[k + 1].split()[0])
@@ -324,9 +342,12 @@ def link_zeros_first(ctx):
     frame = good(ctx, "mixer", 0x21)
     padded = frame + bytes(w - len(frame))
     sent = m.out(f"xzt link write mixer {frame.hex()}")
-    before = m.find("mixer", padded)
+    before, _ = m.find_transfer("mixer", w, lambda t: content("mixer", t) == content("mixer", padded))
     far1 = m.far("mixer", "accepted", "refused")
     after = m.recv("mixer", 20 * w)
+    # each of the 20 the frame's content, its counter and check the driver's
+    each = len(after) == 20 * w and all(content("mixer", after[k:k + w]) == content("mixer", padded) and stamp(after[k:k + w]) == after[k:k + w]
+                                         for k in range(0, 20 * w, w))
     m.far_reaches("mixer", "accepted", far1["accepted"] + 20)
     far2 = m.far("mixer", "accepted", "refused")
     # the panel: nothing on its link since the rebind, the mixer's 20 transfers and more later
@@ -340,14 +361,14 @@ def link_zeros_first(ctx):
     m.drain()
     zeros = before is not None and len(before) >= w and before == bytes(len(before))
     took = far2["accepted"] - far1["accepted"]
-    ok = zeros and sent.startswith("sent") and after == padded * 20 and far1["refused"] > far0["refused"] \
+    ok = zeros and sent.startswith("sent") and each and far1["refused"] > far0["refused"] \
         and took >= 20 and far2["refused"] == far1["refused"] \
-        and panel_quiet == 0 and panel_then == pframe + bytes(pw - len(pframe)) and panel_once == 1
+        and panel_quiet == 0 and panel_then == stamp(pframe) + bytes(pw - len(pframe)) and panel_once == 1
     return ok, (f"mixer: {0 if before is None else len(before) // w} transfers of {w} bytes before the write, all zero: {zeros}, "
                 f"which its far end refused ({far1['refused'] - far0['refused']} around them, accepted {far1['accepted'] - far0['accepted']}); "
-                f"after a write of {len(frame)} the next 20 transfers each the frame: {after == padded * 20}, the far end then accepting {took} "
+                f"after a write of {len(frame)} the next 20 transfers each the frame, the driver's counter and check on it: {each}, the far end then accepting {took} "
                 f"and refusing {far2['refused'] - far1['refused']}; panel: transfers before its write {panel_quiet}, the written frame on the "
-                f"next: {panel_then[:len(pframe)] == pframe}, transfers in all {panel_once}")
+                f"next, its check the driver's: {panel_then[:len(pframe)] == stamp(pframe)}, transfers in all {panel_once}")
 
 
 @case("link.changes-only")
@@ -475,9 +496,9 @@ def link_send_written(ctx):
     again = [r for r in first_records(ctx, "panel") if r[3]]
     rebind(ctx, "panel")
     m.drain()
-    ok = sent.startswith("sent") and out[:len(frame)] == frame and len(recs) == 1 and recs[0][4] == 1 \
+    ok = sent.startswith("sent") and out[:len(frame)] == stamp(frame) and len(recs) == 1 and recs[0][4] == 1 \
         and writable == "sent" and len(again) == 2
-    return ok, (f"the frame on the transfer after the write: {out[:len(frame)] == frame}; the driver's record 0.5 s later: {len(recs)} "
+    return ok, (f"the frame on the transfer after the write, its check the driver's: {out[:len(frame)] == stamp(frame)}; the driver's record 0.5 s later: {len(recs)} "
                 f"transfer{'s' if len(recs) != 1 else ''}, {sum(r[4] for r in recs)} carrying a frame; a second write at once: {writable}, "
                 f"{len(again)} transfers then")
 
@@ -519,6 +540,50 @@ def link_panel_armed(ctx):
                 f"the last reply the echo of the frame before the last: {echoed}")
 
 
+@case("link.counter")
+def link_counter(ctx):
+    """The mixer's frames carry the driver's counter and check, the program writing content
+    only (what it puts there is overwritten): with a file open for writing on the node the
+    counter moves by one on every transfer, the content the frame's, the check passing; with
+    none open the frame goes out exactly as it last went. The node's `counter` attribute says
+    "none" before any frame and then the counter last sent; its `stats` attribute the link's
+    counts. (The spec, the counter; notes/write-ring.md.)"""
+    m = ctx.m
+    f = facts(ctx)
+    label, node = "mixer", NODE["mixer"]
+    w = f[label]["wire"]
+    rebind(ctx, label)
+    time.sleep(0.2)
+    before = m.out(f"cat /sys/class/misc/mcu-{node}/counter").strip()
+    # bytes the driver owns set to something it must overwrite
+    frame = bytearray(good(ctx, label, 0x27))
+    frame[8:10] = b"\xee\xee"
+    frame[w - 4:] = b"\x5a\x5a\x5a\x5a"
+    holder = Background(ctx, f"exec 3>/dev/mcu-{node}; xzt link write {node} {bytes(frame).hex()} > /dev/null; sleep 1.5")
+    time.sleep(0.5)
+    m.forget(label)
+    held = m.recv(label, 50 * w)
+    holder.join()
+    time.sleep(0.3)
+    m.forget(label)
+    rest = m.recv(label, 20 * w)
+    after = m.out(f"cat /sys/class/misc/mcu-{node}/counter").strip()
+    stats = counters(ctx, label)
+    rebind(ctx, label)
+    m.drain()
+    chunks = [held[k:k + w] for k in range(0, len(held) - len(held) % w, w)]
+    counts = [counter_of(label, t) for t in chunks]
+    moving = len(chunks) == 50 and all(content(label, t) == content(label, bytes(frame)) and stamp(t) == t for t in chunks) \
+        and all((b - a) & 0xFFFF == 1 for a, b in zip(counts, counts[1:], strict=False))
+    still = [rest[k:k + w] for k in range(0, len(rest) - len(rest) % w, w)]
+    standing = len(still) == 20 and len(set(still)) == 1 and stamp(still[0]) == still[0]
+    told = before == "none" and standing and after == str(counter_of(label, still[0]))
+    ok = moving and standing and told and stats.get("transfers", 0) > 70 and stats.get("bad-check") == 0
+    return ok, (f"counter before any frame: {before}; held: {len(chunks)} transfers, counters {counts[:3]}..{counts[-2:]}, each one more, "
+                f"the content and a good check on each: {moving}; no writer: {len(still)} transfers, all the same bytes: {standing}; the counter "
+                f"attribute then {after} (on the wire {counter_of(label, still[0]) if still else None}); stats {stats}")
+
+
 @case("link.send-gated")
 def link_send_gated(ctx):
     """A frame for a gated device goes out with its next transfer and stays: its far end,
@@ -532,19 +597,21 @@ def link_send_gated(ctx):
     frame = good(ctx, "jog-l", 0x66)
     far0 = m.far("jog-l", "accepted", "refused")
     m.out(f"xzt link write jog-l {frame.hex()}")
-    before = m.find("jog-l", frame)
+    before, _ = m.find_transfer("jog-l", wire, lambda t: content("jog-l", t) == content("jog-l", frame))
     far1 = m.far("jog-l", "accepted", "refused")
     after = m.recv("jog-l", 20 * wire)
+    each = len(after) == 20 * wire and all(content("jog-l", after[k:k + wire]) == content("jog-l", frame) and stamp(after[k:k + wire]) == after[k:k + wire]
+                                            for k in range(0, 20 * wire, wire))
     m.far_reaches("jog-l", "accepted", far1["accepted"] + 20)
     far2 = m.far("jog-l", "accepted", "refused")
     turned, flags = sending(ctx, "jog-l")
     rebind(ctx, "jog-l")
     m.drain()
     zeros = before is not None and before == bytes(len(before))
-    ok = zeros and after == frame * 20 and far2["accepted"] - far1["accepted"] >= 20 and far2["refused"] == far1["refused"] \
+    ok = zeros and each and far2["accepted"] - far1["accepted"] >= 20 and far2["refused"] == far1["refused"] \
         and far1["refused"] > far0["refused"] and len(flags) >= 20 and all(flags)
     return ok, (f"only zeros before it on the wire: {zeros} ({0 if before is None else len(before) // wire} transfers heard), which the far end "
-                f"refused ({far1['refused'] - far0['refused']} around the write); the next 20 transfers each the frame: {after == frame * 20}; "
+                f"refused ({far1['refused'] - far0['refused']} around the write); the next 20 transfers each the frame, the driver's counter and check on it: {each}; "
                 f"the far end then accepted {far2['accepted'] - far1['accepted']} and refused {far2['refused'] - far1['refused']}; "
                 f"the driver's record: {turned} of zeros, then {sum(flags)} of {len(flags)} sending it")
 
@@ -557,17 +624,23 @@ def burst_frame(n, attempt):
     return bytes(f)
 
 
-def distinct(data, wire, first, frame_at, number_at):
-    """What a gated socket heard, cut into transfers from the first holding `first`: whether
-    it is zeros and then whole expected frames only, and the frames' numbers, repeats of one
-    after another counted once."""
-    at = data.find(first)
-    if at < 0 or (len(data) - at) % wire or data[:at] != bytes(at):
+def distinct(label, data, wire, first, frame_at, number_at):
+    """What a gated socket heard, whole transfers since it was forgotten: whether it is zeros,
+    then from one holding `first` whole expected frames only (by content, each with the
+    driver's counter and a check that passes), and the frames' numbers, repeats of one after
+    another counted once."""
+    if len(data) % wire:
+        return False, []
+    chunks = [data[k:k + wire] for k in range(0, len(data), wire)]
+    i = 0
+    while i < len(chunks) and chunks[i] == bytes(wire):
+        i += 1
+    if i == len(chunks) or content(label, chunks[i]) != content(label, first):
         return False, []
     numbers = []
-    for k in range(at, len(data), wire):
-        n = number_at(data[k:k + wire])
-        if data[k:k + wire] != frame_at(n):
+    for t in chunks[i:]:
+        n = number_at(t)
+        if content(label, t) != content(label, frame_at(n)) or stamp(t) != t:
             return False, numbers
         if not numbers or numbers[-1] != n:
             numbers.append(n)
@@ -595,9 +668,9 @@ def link_writable(ctx):
     taken = [int(x) for x in words[9:]]
     # everything the far end heard up to the last frame taken
     last = burst_frame(w, taken[-1])
-    data = m.find("jog-l", last, timeout=5)
-    whole, heard = distinct(data + last, wire, burst_frame(w, taken[0]), lambda n: burst_frame(w, n),
-                            lambda t: int.from_bytes(t[:4], "big")) if data is not None else (False, [])
+    before, at_last = m.find_transfer("jog-l", wire, lambda t: content("jog-l", t) == content("jog-l", last), timeout=5)
+    whole, heard = distinct("jog-l", before + at_last, wire, burst_frame(w, taken[0]), lambda n: burst_frame(w, n),
+                            lambda t: int.from_bytes(t[:4], "big")) if before is not None else (False, [])
     rebind(ctx, "jog-l")
     m.drain()
     ok = len(taken) >= 3 and refused > 0 and attempts == refused + len(taken) and writable_refused == 0 and whole and heard == taken
@@ -628,10 +701,10 @@ def link_sequence(ctx):
     _, out = m.sh(f"xzt link sequence {NODE[label]} {w} {count}", timeout=120)
     # everything the far end heard up to the last frame
     last = sequence_frame(w, count - 1)
-    data = m.find(label, last, timeout=10)
+    before, at_last = m.find_transfer(label, wire, lambda t: content(label, t) == content(label, last), timeout=10)
     took = time.time() - started
-    whole, seen = distinct(data + last, wire, sequence_frame(w, 0), lambda n: sequence_frame(w, n),
-                           lambda t: t[0] << 8 | t[1]) if data is not None else (False, [])
+    whole, seen = distinct(label, before + at_last, wire, sequence_frame(w, 0), lambda n: sequence_frame(w, n),
+                           lambda t: t[0] << 8 | t[1]) if before is not None else (False, [])
     rebind(ctx, label)
     m.drain()
     words = out.split()

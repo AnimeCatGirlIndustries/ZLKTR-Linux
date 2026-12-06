@@ -8,7 +8,7 @@ import json
 import pytest
 from xzemu import cli, guest, nand
 from xzemu.cases import CASES
-from xzemu.cases.links import burst_frame, crc16_x25, distinct, panel_echo, sequence_frame, stamp
+from xzemu.cases.links import burst_frame, content, counter_of, crc16_x25, distinct, panel_echo, sequence_frame, stamp
 
 
 def test_check_matches_the_replies_the_emulator_documents():
@@ -32,13 +32,27 @@ def test_distinct_cuts_what_a_socket_heard_into_whole_frames():
         return t[0] << 8 | t[1]
 
     def frame(n):
-        return sequence_frame(8, n)
+        return stamp(sequence_frame(8, n))
     heard = bytes(16) + frame(0) + frame(1) * 3 + frame(2)
-    assert distinct(heard, 8, frame(0), frame, number) == (True, [0, 1, 2])
-    assert distinct(heard[:-3], 8, frame(0), frame, number)[0] is False
-    assert distinct(b"\x01" + heard, 8, frame(0), frame, number)[0] is False
-    assert distinct(heard + bytes(8), 8, frame(0), frame, number) == (False, [0, 1, 2])
-    assert distinct(bytes(16), 8, frame(0), frame, number) == (False, [])
+    assert distinct("panel", heard, 8, frame(0), frame, number) == (True, [0, 1, 2])
+    assert distinct("panel", heard[:-3], 8, frame(0), frame, number)[0] is False
+    assert distinct("panel", b"\x01" + heard, 8, frame(0), frame, number)[0] is False
+    assert distinct("panel", heard + bytes(8), 8, frame(0), frame, number) == (False, [0, 1, 2])
+    assert distinct("panel", bytes(16), 8, frame(0), frame, number) == (False, [])
+    # a frame whose check fails is not a written frame
+    bad = bytearray(frame(2))
+    bad[-4] ^= 1
+    assert distinct("panel", bytes(16) + frame(0) + bytes(bad), 8, frame(0), frame, number) == (False, [0])
+
+
+def test_content_is_a_written_frame_without_the_drivers_counter_and_check():
+    frame = bytearray(range(96))
+    frame[8:10] = b"\x12\x34"
+    assert counter_of("mixer", bytes(frame)) == 0x1234
+    seen = content("mixer", bytes(frame))
+    assert seen[8:10] == b"\0\0" and seen[92:] == bytes(4) and seen[:8] == bytes(range(8)) and seen[10:92] == bytes(range(10, 92))
+    # the panel's frame has no counter: only its check is the driver's
+    assert content("panel", bytes(range(20)))[:16] == bytes(range(16))
     # a burst's frame: its number first, bytes 0 and 1 (a microcontroller's requests) zero
     assert burst_frame(148, 7)[144:147] == b"\xff\xff\xff" and burst_frame(148, 7)[:4] == bytes([0, 0, 0, 7])
 
