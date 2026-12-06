@@ -28,7 +28,6 @@
 #include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_simple_kms_helper.h>
-#include <drm/drm_vblank.h>
 #include <drm/bridge/of-display-mode-bridge.h>
 
 #include "imx-drm.h"
@@ -67,8 +66,6 @@ struct imx_ldb_channel {
 	struct device_node *child;
 	int chno;
 	u32 bus_format;
-	/* the panel lit only after this many frames scanned (its node's backlight-after-frames) */
-	u32 backlight_after_frames;
 };
 
 static inline struct imx_ldb_channel *enc_to_imx_ldb_ch(struct drm_encoder *e)
@@ -198,20 +195,6 @@ static void imx_ldb_encoder_enable(struct drm_encoder *encoder)
 	}
 
 	regmap_write(ldb->regmap, IOMUXC_GPR2, ldb->ldb_ctrl);
-
-	/*
-	 * The panel bridge after this enables the panel and with it the backlight. A panel lit
-	 * before it has taken whole frames of the picture shows a bright phase with a line
-	 * across it (the deck's panel: its node's backlight-after-frames). Wait for that many
-	 * of the CRTC's ends of frame, its scan-out already running: the same event the loader
-	 * lights it by.
-	 */
-	if (imx_ldb_ch->backlight_after_frames && encoder->crtc) {
-		u32 n;
-
-		for (n = 0; n < imx_ldb_ch->backlight_after_frames; n++)
-			drm_crtc_wait_one_vblank(encoder->crtc);
-	}
 }
 
 static void
@@ -609,9 +592,6 @@ static int imx_ldb_probe(struct platform_device *pdev)
 				goto free_child;
 			channel->bridge = NULL;
 		}
-		if (channel->bridge && channel->bridge->of_node)
-			of_property_read_u32(channel->bridge->of_node, "backlight-after-frames",
-					     &channel->backlight_after_frames);
 
 		bus_format = of_get_bus_format(dev, child);
 		/*

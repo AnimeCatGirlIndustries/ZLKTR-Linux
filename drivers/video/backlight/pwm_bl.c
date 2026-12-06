@@ -25,6 +25,8 @@ struct pwm_bl_data {
 	unsigned int		lth_brightness;
 	unsigned int		*levels;
 	bool			enabled;
+	/* an IS31BL3555 driver chip: its ZLS4 erratum enable sequence */
+	bool			is31bl3555;
 	struct regulator	*power_supply;
 	struct gpio_desc	*enable_gpio;
 	unsigned int		scale;
@@ -53,6 +55,18 @@ static void pwm_backlight_power_on(struct pwm_bl_data *pb)
 	if (pb->post_pwm_on_delay)
 		msleep(pb->post_pwm_on_delay);
 
+	/*
+	 * The IS31BL3555-ZLS4's erratum, as its vendor's kernel enables it: the enable high
+	 * 2 ms, low 50 ms (longer than the chip's PWM-off shutdown, 32,750 switching cycles),
+	 * then high: a full shutdown and a fresh start. A single rising edge from off ramps
+	 * the light very bright with a line across the panel before it settles.
+	 */
+	if (pb->is31bl3555 && pb->enable_gpio) {
+		gpiod_set_value_cansleep(pb->enable_gpio, 1);
+		usleep_range(2000, 2100);
+		gpiod_set_value_cansleep(pb->enable_gpio, 0);
+		msleep(50);
+	}
 	gpiod_set_value_cansleep(pb->enable_gpio, 1);
 
 	pb->enabled = true;
@@ -476,6 +490,7 @@ static int pwm_backlight_probe(struct platform_device *pdev)
 	pb->dev = &pdev->dev;
 	pb->enabled = false;
 	pb->post_pwm_on_delay = data->post_pwm_on_delay;
+	pb->is31bl3555 = of_device_is_compatible(pdev->dev.of_node, "issi,is31bl3555");
 	pb->pwm_off_delay = data->pwm_off_delay;
 
 	pb->enable_gpio = devm_gpiod_get_optional(&pdev->dev, "enable",
