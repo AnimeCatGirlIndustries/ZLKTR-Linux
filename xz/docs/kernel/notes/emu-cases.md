@@ -192,6 +192,14 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
+## On key 06ff7cae
+
+`06ff7cae8fcb…`, 2026-12-05, every case on xz-emu `v20261205-11` (`9f81a4e`), both places held:
+75 passed and none failed in 244 s, the host's load 2.3 at the start. On the unit by kexec: the
+recovery variant twice and the utility once, no zero reply from the power controller, the five
+links with no bad check and no stall, the first USB-A redriver's line held by nothing, the flash
+volumes mounted and the deck program running.
+
 ## On key 8d19913a
 
 `8d19913a5eb6…`, 2026-12-05, every case on xz-emu `v20261205-11` (`9f81a4e`: the polled two miss a
