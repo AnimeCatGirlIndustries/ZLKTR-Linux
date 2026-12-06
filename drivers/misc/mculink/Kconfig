@@ -2,10 +2,13 @@
 config XZ_MCULINK
 	bool "Pioneer DJ XDJ-XZ: the links to the deck's microcontrollers"
 	depends on SPI && GPIOLIB && INPUT && OF
+	select MFD_SYSCON
 	help
 	  One device node per microcontroller of the Pioneer DJ XDJ-XZ
 	  (/dev/mcu-<label>), moving its frames over SPI, paced by its ready
-	  line or its poll; the power switch as an input device; at power-off
-	  the mixer's standby request, then the power controller's last frame.
-	  The logic is a Zig object (link.zig), built with the zig compiler,
-	  which must be on the path.
+	  line or its poll; the power switch as an input device; the power
+	  controller's analogue mute by its firmware's timing, kept across a
+	  warm reset in two bits of the SRC's GPR10; at power-off the mixer's
+	  and the jogs' standby requests, then the power controller's last
+	  frame. The logic is a Zig object (link.zig), built with the zig
+	  compiler, which must be on the path.

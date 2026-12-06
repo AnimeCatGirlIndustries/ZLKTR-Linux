@@ -28,10 +28,14 @@
 //!                                         "attempts A refused R writable-refused X full-taken Y taken N..."
 //!                                         X: refused though poll said writable; Y: taken
 //!                                         though poll said full (the frame went in between)
-//!   xzt outputs NODE r|w get|up|down|up-wait|down-wait|N [HOLD]  the outputs call (-wait: the
-//!                                         one that returns when in effect): "ok MS" (how long the call
-//!                                         took), "ok V" for get, or the error's name; the node
-//!                                         is then kept open HOLD ms
+//!   xzt outputs NODE r|w get|up|down|up-wait|down-wait|up-open|N [HOLD]  the outputs call (-wait:
+//!                                         the one that returns when a transfer has carried it;
+//!                                         up-open: the waiting call with 2, which returns when
+//!                                         the mute is open): "ok MS" (how long the call took),
+//!                                         for up-open "ok MS AT V" (AT the CLOCK_MONOTONIC ns
+//!                                         it returned at, V the state read just after), "ok V"
+//!                                         for get, or the error's name; the node is then kept
+//!                                         open HOLD ms
 //!   xzt power NODE r|w get|HEX [HOLD]     the power controller's state call: get prints the
 //!                                         108 bytes; HEX sets them: "ok" or the error's name;
 //!                                         the node is then kept open HOLD ms
@@ -570,11 +574,17 @@ fn outputs(path: [*:0]const u8, mode: [*:0]const u8, what: [*:0]const u8, hold_m
         if (C.ioctl(fd, IOC_OUTPUTS_STATE, &v) < 0) return fail("{s}", .{errName(errno())});
         say("ok {d}\n", .{v});
     } else {
-        const wait = eql(what, "up-wait") or eql(what, "down-wait");
-        v = if (eql(what, "up") or eql(what, "up-wait")) 1 else if (eql(what, "down") or wait) 0 else num(i32, what);
+        const open = eql(what, "up-open");
+        const wait = open or eql(what, "up-wait") or eql(what, "down-wait");
+        v = if (open) 2 else if (eql(what, "up") or eql(what, "up-wait")) 1 else if (eql(what, "down") or wait) 0 else num(i32, what);
         const t0 = now();
         if (C.ioctl(fd, if (wait) IOC_OUTPUTS_WAIT else IOC_OUTPUTS, &v) < 0) return fail("{s}", .{errName(errno())});
-        say("ok {d}\n", .{@divTrunc(now() - t0, 1_000_000)});
+        const t1 = now();
+        if (open) {
+            var after: i32 = 0;
+            if (C.ioctl(fd, IOC_OUTPUTS_STATE, &after) < 0) return fail("{s}", .{errName(errno())});
+            say("ok {d} {d} {d}\n", .{ @divTrunc(t1 - t0, 1_000_000), t1, after });
+        } else say("ok {d}\n", .{@divTrunc(t1 - t0, 1_000_000)});
     }
     flush();
     hold(hold_ms);

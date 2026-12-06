@@ -32,6 +32,43 @@ def last_frames(m):
     return m.qmp.get("/machine/mcu-power", "last-frames")
 
 
+JOGS = ("jog-l", "jog-r")
+
+
+def jogs_standing_by(m):
+    """Each jog's model as its standby leaves it: the display dark, the four lights, the
+    backlight and the ring off."""
+    got = {j: m.far(j, "display-dark", "lights", "backlight", "ring") for j in JOGS}
+    return all(g["display-dark"] and g["lights"] == 0 and g["backlight"] == 0 and not g["ring"] for g in got.values()), got
+
+
+def watch_power_off(m, frames, seconds):
+    """Read the far ends together until the supply goes (or the machine shuts down): how many
+    readings saw a last frame at the controller with the mixer not yet prepared or a jog not yet
+    standing by, the last frames sent, the machine's status, whether the supply is still on, and
+    the jogs as they stood at the last reading with the supply on."""
+    deadline = time.time() + seconds
+    status, supply, early, sent, jogs = "", True, 0, 0, (False, {})
+    while time.time() < deadline and status != "shutdown" and supply:
+        prepared_there = m.far("mixer", "prepared")["prepared"]
+        standing = jogs_standing_by(m)
+        sent = last_frames(m) - frames
+        early += bool(sent and not (prepared_there and standing[0]))
+        status = m.status()
+        supply = bool(m.qmp.get("/machine/mcu-power", "supply"))
+        if supply or not jogs[1]:
+            jogs = standing
+    return early, sent, status, supply, jogs
+
+
+def said_in_order(text):
+    """The driver's lines: the mixer and both jogs prepared for standby, each before the last
+    frame goes."""
+    going = "power-off: the last frame is going to the power controller"
+    lines = [f"the {label} is prepared for standby" for label in ("mixer",) + JOGS]
+    return going in text and all(x in text and text.index(x) < text.index(going) for x in lines)
+
+
 @case("wdt.reset")
 def wdt_reset(ctx):
     """Kicks that stop reset the machine one period later: a 5 s period, three kicks a second
@@ -74,11 +111,12 @@ def panic_restart(ctx):
 def power_off_switch_on(ctx):
     """A power-off with the switch on is a power-off all the same, in stock's order: the mixer
     is asked to stand by (no program having written a frame: stock's byte 0, `a0`, on zeros,
-    its check good), accepts it and answers prepared by itself; then the last frame goes to
-    the power controller, which removes the supply whatever its switch says. No restart, no
-    panic. The order is the driver's two lines' on the console, and the far ends', read
+    its check good), accepts it and answers prepared by itself, and both jogs are asked too
+    and stand by (the display dark, the lights, the backlight and the ring off); then the last
+    frame goes to the power controller, which removes the supply whatever its switch says. No
+    restart, no panic. The order is the driver's lines on the console, and the far ends', read
     together until the supply goes: never a last frame at the controller with the mixer not
-    yet prepared."""
+    yet prepared or a jog not yet standing by."""
     m = ctx.m
     f = facts(ctx)
     m.send("power", power_reply(ctx, on=True))
@@ -89,31 +127,22 @@ def power_off_switch_on(ctx):
     request = stamp(b"\xa0" + bytes(f["mixer"]["write"] - 1))
     was = m.far("mixer", "prepared", "accepted")
     detached(ctx, "poweroff -f")
-    status = ""
-    deadline = time.time() + 30
-    supply, early, sent = True, 0, 0
     # with its switch on the model takes the supply away and leaves the machine to the test
-    while time.time() < deadline and status != "shutdown" and supply:
-        prepared_there = m.far("mixer", "prepared")["prepared"]
-        sent = last_frames(m) - frames
-        early += bool(sent and not prepared_there)
-        status = m.status()
-        supply = bool(m.qmp.get("/machine/mcu-power", "supply"))
+    early, sent, status, supply, jogs = watch_power_off(m, frames, 30)
     asked = m.find("mixer", request, timeout=1) is not None
     now = m.far("mixer", "prepared", "accepted", "state")
     text = m.console()[seen:]
-    said = "the mixer is prepared for standby"
-    going = "power-off: the last frame is going to the power controller"
-    in_order = said in text and going in text and text.index(said) < text.index(going)
+    in_order = said_in_order(text)
     m.send("power", power_reply(ctx, on=True))
     up = m.reboot(BOOT_S)
     if up:
         at_rest(ctx)
     ok = asked and not was["prepared"] and now["prepared"] and now["accepted"] > was["accepted"] and in_order and early == 0 and sent > 0 \
-        and (status == "shutdown" or supply is False) and "restarting" not in text and "Kernel panic" not in text and up
+        and jogs[0] and (status == "shutdown" or supply is False) and "restarting" not in text and "Kernel panic" not in text and up
     return ok, (f"the mixer's far end heard the standby request, a0 on zeros with its check: {asked}, accepted {now['accepted'] - was['accepted']} "
-                f"frames and went from prepared {was['prepared']} to {now['prepared']} (its state: {now['state']}); 'prepared' said before 'the last "
-                f"frame is going': {in_order}; a last frame at the controller before the mixer was prepared, in the readings: {early}; the last frame "
+                f"frames and went from prepared {was['prepared']} to {now['prepared']} (its state: {now['state']}); the jogs standing by {jogs[0]} {jogs[1]}; "
+                f"the mixer and both jogs said prepared before 'the last frame is going': {in_order}; a last frame at the controller before the "
+                f"mixer was prepared and the jogs standing by, in the readings: {early}; the last frame "
                 f"sent {sent} times; the machine {status}, the controller's supply on: {supply}; "
                 f"a restart or a panic: {'restarting' in text or 'Kernel panic' in text}; started again: {up}")
 
@@ -146,28 +175,28 @@ def nand_fault_busy(ctx):
 
 @case("power.off")
 def power_off(ctx):
-    """A power-off with the switch off sends the last frame and the machine shuts down (and is
-    started again from cold for what follows)."""
+    """A power-off with the switch off: the mixer and both jogs are asked to stand by and do (the
+    mixer prepared; each jog's display dark, its lights, backlight and ring off), then the last
+    frame goes, never before, and the machine shuts down (and is started again from cold for
+    what follows)."""
     m = ctx.m
     m.send("power", power_reply(ctx, on=False))
     time.sleep(0.3)
     frames = last_frames(m)
     seen = len(m.console())
     detached(ctx, "poweroff -f")
-    deadline = time.time() + 20
-    status = ""
-    while time.time() < deadline and status != "shutdown":
-        time.sleep(0.2)
-        status = m.status()
-    sent = last_frames(m) - frames
+    early, sent, status, supply, jogs = watch_power_off(m, frames, 20)
     text = m.console()[seen:]
+    in_order = said_in_order(text)
     stayed = "the supply is still on" in text
     m.send("power", power_reply(ctx, on=True))
     up = m.reboot(BOOT_S)
     if up:
         at_rest(ctx)
-    ok = status == "shutdown" and sent > 0 and not stayed and up
-    return ok, f"the machine {status}; last frames sent {sent}; 'still on' said: {stayed}; switched on and started again: {up}"
+    ok = status == "shutdown" and sent > 0 and not stayed and early == 0 and jogs[0] and in_order and up
+    return ok, (f"the machine {status}; last frames sent {sent}; the jogs standing by {jogs[0]} {jogs[1]}; the mixer and both jogs said prepared "
+                f"before the last frame: {in_order}; a last frame before them, in the readings: {early}; 'still on' said: {stayed}; "
+                f"switched on and started again: {up}")
 
 
 @case("ramoops.console", boot="recovery")

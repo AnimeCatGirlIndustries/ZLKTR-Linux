@@ -295,7 +295,7 @@ a period in 1.92 us ticks for two counts, `ffff` when the last edge is 55.6 ms o
 |---|---|
 | Header 6 is four lights, PLAY, CUE, LOOP IN and LOOP OUT, each the program's to light; header 7 bit 0 is the ring. zlktr-xz's `0c`, `0e` and `83` are those lights copied | the header |
 | Header 7 bit 7 must be 1 for the backlight to be on | the header |
-| Never send header 0 bit 7 but on the way to a power-off, nor bit 4, nor a calibration | the states |
+| Never send header 0 bit 7 but on the way to a power-off, nor bit 4, nor a calibration. The driver sends bit 7 at the kernel's power-off only, as the mixer's request: on the frame last written with its check stamped again, or `80` on zeros with its check; it waits for reply 0 bit 7, two transfers after the frame, at most 500 ms, before the power controller's last frame ([the README](README.md#behaviour), the kernel's power-off) | the states |
 | Records of kinds `2d`, `30` and `3f` are lists with a layout, to be sent on a change; zeros of them clear the lists. `3f` is the current hot cues, not the track's length: its first four bytes are the whole time, which is why a length written there looked right | the kinds |
 | The status's BPM is 12 bits and a tenths digit (33 to 34); 46 to 49 is the slip time; 31 the track's number; bytes the firmware never reads need not be sent | the status record |
 | The reply's speed is the period with the direction, and the count is the place | the reply |

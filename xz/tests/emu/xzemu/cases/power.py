@@ -2,6 +2,7 @@
 """The power controller's link: the power switch read from its reply, as a level and as a key,
 and the outputs call. The power-off cases come last (resets.py): they stop the machine."""
 import re
+import threading
 import time
 
 from . import case
@@ -46,6 +47,21 @@ def muted(frame):
     """A frame the power controller accepts that does not ask for the mute's release, with
     neither the update's nor the power-down's byte."""
     return len(frame) == 116 and stamp(frame) == frame and frame[MUTE_OFF_AT] == 0 and frame[110] == 0 and frame[111] == 0
+
+
+def low(out):
+    """The outputs state's bits 0 and 1 (what was asked, whether a transfer carried it) of an
+    "ok V" line, as "ok V" again; bits 2 and 3 (the mute, a warm start) are the mute cases'."""
+    parts = out.split()
+    if len(parts) == 2 and parts[0] == "ok" and parts[1].lstrip("-").isdigit():
+        return f"ok {int(parts[1]) & 3}"
+    return out
+
+
+def bits(out):
+    """V of an "ok V" line, or None."""
+    parts = out.split()
+    return int(parts[1]) if len(parts) == 2 and parts[0] == "ok" and parts[1].isdigit() else None
 
 
 def switch_node(ctx):
@@ -150,11 +166,11 @@ def power_outputs(ctx):
     rebind(ctx, "power")
     time.sleep(0.2)
     m.drain()
-    fresh = m.out("xzt outputs /dev/mcu-power r get")
+    fresh = low(m.out("xzt outputs /dev/mcu-power r get"))
     bg = Background(ctx, "xzt outputs /dev/mcu-power w up-wait 600")
     up = m.recv("power", wire)
     time.sleep(0.1)
-    state_up = m.out("xzt outputs /dev/mcu-power r get")
+    state_up = low(m.out("xzt outputs /dev/mcu-power r get"))
     _, took_up = bg.join()
     # that program has closed the node: see power.node-closed. Down, from up, by one holder:
     m.drain()
@@ -164,7 +180,7 @@ def power_outputs(ctx):
     _, took = bg.join()
     t = took.split()
     # "ok MS" up, "ok MS" down, "ok V" at once, "ok MS" down-wait, "ok V" after it
-    at_once, ms_down, state_down = (t[5], int(t[7]), "ok " + t[9]) if len(t) == 10 else ("?", -1, "?")
+    at_once, ms_down, state_down = (str(int(t[5]) & 3), int(t[7]), low("ok " + t[9])) if len(t) == 10 else ("?", -1, "?")
     ms_up = int(took_up.split()[1]) if took_up.startswith("ok ") else -1
     refusals = [m.out("xzt outputs /dev/mcu-power r up"), m.out("xzt outputs /dev/mcu-power w 2"),
                 m.out("xzt outputs /dev/mcu-panel w up"), m.out(f"xzt link write power {bytes(116).hex()}").split()[0],
@@ -232,10 +248,165 @@ def power_node_closed(ctx):
     up2 = m.recv("power", wire)
     m.out("kill -9 $(cat /tmp/holder)")
     after_kill = m.recv("power", wire, timeout=2)
-    state = m.out("xzt outputs /dev/mcu-power r get")
+    state = low(m.out("xzt outputs /dev/mcu-power r get"))
     rebind(ctx, "power")
     m.drain()
     at_rest(ctx)
     ok = up == f["stock_running"] and after_exit == f["starting"] and up2 == up and after_kill == f["starting"] and state in ("ok 0", "ok 2")
     return ok, (f"up, then the program exits: the starting frame {after_exit == f['starting']}; up, then the program is killed: "
                 f"the starting frame {after_kill == f['starting']}; the mute field reads {state}")
+
+
+# SRC_GPR10, and the driver's two bits in it (dev.c, MCULINK_GPR10_*)
+GPR10 = 0x020D8044
+COLD_SEEN, RELEASED = 0x1, 0x2
+# bits 2 and 3 of the outputs state: the mute open, a warm start
+OPEN, WARM = 0x4, 0x8
+# how long after the line went high bit 2 may come: the driver places the release of the resets
+# at its own clock's zero, after the machine's start (the conservative estimate), and a request
+# standing at the controller's timer's end 0.24 s after it, which xz-emu's model does not wait;
+# plus the poll of 2 ms and the watch's own steps. Not yet measured: set from the estimate
+BOUND_S = 1.0
+
+
+def mute_changes(m):
+    """The power controller's mute line's latest changes, [(machine ns, 0 or 1)], oldest first."""
+    raw = m.qmp.get("/machine/mcu-power", "mute-changes")
+    items = raw if isinstance(raw, list) else re.split(r"[\s,]+", str(raw).strip())
+    out = []
+    for item in items:
+        if ":" in str(item):
+            ns, level = str(item).split(":", 1)
+            out.append((int(ns), int(level)))
+    return out
+
+
+class LineWatch:
+    """The mute line read over the monitor as often as it answers, beside the case: the host's
+    time it was last seen low and first seen high."""
+
+    def __init__(self, m):
+        self.m, self.stop_ = m, False
+        self.last_low = self.first_high = None
+        self.t = threading.Thread(target=self.run, daemon=True)
+        self.t.start()
+
+    def run(self):
+        while not self.stop_:
+            high = bool(self.m.qmp.get("/machine/mcu-power", "mute-line"))
+            now = time.time()
+            if high and self.first_high is None:
+                self.first_high = now
+            if not high:
+                self.last_low = now
+            time.sleep(0.002)
+
+    def stop(self):
+        self.stop_ = True
+        self.t.join()
+
+
+def guest_offset(m):
+    """The host's time less the guest's CLOCK_MONOTONIC, as a range (lo, hi): a reading of the
+    guest's clock (/proc/uptime, the same clock with no suspend, to 10 ms) between two of the
+    host's."""
+    h0 = time.time()
+    out = m.out("cat /proc/uptime")
+    h1 = time.time()
+    try:
+        g = float(out.split()[0])
+    except (IndexError, ValueError):
+        return None
+    return h0 - g - 0.01, h1 - g
+
+
+def up_open(ctx, timeout=40):
+    """The waiting outputs call with 2, held open after: (ms the call took, CLOCK_MONOTONIC s it
+    returned at, the state just after), or None with what it said."""
+    out = ctx.m.out("xzt outputs /dev/mcu-power w up-open 200", timeout=timeout)
+    parts = out.split()
+    if len(parts) == 4 and parts[0] == "ok":
+        return (int(parts[1]), int(parts[2]) / 1e9, int(parts[3])), out
+    return None, out
+
+
+@case("power.mute-open")
+def power_mute_open(ctx):
+    """From a cold start (the switch off and on again: the controller cuts the supply and starts
+    the machine, a power-on reset, its 10 s timer anew), the outputs state says the mute closed and
+    no warm start, GPR10 the driver's cold mark; the waiting outputs call with 2 returns when the
+    mute is open by the controller's timing, and bit 2 never comes before the machine's mute line
+    went high, nor more than BOUND_S after; the driver's mark of the open mute is then in GPR10.
+    Leaves the machine started again, the mute open."""
+    m = ctx.m
+    m.send("power", power_reply(ctx, on=False))
+    time.sleep(0.3)
+    again = switched_on_again(ctx)
+    if not again:
+        return False, "the switch off and on again did not start the machine again"
+    fresh = bits(m.out("xzt outputs /dev/mcu-power r get"))
+    gpr_before = m.qmp.word(GPR10)
+    line_before = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
+    offset = guest_offset(m)
+    watch = LineWatch(m)
+    time.sleep(0.05)
+    asked_host = time.time()
+    got, said = up_open(ctx)
+    returned_host = time.time()
+    time.sleep(0.05)
+    watch.stop()
+    gpr_after = m.qmp.word(GPR10)
+    changes = mute_changes(m)
+    line_after = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
+    if got is None or offset is None or watch.first_high is None:
+        return False, (f"after the cold start: state {fresh}, line high {line_before}; the waiting call with 2: {said!r}; "
+                       f"the guest's clock read: {offset is not None}; the line seen going high: {watch.first_high is not None}")
+    took_ms, at_s, after = got
+    # the moment bit 2 was set, on the host's clock: the call's return, by the guest's clock and
+    # the offset's range
+    set_lo, set_hi = at_s + offset[0], at_s + offset[1]
+    not_before = watch.last_low is None or set_hi >= watch.last_low
+    lag = set_lo - watch.first_high
+    within = lag <= BOUND_S
+    asked_guest = at_s - took_ms / 1000
+    ok = fresh is not None and fresh & (OPEN | WARM) == 0 and not line_before \
+        and gpr_before & (COLD_SEEN | RELEASED) == COLD_SEEN and after & OPEN and not after & WARM \
+        and not_before and within and line_after and changes and changes[-1][1] == 1 \
+        and gpr_after & (COLD_SEEN | RELEASED) == (COLD_SEEN | RELEASED) and asked_host <= returned_host
+    return ok, (f"after the cold start: state {fresh} (bit 2 {bool(fresh is not None and fresh & OPEN)}, bit 3 {bool(fresh is not None and fresh & WARM)}), "
+                f"the line high {line_before}, GPR10 {gpr_before:#010x}; asked at {asked_guest:.3f} s on the guest's clock, the call took {took_ms} ms, "
+                f"state after {after}; the line last seen low {0 if watch.last_low is None else watch.first_high - watch.last_low:.3f} s before first seen high; "
+                f"bit 2 {lag:+.3f} s after the line was first seen high (no sooner than the line: {not_before}; within {BOUND_S} s: {within}); "
+                f"the line's last change {changes[-1] if changes else None}; GPR10 after {gpr_after:#010x}")
+
+
+@case("power.mute-warm")
+def power_mute_warm(ctx):
+    """After the mute opened, a warm restart (`reboot -f`: the controller sees nothing of it) keeps
+    it open: the first outputs state read after the restart, before anything is asked, says a warm
+    start and the mute open, the line still high and no change of it; the waiting call with 2
+    returns at once; GPR10 keeps both of the driver's bits."""
+    from .resets import BOOT_S, detached
+    m = ctx.m
+    line_before = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
+    if not line_before:
+        up_open(ctx)
+        line_before = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
+    changes_before = mute_changes(m)
+    resets = m.resets()
+    detached(ctx, "reboot -f")
+    took = m.wait_reset(resets, 30)
+    up = m.wait_agent(time.time() + BOOT_S)
+    first = bits(m.out("xzt outputs /dev/mcu-power r get")) if up else None
+    if up:
+        ctx.booted()
+    gpr = m.qmp.word(GPR10)
+    got, said = up_open(ctx) if up else (None, "")
+    line_after = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
+    changes_after = mute_changes(m)
+    ok = line_before and took is not None and up and first is not None and first & (OPEN | WARM) == (OPEN | WARM) \
+        and got is not None and got[0] < 100 and got[2] & OPEN and line_after and changes_after == changes_before \
+        and gpr & (COLD_SEEN | RELEASED) == (COLD_SEEN | RELEASED)
+    return ok, (f"the line high before {line_before}; restarted {took is not None}, the agent back {up}; the first state read {first} "
+                f"(bit 2 {bool(first is not None and first & OPEN)}, bit 3 {bool(first is not None and first & WARM)}); GPR10 {gpr:#010x}; "
+                f"the waiting call with 2: {said!r}; the line high after {line_after}, its changes the same {changes_after == changes_before}")

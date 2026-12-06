@@ -161,11 +161,21 @@ estimate = 2
 
 [[task]]
 id = "mculink.jog-standby"
-title = "Whether the jogs are sent their standby request at the power-off. The stock host has one (header byte 0 bit 7, goStandbyMode(): spec/jog.md, the header and its states, where the request is for a power-off only); whether stock sends it at a power-off is inferred, not seen. The driver sends only the mixer's and stops the jog links at the power-off, so the jog lights stay lit until the supply goes. To settle from stock's traces of a power-off, then decide"
-state = "todo"
+session = "linux"
+title = "The jogs sent their standby request at the kernel's power-off, as the mixer is (the owner's word, 2026-12-06: documented, so used): header byte 0 bit 7 (stock's goStandbyMode(), for a power-off only: spec/jog.md) on the frame last written, or 0x80 on zeros with its check; the jog links keep running through the power-off; the mixer's and both jogs' prepared (reply byte 0 bit 7, a jog's two transfers after the frame) waited for together, each at most 500 ms, then the power controller's last frame. Built with host tests (link.zig, the jog's lag included) and the emulator cases power.off and power.off-switch-on extended (both jogs standing by before the last frame). Left: those cases run on a key; a power-off on the unit with the jogs dark before the supply goes"
+state = "active"
 phase = "bring-up"
 needs = ["mculink.frame-layouts"]
 estimate = 1
+
+[[task]]
+id = "mculink.mute-state"
+session = "linux"
+title = "The power controller's mute state as its firmware times it, for the program to wait on instead of a timer of its own (zlktr-xz's requirement, an additive seam): MCULINK_IOC_OUTPUTS_STATE bit 2 (the mute open) and bit 3 (a warm start), right from the node's creation; MCULINK_IOC_OUTPUTS_WAIT with 2 (ask the release, return when the mute is open; ETIMEDOUT after 20 s). Derived in link.zig (Mute) from when a transfer carried the request, the controller's 10.44 s timer from the resets' release placed no earlier than the truth (the loader's /bootstage/stage@3 mark, else the kernel's clock zero); cold or warm, and the mute seen open, kept in SRC_GPR10 bits 0 and 1 (reset only by a power-on reset). Built with host tests; emulator cases power.mute-open and power.mute-warm written. Left: those cases run on a key; the bound of power.mute-open set from what they measure; the opening on the unit against the line (mculink.power-fields)"
+state = "active"
+phase = "bring-up"
+needs = ["mculink.power-fields"]
+estimate = 2
 
 [[task]]
 id = "mculink.power-zero-replies"

@@ -31,11 +31,13 @@
 #include <linux/ktime.h>
 #include <linux/kthread.h>
 #include <linux/sched.h>
+#include <linux/mfd/syscon.h>
 #include <linux/miscdevice.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/poll.h>
 #include <linux/reboot.h>
+#include <linux/regmap.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
 #include <linux/spi/spi.h>
@@ -63,7 +65,8 @@ struct mculink_kind {
 	u32 check_len;	/* bytes of the reply its check covers */
 	u32 period_ns;	/* polled every so often; 0: gated by its ready line */
 	bool power;	/* the power controller: the power switch, the last frame */
-	bool mixer;	/* the mixer: the standby request before the power goes */
+	u8 standby_byte0;	/* the mixer, a jog: byte 0 of a frame of zeros with the standby
+				 * request before the power goes; 0: no such request */
 };
 
 static const struct mculink_kind kind_power = {
@@ -73,19 +76,50 @@ static const struct mculink_kind kind_panel = {
 	.read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * NSEC_PER_MSEC,
 };
 static const struct mculink_kind kind_mixer = {
-	.read_len = 56, .write_len = 96, .check_len = 52, .mixer = true,
+	.read_len = 56, .write_len = 96, .check_len = 52, .standby_byte0 = 0xa0,
 };
 static const struct mculink_kind kind_jog = {
-	.read_len = 24, .write_len = 148, .check_len = 20,
+	.read_len = 24, .write_len = 148, .check_len = 20, .standby_byte0 = 0x80,
 };
 
 /* How long the power-off waits for the power controller to remove the supply. */
 #define MCULINK_POWER_OFF_WAIT_MS	3000
 
-/* How long the power-off waits for the mixer to answer its standby request: stock waits for
- * the answer with no limit; the mixer gives it 11 passes of its system task after the
- * request, about 11 ms (mixer.md). */
+/* How long the power-off waits for the mixer and the jogs to answer their standby request,
+ * all asked at once: stock waits for each answer with no limit; the mixer gives it 11 passes
+ * of its system task after the request, about 11 ms (mixer.md), a jog in its reply two
+ * transfers after the frame (jog.md). One that does not answer is said and does not hold
+ * the power-off longer. */
 #define MCULINK_STANDBY_WAIT_MS		500
+
+/* How long MCULINK_IOC_OUTPUTS_WAIT with 2 waits for the mute to open: a cold start's
+ * 12.68 s after the resets' release (power-controller.md, "The mute"), and margin. */
+#define MCULINK_OPEN_WAIT_MS		20000
+
+/*
+ * Whether this boot followed a supply-on or a warm reset, and whether a run since the supply-on
+ * saw the power controller's mute open: two bits of the SRC's GPR10, which only a power-on
+ * reset clears (i.MX 6Dual/6Quad reference manual, rev. 2, 60.7.16 SRC_GPR10, p. 5085: bits
+ * 31 to 28 and 24 to 0 "Read/write bits, for general purpose. NOTE: Reset only by POR").
+ * The power controller's power-down and its supply-on are the SoC's only power-on reset; a
+ * restart, a kexec and the watchdog keep the bits, as the controller keeps its state.
+ *
+ * Bits 0 and 1, of the 25 low general-purpose bits. Not the others: bit 30 is the ROM's
+ * PERSIST_SECONDARY_BOOT and bit 29 its PERSIST_BLOCK_REWRITE (8.4.7, Table 8-7 "Persistent
+ * Bits", p. 387), bit 30 also the recovery tree's reboot mode and xz-uboot's secondary boot;
+ * 27 to 25 the cores' error status (Table 8-7); bit 28 U-Boot's boot-mode switch, which sends
+ * the ROM to GPR9 for its boot configuration. GPR9 is "Reserved for Internal Use" (60.7.15,
+ * p. 5084) and GPR1 to GPR8 hold the cores' entry points and arguments (Table 8-7), which the
+ * kernel writes. Each bit is read, modified and written alone.
+ *
+ *   COLD_SEEN  set by the power controller's first binding of a boot: found clear, the boot
+ *              followed a supply-on; found set, a warm reset
+ *   RELEASED   set when the mute opens by the controller's timing; cleared at a cold boot's
+ *              first binding
+ */
+#define MCULINK_SRC_GPR10		0x44
+#define MCULINK_GPR10_COLD_SEEN		BIT(0)
+#define MCULINK_GPR10_RELEASED		BIT(1)
 
 /* How long a state may wait to go out on the wire before the link is taken as not answering:
  * the power controller is polled every 2 ms. */
@@ -116,6 +150,8 @@ int mculink_link_switch(u32 index);
 bool mculink_link_power_off(u32 index);
 int mculink_link_outputs(u32 index, bool up, u64 now);
 int mculink_link_outputs_state(u32 index);
+bool mculink_link_outputs_waited(u32 index, u32 v);
+int mculink_link_mute_start(u32 index, bool warm, bool released, u64 before_ns);
 int mculink_link_power_set(u32 index, const struct mculink_power_state *state, u64 now);
 int mculink_link_power_get(u32 index, struct mculink_power_state *out);
 void mculink_link_released(u32 index, u64 now);
@@ -137,7 +173,8 @@ struct mculink_dev {
 	bool live;			/* bound; false from the start of remove */
 	u32 generation;			/* grows each time the slot is bound */
 	bool power;			/* the power controller: the only node that takes the power calls */
-	bool mixer;			/* the mixer: its link goes on at a power-off, for the standby request */
+	bool standby;			/* the mixer, a jog: its link goes on at a power-off, for the standby request */
+	struct regmap *src;		/* the power controller: the SRC, for GPR10's two bits; or NULL */
 	bool reader;			/* a file of this binding is open for reading; under lock */
 	u32 writers;			/* files of this binding open for writing; under lock */
 	char label[MCULINK_LABEL];
@@ -242,6 +279,21 @@ static void mculink_switch_changed(struct mculink_dev *d, int on, bool back)
 	input_sync(d->key);
 	input_report_key(d->key, KEY_POWER, 0);
 	input_sync(d->key);
+}
+
+/*
+ * The power controller's mute opened, by its firmware's timing (link.zig, Mute): it is marked
+ * in GPR10 for a warm start to find, and the waiting outputs calls with 2 are woken. Checked
+ * on every transfer of the power controller, which is polled every 2 ms from binding to the
+ * power-off whether its transfers work or not: the opening is seen within one period of its
+ * time, with no timer of its own.
+ */
+static void mculink_mute_opened(struct mculink_dev *d)
+{
+	if (d->src)
+		regmap_update_bits(d->src, MCULINK_SRC_GPR10, MCULINK_GPR10_RELEASED, MCULINK_GPR10_RELEASED);
+	dev_info(&d->spi->dev, "the analogue mute is open, by the power controller's timing\n");
+	wake_up_interruptible(&d->readers);
 }
 
 static void mculink_work(struct work_struct *work);
@@ -368,6 +420,8 @@ static void mculink_run(struct mculink_dev *d)
 		mutex_unlock(&d->lock);
 		if (moved & 1)
 			mculink_switch_changed(d, on, moved & 2);
+		if (moved & 4)
+			mculink_mute_opened(d);
 		/* readers and writers wait on one queue: a record to read, or the slot free */
 		if (queued || waiting)
 			wake_up_interruptible(&d->readers);
@@ -598,14 +652,18 @@ static __poll_t mculink_poll(struct file *file, poll_table *wait)
  *                              Returns at once: the frame is set and goes out with the next
  *                              transfer
  *   MCULINK_IOC_OUTPUTS_STATE  read an int: bit 0 what was asked (bMuteOff, 1 up), bit 1 set once a
- *                              transfer has carried it to the controller. What the controller
- *                              then does is its own: it releases the mute 2 s after the
- *                              request and not before 10 s from its start, and once it has
- *                              released it a request taken back closes nothing
- *   MCULINK_IOC_OUTPUTS_WAIT   as MCULINK_IOC_OUTPUTS, for a caller that is leaving: returns
- *                              only once a transfer has carried it. ETIMEDOUT if the link
- *                              carried nothing in MCULINK_SENT_WAIT_MS, EINTR on a signal
- *                              (the frame is set all the same)
+ *                              transfer has carried it to the controller; bit 2 the mute
+ *                              open, by the controller's own timing (it releases the mute 2 s
+ *                              after the request and not before 10 s from its start, and once
+ *                              it has released it a request taken back closes nothing); bit 3
+ *                              a warm start, the controller's state carried over from the
+ *                              run before. Bits 2 and 3 are right from the node's creation
+ *   MCULINK_IOC_OUTPUTS_WAIT   0 or 1: as MCULINK_IOC_OUTPUTS, for a caller that is leaving:
+ *                              returns only once a transfer has carried it. ETIMEDOUT if the
+ *                              link carried nothing in MCULINK_SENT_WAIT_MS. 2: as 1 (up),
+ *                              returning once the mute is open (bit 2); ETIMEDOUT after
+ *                              MCULINK_OPEN_WAIT_MS. EINTR on a signal (the frame is set all
+ *                              the same)
  *   MCULINK_IOC_POWER_SET      write a struct mculink_power_state: every field at once; the
  *                              file must be open for writing. Returns when it is set; the
  *                              node is writable (EPOLLOUT) again once it has gone out
@@ -646,7 +704,7 @@ static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 			return -EBADF;
 		if (get_user(v, (__s32 __user *)arg))
 			return -EFAULT;
-		if (v != 0 && v != 1)
+		if (v != 0 && v != 1 && !(v == 2 && cmd == MCULINK_IOC_OUTPUTS_WAIT))
 			return -EINVAL;
 		break;
 	case MCULINK_IOC_POWER_SET:
@@ -664,7 +722,7 @@ static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 	switch (cmd) {
 	case MCULINK_IOC_OUTPUTS:
 	case MCULINK_IOC_OUTPUTS_WAIT:
-		ret = mculink_link_outputs(d->index, v, ktime_get_ns()) ? -ENOTTY : 0;
+		ret = mculink_link_outputs(d->index, v != 0, ktime_get_ns()) ? -ENOTTY : 0;
 		break;
 	case MCULINK_IOC_POWER_SET:
 		/* another kind's node: ENOTTY; a field out of range: EINVAL */
@@ -690,9 +748,10 @@ static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 		return 0;
 	case MCULINK_IOC_OUTPUTS_WAIT:
 		mculink_kick(d);
-		left = wait_event_interruptible_timeout(d->readers, mculink_link_writable(d->index) ||
+		left = wait_event_interruptible_timeout(d->readers, mculink_link_outputs_waited(d->index, v) ||
 							!mculink_file_live(f),
-							msecs_to_jiffies(MCULINK_SENT_WAIT_MS));
+							msecs_to_jiffies(v == 2 ? MCULINK_OPEN_WAIT_MS :
+									 MCULINK_SENT_WAIT_MS));
 		if (left < 0)
 			return -EINTR;
 		if (!mculink_file_live(f))
@@ -768,37 +827,57 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 {
 	struct mculink_dev *d = data->cb_data;
 	ktime_t asked;
-	int i, waited;
+	int i, waited, waiting;
+	u32 said = 0;
 
 	/*
-	 * Stock's order: the mixer is asked to stand by and answers "standby prepared" (it
-	 * then holds the DSP in reset, which powers the converters down); then the power
-	 * controller's last frame. Only here: the mixer lets the DSP go again at no request,
-	 * so a restart, a kexec and a halt must never ask it.
+	 * Stock's order: the mixer and the jogs are asked to stand by and answer "standby
+	 * prepared" (the mixer then holds the DSP in reset, which powers the converters down; a
+	 * jog puts out its backlight, ring and lights and drops its display); then the power
+	 * controller's last frame. Only here: the mixer lets the DSP go again at no request and a
+	 * jog's display comes back only at its reset, so a restart, a kexec and a halt must never
+	 * ask them. All are asked at once and waited for together, each at most
+	 * MCULINK_STANDBY_WAIT_MS: one that does not answer is said and does not hold the rest.
 	 */
 	for (i = 0; i < MCULINK_MAX; i++) {
 		struct mculink_dev *m = &devs[i];
-		bool prepared = false;
 
-		if (!m->spi || !m->live || !m->mixer)
+		if (!m->spi || !m->live || !m->standby)
 			continue;
 		mutex_lock(&m->lock);
 		mculink_link_standby(m->index, ktime_get_ns());
 		mutex_unlock(&m->lock);
 		mculink_kick(m);
-		asked = ktime_get();
-		do {
-			usleep_range(1000, 2000);
+	}
+	asked = ktime_get();
+	do {
+		waiting = 0;
+		usleep_range(1000, 2000);
+		waited = ktime_ms_delta(ktime_get(), asked);
+		for (i = 0; i < MCULINK_MAX; i++) {
+			struct mculink_dev *m = &devs[i];
+			bool prepared;
+
+			if (!m->spi || !m->live || !m->standby || (said & BIT(i)))
+				continue;
 			mutex_lock(&m->lock);
 			prepared = mculink_link_standby_prepared(m->index);
 			mutex_unlock(&m->lock);
-			waited = ktime_ms_delta(ktime_get(), asked);
-		} while (!prepared && waited < MCULINK_STANDBY_WAIT_MS);
-		if (prepared)
-			dev_info(&m->spi->dev, "power-off: the mixer is prepared for standby after %d ms\n", waited);
-		else
-			dev_warn(&m->spi->dev, "power-off: the mixer did not answer the standby request in %d ms\n",
-				 MCULINK_STANDBY_WAIT_MS);
+			if (prepared) {
+				said |= BIT(i);
+				dev_info(&m->spi->dev, "power-off: the %s is prepared for standby after %d ms\n",
+					 m->label, waited);
+			} else {
+				waiting++;
+			}
+		}
+	} while (waiting && waited < MCULINK_STANDBY_WAIT_MS);
+	for (i = 0; i < MCULINK_MAX; i++) {
+		struct mculink_dev *m = &devs[i];
+
+		if (m->spi && m->live && m->standby && !(said & BIT(i)))
+			dev_warn(&m->spi->dev, "power-off: the %s did not answer the standby request in %d ms\n",
+				 m->label, MCULINK_STANDBY_WAIT_MS);
 	}
 	mutex_lock(&d->lock);
 	mculink_link_power_off(d->index);
@@ -824,6 +903,82 @@ static int mculink_power_off(struct sys_off_data *data)
 }
 
 /* ---- binding ----------------------------------------------------------------------------- */
+
+/*
+ * How long before the kernel's clock zero the power controller released the resets, as far as
+ * anything says: the loader's record of its jump to the kernel, /bootstage/stage@3 ("kernel
+ * jump"), whose "mark" is the loader's timer_get_us() at the jump (a u32, microseconds since
+ * its GPT timer started early in its board_f, a TFTP fetch included; 0 if never reached:
+ * xz-uboot's board/pioneerdj/xdj_xz/stage.c). The boot ROM's time before the loader's timer
+ * starts is not counted (nothing on the i.MX6 counts from the reset's release), nor the
+ * kernel's own before its clock starts: this is no earlier than the truth, so the mute's
+ * opening is placed no sooner than the controller's. Without the record (the emulator's
+ * direct start), 0.
+ */
+static u64 mculink_reset_release_before_ns(void)
+{
+	struct device_node *np = of_find_node_by_path("/bootstage/stage@3");
+	const char *name;
+	u32 mark = 0;
+
+	if (!np)
+		return 0;
+	if (of_property_read_string(np, "name", &name) || strcmp(name, "kernel jump") ||
+	    of_property_read_u32(np, "mark", &mark))
+		mark = 0;
+	of_node_put(np);
+	return (u64)mark * NSEC_PER_USEC;
+}
+
+/* Whether this boot is cold or warm, as the power controller's first binding of it found GPR10;
+ * a later binding of the same boot (an unbind and a bind) keeps that answer. */
+static bool mculink_boot_known;
+static bool mculink_boot_warm;
+
+/*
+ * The power controller's mute at binding (link.zig, Mute): cold or warm and whether a run since
+ * the supply-on saw the mute open, from GPR10's two bits (MCULINK_GPR10_*), and when the resets
+ * were released. The SRC is the tree's `pioneerdj,src` phandle; without it, or unreadable, the
+ * boot is taken as cold with the mute closed, which places the opening later, never sooner.
+ */
+static void mculink_mute_start(struct mculink_dev *d)
+{
+	struct device *dev = &d->spi->dev;
+	struct device_node *np = of_parse_phandle(dev->of_node, "pioneerdj,src", 0);
+	u64 before = mculink_reset_release_before_ns();
+	bool warm = false, released = false;
+	unsigned int v;
+
+	if (np) {
+		struct regmap *map = device_node_to_regmap(np);
+
+		of_node_put(np);
+		if (!IS_ERR(map))
+			d->src = map;
+	}
+	if (d->src && !regmap_read(d->src, MCULINK_SRC_GPR10, &v)) {
+		if (!mculink_boot_known) {
+			mculink_boot_known = true;
+			mculink_boot_warm = v & MCULINK_GPR10_COLD_SEEN;
+			if (!mculink_boot_warm) {
+				/* a supply-on: the controller's timer and mute started afresh with it */
+				regmap_update_bits(d->src, MCULINK_SRC_GPR10,
+						   MCULINK_GPR10_COLD_SEEN | MCULINK_GPR10_RELEASED,
+						   MCULINK_GPR10_COLD_SEEN);
+				v &= ~MCULINK_GPR10_RELEASED;
+			}
+		}
+		warm = mculink_boot_warm;
+		released = v & MCULINK_GPR10_RELEASED;
+	} else {
+		d->src = NULL;
+		dev_warn(dev, "no SRC GPR10 (pioneerdj,src): this start is taken as cold, the mute closed\n");
+	}
+	mculink_link_mute_start(d->index, warm, released, before);
+	dev_info(dev, "a %s start, the mute %s; the resets released %llu ms before the kernel's clock began, as the loader says\n",
+		 warm ? "warm" : "cold", released ? "open" : "closed",
+		 div_u64(before, NSEC_PER_MSEC));
+}
 
 static int mculink_probe(struct spi_device *spi)
 {
@@ -858,7 +1013,8 @@ static int mculink_probe(struct spi_device *spi)
 	d->generation++;
 	d->reader = false;
 	d->power = kind->power;
-	d->mixer = kind->mixer;
+	d->standby = kind->standby_byte0 != 0;
+	d->src = NULL;
 	d->writers = 0;
 	strscpy(d->label, label, sizeof(d->label));
 	snprintf(d->name, sizeof(d->name), "mcu-%s", label);
@@ -927,6 +1083,9 @@ static int mculink_probe(struct spi_device *spi)
 	ret = mculink_link_add(d->index, kind, ktime_get_ns());
 	if (ret)
 		goto release;
+	/* the mute's state is the node's from its creation: before the node */
+	if (kind->power)
+		mculink_mute_start(d);
 	mculink_first_init(d, kind);
 	d->live = true;
 
@@ -1040,15 +1199,15 @@ static void mculink_remove(struct spi_device *spi)
  * frame's end, so no transfer is cut part way by the reset or the next kernel. The slips
  * seen on the unit after restarts (the power controller 6 bits, the panel 3) have no
  * established cause: both firmwares frame a transfer by the chip select and throw a cut one
- * away at the next arming (panel.md). The power controller's link and the mixer's keep
- * running at a power-off: the mixer's standby request, then the last frame, are sent after
+ * away at the next arming (panel.md). The power controller's link, the mixer's and the jogs'
+ * keep running at a power-off: their standby requests, then the last frame, are sent after
  * this, and the controller closes its mute itself, 310 ms before it takes the supply away.
  */
 static void mculink_shutdown(struct spi_device *spi)
 {
 	struct mculink_dev *d = spi_get_drvdata(spi);
 
-	if ((d->key || d->mixer) && system_state == SYSTEM_POWER_OFF)
+	if ((d->key || d->standby) && system_state == SYSTEM_POWER_OFF)
 		return;
 	d->live = false;
 	hrtimer_cancel(&d->timer);

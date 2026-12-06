@@ -524,6 +524,9 @@
 		spi-max-frequency = <1500000>;
 		spi-cpha;
 		request-gpios = <&gpio1 16 GPIO_ACTIVE_HIGH>;
+		/* the SRC, whose GPR10 only a power-on reset clears: the driver keeps there
+		 * whether this boot followed a supply-on and whether the mute was seen open */
+		pioneerdj,src = <&src>;
 	};
 
 	mcu@1 {
