@@ -195,6 +195,12 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
+## On key feae4f63
+
+`feae4f6351a1…`, 2026-12-06 (the display driven in every variant; pwm-backlight upstream's, the
+panel after one whole frame; debugfs in release), every case on xz-emu `v20261205-14`: 78 passed
+and none failed in 287 s; backlight.levels: the enable 2 ms after the trim, no fixed time.
+
 ## On key 2416543f
 
 `2416543f57c6…`, 2026-12-06 (the panel lit after `backlight-after-frames` whole frames, the LVDS
