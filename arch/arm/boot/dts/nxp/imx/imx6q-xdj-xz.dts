@@ -117,13 +117,16 @@
 	 * with a line across the panel before it settles (unit, 2026-12-06, the owner watching,
 	 * loaders that raised it once). Stock's kernel enables it "for IS31BL3555-ZLS4 errata":
 	 * high 2 ms, low 50 ms (a full shutdown), high (a fresh start), the trim (APWM) running
-	 * first as the datasheet orders (IS31BL3555 rev 0A, Fig. 20). The owner wants the start
-	 * by an event, not by those times: the light comes on after the panel's
-	 * backlight-after-frames whole frames of the picture scanned (counted from one end of
-	 * frame of the running scan-out, then that many more, by the loader and the LVDS driver
-	 * alike), the trim first, then the enable. Which count is always clean is being measured
-	 * on the unit, several restarts for each value. The kernel's start from the loader's
-	 * hand-over keeps the light lit.
+	 * first as the datasheet orders (IS31BL3555 rev 0A, Fig. 20). unit (2026-12-06, the owner
+	 * watching): lit 10 ms after the trim, or after one or two whole frames of the picture,
+	 * bright with a line; 200 ms after, clean; the erratum enable, clean for weeks. So it is
+	 * the chip's trim settling, which it signals nowhere (FAULTB reports faults only), not the
+	 * panel. The owner's decision: the erratum enable, in the chip's own clock: high 2,000
+	 * switching cycles (inside its LED detection, 3,000 to 4,000 cycles), low 50,000 (beyond
+	 * its longest PWM-off time, 32,750), then high, the switching frequency from FR/SYNC's
+	 * resistor (fSW = 15 MHz kohm / R: R319, 15k, 1 MHz): the vendor's 2 ms and 50 ms on this
+	 * board. The panel still lit only after its backlight-after-frames whole frames. The
+	 * kernel's start from the loader's hand-over keeps the light lit.
 	 * unit (2026-12-05, by eye): levels 89 and 248 at the light asked, rising with it.
 	 */
 	backlight: backlight {
@@ -135,6 +138,8 @@
 		num-interpolated-steps = <248>;
 		default-brightness-level = <89>;
 		enable-gpios = <&gpio5 19 GPIO_ACTIVE_HIGH>;
+		/* R319 on FR/SYNC, MAIN 2/15: the chip's switching clock, 15 MHz kohm / R */
+		issi,fr-sync-resistor-ohms = <15000>;
 	};
 
 	/*
