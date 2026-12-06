@@ -49,7 +49,8 @@ def wdt_reset(ctx):
 
 @case("panic.restart")
 def panic_restart(ctx):
-    """A panic restarts the machine 10 s later (init exits: "Attempted to kill init")."""
+    """A panic restarts the machine 10 s later (init exits: "Attempted to kill init"), and the
+    utility kernel finds the panic in pstore after the restart (the ramoops region, every variant)."""
     m = ctx.m
     resets = m.resets()
     seen = len(m.console())
@@ -62,8 +63,11 @@ def panic_restart(ctx):
     took = m.wait_reset(resets, 30)
     up = back(ctx)
     line = next((x for x in m.console()[seen:].splitlines() if "Kernel panic" in x), "")
-    ok = said and took is not None and 9.5 <= took <= 12.5 and up
-    return ok, f"{line.strip()[:100]}; reset {took if took is None else round(took, 1)} s after the line reached the console; started again: {up}"
+    # the panic's record and the console before it, kept across the reset in the ramoops region
+    kept = m.out("cat /sys/fs/pstore/dmesg-ramoops-0 /sys/fs/pstore/console-ramoops-0 2>/dev/null | grep -c 'Kernel panic'") if up else ""
+    ok = said and took is not None and 9.5 <= took <= 12.5 and up and kept.strip() not in ("", "0")
+    return ok, (f"{line.strip()[:100]}; reset {took if took is None else round(took, 1)} s after the line reached the console; started again: {up}; "
+                f"the panic in pstore after: {kept.strip() or 'no file'} lines")
 
 
 @case("power.off-switch-on")
@@ -168,7 +172,8 @@ def power_off(ctx):
 
 @case("ramoops.console", boot="recovery")
 def ramoops_console(ctx):
-    """The recovery kernel keeps the console of the boot before in the tree's ramoops region."""
+    """The recovery kernel keeps the console of the boot before in the tree's ramoops region
+    (the utility kernel's own: panic.restart)."""
     m = ctx.m
     marker = f"xzemu-ramoops-{secrets.token_hex(4)}"
     found = m.out("dmesg | grep -c 'ramoops: using'")

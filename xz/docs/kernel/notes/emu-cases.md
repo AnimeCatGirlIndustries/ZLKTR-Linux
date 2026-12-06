@@ -141,7 +141,7 @@ both.
 | Case | Property |
 |---|---|
 | `wdt.reset` | kicks that stop reset the machine one period later |
-| `panic.restart` | a panic restarts the machine 10 s later |
+| `panic.restart` | a panic restarts the machine 10 s later, and the kernel then finds the panic in pstore (the ramoops region, every variant) |
 | `ramoops.console` | the recovery kernel keeps the console of the boot before in the tree's ramoops region |
 
 ### Display, input, sound, USB, network

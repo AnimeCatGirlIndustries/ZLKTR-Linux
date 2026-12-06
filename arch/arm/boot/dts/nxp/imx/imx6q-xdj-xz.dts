@@ -38,6 +38,25 @@
 	/* the board; the supervisor picks its plan from the command line's words, not from here */
 	compatible = "pioneerdj,xdj-xz", "fsl,imx6q";
 
+	/*
+	 * The console of the boot before and the record of a panic, kept across a warm or
+	 * watchdog reset in every variant (pstore's RAM backend, /sys/fs/pstore after the next
+	 * boot): below loader B's own memory (its page table, framebuffer, code, heap and stack
+	 * lie from about 0x4e7a0000 up), which it rewrites on every boot.
+	 */
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		ramoops@4d000000 {
+			compatible = "ramoops";
+			reg = <0x4d000000 0x100000>;
+			console-size = <0x80000>;
+			record-size = <0x20000>;
+		};
+	};
+
 	chosen {
 		#address-cells = <1>;
 		#size-cells = <1>;

@@ -117,8 +117,9 @@ boot-stage records; and one command-line word, `xzii.source=` (where the image c
 
 The recovery trees are the deck's tree or the emulator's with `xz-recovery.dtsi`. It turns off
 every microcontroller but the power controller: ECSPI2, 3 and 5, and the panel's node on ECSPI4.
-It reserves a 1 MiB RAM region at 0x4d000000 for the console of the boot before (ramoops). It
-also exposes the reset controller with a `secondary` restart mode, which asks the boot ROM for
+The deck's tree, and so every tree, reserves a 1 MiB RAM region at 0x4d000000 for the console of
+the boot before and a panic's record (ramoops), read from /sys/fs/pstore after the next boot. The
+recovery trees also expose the reset controller with a `secondary` restart mode, which asks the boot ROM for
 the second loader copy and writes nothing to NAND.
 
 The emulator's tree, `imx6q-xdj-xz-emu.dts`, is the deck's tree for xz-emu's machine and is
@@ -372,8 +373,8 @@ one fragment.
 
 `xz-recovery` shares only the common fragment with the others. It has no display, audio, touch
 or stick drivers, and no real-time kernel (a 100 Hz tick). It adds kexec, the reset mode,
-debugfs, I2C and GPIO from user space, and virtio for the emulator's entropy source (with the network driver, as utility). `xz-recovery-fit`
-adds the RAM console kept across a reset (pstore on the ramoops region) and the early console.
+debugfs, I2C and GPIO from user space, and virtio for the emulator's entropy source. `xz-recovery-fit` adds the early console; the RAM
+console kept across a reset (pstore on the ramoops region) is `xz-common`'s, in every variant.
 The full option lists, and why each is there, are in the kernel spec's
 [Configuration](kernel/spec/README.md#configuration).
 

@@ -3,21 +3,6 @@
  * No driver for display, audio, USB storage or UBI is built into this profile. */
 / {
 	chosen { bootargs = "console=ttymxc0,115200 earlycon loglevel=7 recovery rdinit=/init"; };
-	/* the console of the boot before, kept across a reset (PSTORE_RAM in the loader-B
-	 * recovery): the same region in every recovery tree, below loader B's own memory (its
-	 * page table, framebuffer, code, heap and stack lie from about 0x4e7a0000 up), which it rewrites
-	 * on every boot */
-	reserved-memory {
-		#address-cells = <1>;
-		#size-cells = <1>;
-		ranges;
-		ramoops@4d000000 {
-			compatible = "ramoops";
-			reg = <0x4d000000 0x100000>;
-			console-size = <0x80000>;
-			record-size = <0x20000>;
-		};
-	};
 };
 &ecspi2 { status = "disabled"; };
 &ecspi3 { status = "disabled"; };

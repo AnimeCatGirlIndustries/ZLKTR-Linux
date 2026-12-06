@@ -46,7 +46,7 @@ option that does not reach the final configuration stops the build.
 |---|---|---|---|
 | `release` | `xz-common`, `xz` | the loader | the deck in use |
 | `utility` | `xz-common`, `xz`, `xz-utility` | the loader | the development image: the emulator, and the unit in development. Its trees also carry the supervisor's `dev` word (`XZ_UTILITY` when they are compiled), so the image runs the development plan with SSH |
-| `recovery` | `xz-common`, `xz-recovery`, `xz-recovery-fit` | loader B | minimal recovery and debugging, with the console of the boot before kept in the trees' ramoops region (`PSTORE_RAM`) and an early console; the region is fixed at 0x4d000000, 1 MiB, the same in both recovery trees and reserved in loader B's own tree too, about 23 MiB below what B occupies (its page table, framebuffer, code, heap and stack, from about 0x4e700000 up, rewritten every boot) and above where B places a Linux payload (below 0x20000000), so a loader run between a crash and the read leaves it whole. Whether RAM keeps it across the warm and watchdog resets is measured by the first read on the unit. The recovery root was built by xzii (its [build profile](../../../../../xzii/docs/components/build/spec/README.md#recovery-profile-and-delivery), the record); zlktr-xz has its recovery plan as data and builds no recovery image yet (its `docs/board.md`, Supervisor) |
+| `recovery` | `xz-common`, `xz-recovery`, `xz-recovery-fit` | loader B | minimal recovery and debugging, with an early console; like every variant it keeps the console of the boot before and a panic's record in the trees' ramoops region (`PSTORE_RAM`, `xz-common`); the region is fixed at 0x4d000000, 1 MiB, the same in every tree and reserved in loader B's own tree too, about 23 MiB below what B occupies (its page table, framebuffer, code, heap and stack, from about 0x4e700000 up, rewritten every boot) and above where B places a Linux payload (below 0x20000000), so a loader run between a crash and the read leaves it whole. Whether RAM keeps it across the warm and watchdog resets is measured by the first read on the unit. The recovery root was built by xzii (its [build profile](../../../../../xzii/docs/components/build/spec/README.md#recovery-profile-and-delivery), the record); zlktr-xz has its recovery plan as data and builds no recovery image yet (its `docs/board.md`, Supervisor) |
 
 Both loader copies on the unit are the same U-Boot 2026.10 build (xz-uboot `ebf48928`, 2026-11-22): it starts a FIT and passes its tree in `r2`, with no tags, no legacy image and no appended tree, so `xz-common.config` turns the tag support off (`ATAGS`, `ARM_APPENDED_DTB`, `ARM_ATAG_DTB_COMPAT` as `=n`). Stock loader A, which passed tags, is no longer on the unit (its bytes are kept in xz-uboot's captures for a restore); what was kept for it left with `kernel.stock-loader-removal`. Every variant
 resets 10 s after a panic or an oops, and keeps a watchdog the loader started alive until init
@@ -224,7 +224,7 @@ syscon with a standard `syscon-reboot-mode` child. A named `secondary` RESTART2
 request masks GPR10 bit 30 at offset 0x44; it does not write NAND. Config and DT
 presence do not qualify the physical warm restart. A recovery arming command and
 a complete install/select/reset test are xzii-services' and xz-uboot's (`xs bootloader`,
-xz-uboot's `docs/secondary-trial.md`). Both recovery trees reserve the ramoops region
+xz-uboot's `docs/secondary-trial.md`). Every tree reserves the ramoops region
 ([What loader B hands over](#what-loader-b-hands-over)).
 
 ### The command line
