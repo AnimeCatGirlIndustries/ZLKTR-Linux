@@ -112,7 +112,17 @@
 	 * The stock code pulses the enable line (high 2 ms, low 50 ms, high) "for
 	 * IS31BL3555-ZLS4 errata"; pwm-backlight only raises it. unit (2026-12-05, by eye):
 	 * raised once from off, the driver starts and the light is at the level asked, at
-	 * levels 89 and 248; and the levels rise with the light as stated above.
+	 * levels 89 and 248; and the levels rise with the light as stated above. That was a
+	 * re-enable of a panel already running.
+	 *
+	 * From a cold start the light must wait for the panel: lit 10 ms after the PWM (the
+	 * loader's pwm-backlight with no delay), the first frame showed very bright with a line
+	 * across it, then settled (unit, 2026-12-06, the owner watching, loader 38d05757). The
+	 * LVDS receiver's PLL locks within 10 ms of a valid clock (BU90R104, tRPLL max); the
+	 * panel module's own time from a valid signal to its light has no datasheet here
+	 * (DWX4375). 200 ms is the common figure for such panels, to be shown on the unit by the
+	 * loader honouring it from a cold start; Linux's pwm-backlight honours it as well when
+	 * it turns the light on from off.
 	 */
 	backlight: backlight {
 		compatible = "pwm-backlight";
@@ -123,6 +133,7 @@
 		num-interpolated-steps = <248>;
 		default-brightness-level = <89>;
 		enable-gpios = <&gpio5 19 GPIO_ACTIVE_HIGH>;
+		post-pwm-on-delay-ms = <200>;
 	};
 
 	/*
