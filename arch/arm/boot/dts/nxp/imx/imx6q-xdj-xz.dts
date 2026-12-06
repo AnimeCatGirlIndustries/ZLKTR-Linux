@@ -118,8 +118,12 @@
 	 * clocks in a variant that drove no display (recovery, 2026-12-06, found at the unit with
 	 * the owner): PWM1 stopping takes APWM to full current, IPU1 and the LDB stopping lose the
 	 * picture. Every variant now drives the display. Stock's enable pulse "for IS31BL3555-ZLS4
-	 * errata" is not needed. unit (2026-12-05, by eye): levels 89 and 248 at the light asked,
-	 * rising with it.
+	 * errata" is not needed. unit (2026-12-06, key feae4f63, loader 58680191 starting the
+	 * light after one whole frame, the owner watching): a clean start, and the handed-over
+	 * display held through the kernel's turning off of unused clocks in recovery (simpledrm at
+	 * 0.198 s, imx-drm at 0.53 s, nothing at the 4 to 5 s mark) and in release from its flash
+	 * (simpledrm at 0.208 s, imx-drm bound at 0.71 s, the clocks' turning off at 1.14 s).
+	 * unit (2026-12-05, by eye): levels 89 and 248 at the light asked, rising with it.
 	 */
 	backlight: backlight {
 		compatible = "issi,is31bl3555", "pwm-backlight";
