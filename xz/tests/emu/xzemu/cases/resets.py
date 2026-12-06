@@ -58,6 +58,11 @@ def watch_power_off(m, frames, seconds):
         supply = bool(m.qmp.get("/machine/mcu-power", "supply"))
         if supply or not jogs[1]:
             jogs = standing
+    # the supply read gone after the status was read: the machine stops a moment after the
+    # supply goes, so read its status again until it does (or the watch's time is up)
+    while time.time() < deadline and not supply and status != "shutdown":
+        time.sleep(0.05)
+        status = m.status()
     return early, sent, status, supply, jogs
 
 
