@@ -275,27 +275,31 @@ def link_gated_pace(ctx):
     microcontroller still busy with the frame before), no stall counted (the firmware models
     drop the line at each frame's end, so the driver never waits out a line that stayed), and
     in the driver's record the longest gap between two transfers under the 500 ms after which
-    a line that stayed away would be "not answering". (How many a second depends on how long
-    the microcontroller holds its line away after a frame, which is its own: no number of
-    them is asked.)"""
+    a line that stayed away would be "not answering", and nothing the far end counts as `lost`
+    (bytes clocked while its port was not armed, its line not asserted: the driver clocked
+    without the line's leave; a stall with nothing lost is the model's line, not the driver).
+    (How many a second depends on how long the microcontroller holds its line away after a
+    frame, which is its own: no number of them is asked.)"""
     m = ctx.m
     rebind(ctx, *GATED)
     for label in GATED:
         m.out(f"xzt link write {NODE[label]} {good(ctx, label, 0x15).hex()}")
     time.sleep(0.3)
-    far0 = {label: m.far(label, "accepted", "refused") for label in GATED}
+    far0 = {label: m.far(label, "accepted", "refused", "lost") for label in GATED}
     asked, seconds = rates(ctx, GATED)
-    far1 = {label: m.far(label, "accepted", "refused") for label in GATED}
+    far1 = {label: m.far(label, "accepted", "refused", "lost", "lost-ns") for label in GATED}
     gaps = {label: gap_range(ctx, label, sending=True) for label in GATED}
     took = {label: far1[label]["accepted"] - far0[label]["accepted"] for label in GATED}
     refused = {label: far1[label]["refused"] - far0[label]["refused"] for label in GATED}
+    lost = {label: far1[label]["lost"] - far0[label]["lost"] for label in GATED}
+    lost_ns = {label: far1[label]["lost-ns"] for label in GATED if lost[label]}
     stalled = {label: counters(ctx, label).get("stalled", -1) for label in GATED}
     rebind(ctx, *GATED)
     # the far end was read before and after the driver's count: it accepted at least as many
-    ok = all(0 < asked[k] <= took[k] and refused[k] == 0 and stalled[k] == 0 for k in GATED) \
+    ok = all(0 < asked[k] <= took[k] and refused[k] == 0 and stalled[k] == 0 and lost[k] == 0 for k in GATED) \
         and all(n > 2 and most < 500_000_000 for least, most, n in gaps.values())
     return ok, (f"{asked} transfers in {seconds:.2f} s of the machine's time; the far ends accepted {took} around it and refused {refused}; "
-                f"stalls counted {stalled}; "
+                f"stalls counted {stalled}; the far ends' lost {lost}{f' (lost-ns {lost_ns})' if lost_ns else ''}; "
                 "the shortest and the longest gap between two transfers' ends in the driver's record: "
                 + ", ".join(f"{k} {least / 1e6:.3f} and {most / 1e6:.3f} ms of {n}" for k, (least, most, n) in gaps.items()))
 
