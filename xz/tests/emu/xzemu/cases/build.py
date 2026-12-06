@@ -173,6 +173,47 @@ def pmic_unused_off(ctx):
                 + (f"; against the tree: {' '.join(wrong)}" if wrong else ""))
 
 
+@case("pads.as-tree")
+def pads_as_tree(ctx):
+    """Every pad of a pin group the running tree applies (a pinctrl-0 of an enabled device, the
+    pad controller's own hogs included) is set in the pad controller as the group says: its
+    mux, its daisy input and its pad control (pull, keeper, drive), read back from the
+    machine's IOMUXC."""
+    nodes = list(ctx.tree(ctx.boot))
+    by_path = dict(nodes)
+    phandles = tree.by_phandle(nodes)
+
+    def live(path):
+        parts = path.strip("/").split("/")
+        return all(tree.enabled(by_path.get("/" + "/".join(parts[:i]), {})) for i in range(1, len(parts) + 1))
+    groups = {}
+    for path, props in nodes:
+        if "pinctrl-0" in props and live(path):
+            for ph in tree.cells(props, "pinctrl-0"):
+                if ph in phandles:
+                    groups[phandles[ph][0]] = phandles[ph][1]
+    want = {}
+    for path, props in groups.items():
+        c = tree.cells(props, "fsl,pins")
+        for i in range(0, len(c) - 5, 6):
+            mux_reg, conf_reg, input_reg, mux, input_val, conf = c[i:i + 6]
+            # imx pinctrl: bit 30 of the config asks for SION (mux bit 4); bit 31 leaves the pad alone
+            want[mux_reg] = (mux | (0x10 if conf & 0x40000000 else 0), path)
+            if input_reg:
+                want[input_reg] = (input_val, path)
+            if not conf & 0x80000000 and conf_reg:
+                want[conf_reg] = (conf & ~0x40000000, path)
+    m = ctx.m
+    wrong = []
+    for reg, (val, path) in sorted(want.items()):
+        got = m.qmp.get("/machine/iomuxc", f"reg-{reg:03x}")
+        if got != val:
+            wrong.append(f"{reg:03x} {got:#x} want {val:#x} ({path.rsplit('/', 1)[-1]})")
+    ok = len(want) > 100 and not wrong
+    return ok, f"{len(groups)} groups applied, {len(want)} registers asked, {len(want) - len(wrong)} as the tree says" + \
+        (f"; differ: {'; '.join(wrong[:8])}" if wrong else "")
+
+
 @case("gpio.names")
 def gpio_names(ctx):
     """Every line the tree names (gpio-line-names) carries that name in the kernel, on that

@@ -18,7 +18,7 @@ with its property.
 | Piece | What it is |
 |---|---|
 | Where | `xz/tests/emu/` in this repository: outside the key (like `xz/tests/`), so a case changes without a new kernel. `xzemu/` is the runner and the cases (a console script of `xz/pyproject.toml`), `guest/` the test root's own sources |
-| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `xz-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20261205-11`, xz-emu `9f81a4e`), taken from the emulator's store (`/Volumes/PMD/build/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$XZ_EMU` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. `XZII_SERVICES`, by which xz-emu finds its lease, is set to the checkout `xzk` uses if it is not set. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
+| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `xz-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20261205-12`, xz-emu `4a3cd55`), taken from the emulator's store (`/Volumes/PMD/build/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$XZ_EMU` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. `XZII_SERVICES`, by which xz-emu finds its lease, is set to the checkout `xzk` uses if it is not set. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
 | The guest | the test root, built here and cached by the hash of its inputs in `xz/.cache/xzemu/` (below). No root of zlktr-xz's and no deck program: a case that needs the program's behaviour is zlktr-xz's |
 | Reaching the guest | the root's command agent on port 22, which xz-emu forwards: one shell command a connection, its output and exit status back. No login and no keys: it exists only in this root, on the emulator's user network |
 | The far ends | each case drives what it names of the machine: the five microcontrollers (below), the sound path's socket and `/machine/sound`, the touch controller, the NAND chip's cells and faults, the stick and the MIDI device on the hub, registers read over QMP |
@@ -73,6 +73,7 @@ both.
 | `drivers.bound` | every device the emulator tree enables is bound, except those listed with why |
 | `pmic.binds` | the PF0100 driver binds and a regulator of its device is registered for every rail the tree names |
 | `pmic.unused-off` | after the regulator core's sweep (30 s after start) a rail the tree keeps (`regulator-always-on`) is on and a rail it does not keep is off, wherever the driver can switch it: the rails that feed nothing on the board are not left running |
+| `pads.as-tree` | every pad of a pin group the running tree applies (a pinctrl-0 of an enabled device, the pad controller's own hogs included) is set as the group says, its mux, daisy input and pad control read back from the machine's IOMUXC (xz-emu v20261205-12 on) |
 | `gpio.names` | every line the tree names (`gpio-line-names`) carries that name in the kernel, on that bank and at that offset (read through the GPIO character device) |
 
 ### The microcontroller links (mculink) and the power controller
@@ -194,8 +195,11 @@ uboot's case, through its own route.
 
 ## On key 06ff7cae
 
-`06ff7cae8fcb…`, 2026-12-05, every case on xz-emu `v20261205-11` (`9f81a4e`), both places held:
-75 passed and none failed in 244 s, the host's load 2.3 at the start. On the unit by kexec: the
+`06ff7cae8fcb…`, 2026-12-05, every case on xz-emu `v20261205-12` (`4a3cd55`: the pad controller
+readable), both places held: 76 passed and none failed (75 in one run, `ramoops.console` alone
+after, the run having stopped at its time limit while that case waited for both places); on
+`v20261205-11` before it, 75 of 75 in 244 s. `pads.as-tree`: 16 groups applied, 400 registers,
+every one as the tree says. On the unit by kexec: the
 recovery variant twice and the utility once, no zero reply from the power controller, the five
 links with no bad check and no stall, the first USB-A redriver's line held by nothing, the flash
 volumes mounted and the deck program running.
