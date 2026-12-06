@@ -156,7 +156,7 @@ both.
 | `display.flip-taken` | a flip's event does not come before the IPU takes the flip's buffer: the channel's buffer-ready bits, read from the IPU's registers through `/dev/mem` after the event, are never seen set more than a quarter of a frame after it (the IPU takes a buffer 0.48 ms after the frame's end). 20 flips at rest, and 20 asked just after a frame's end whose interrupt thread has not yet run: every processor it may run on is kept busy above it until after the flip, and the flip is a commit made in the case's own thread. A held flip the case came to ask too late made no race and is void; most must make it |
 | `display.flip-starved` | the same with the interrupt thread kept from running across two frames' ends, the flip asked after the second: 10 flips |
 | `display.flip-idle` | the first flip after the display's interrupt was off: 10 flips, each after 400 ms of nothing with DRM's vblank-off delay at 50 ms for the case. A frame's end from that time is not taken for one that followed the flip |
-| `backlight.levels` | the backlight's levels rise with the light, the PWM's duty falling: with the display on the default level is a sample of 846 of 1320 counts (64 %, stock's setting 3), the top level a duty of nothing, level 10 a sample of 1266 (96 %, stock's dimmest); level 0 is the PWM off and the enable line low |
+| `backlight.levels` | the backlight's levels rise with the light, the PWM's duty falling: with the display on the default level is a sample of 846 of 1320 counts (64 %, stock's setting 3), the top level a duty of nothing, level 10 a sample of 1266 (96 %, stock's dimmest); level 0 is the PWM off and the enable line low; turned on from off, the enable line rises the tree's post-pwm-on-delay-ms after the PWM starts, no sooner |
 | `touch.reports` | a touch set on the model reports X, Y and pressure as set |
 | `touch.release` | a release reports BTN_TOUCH 0 with pressure 0, after at most one report from the reading it fell inside: xz-emu's touch changes at once, so that reading's four conversions straddle it and its pressure is anything up to the full (seen 3300 and 1944) |
 | `leds.panel` | every LED the tree names exists, starts off, and drives its line high when lit |
@@ -194,6 +194,13 @@ Not the kernel's, and left with zlktr-xz: what the supervisor and the deck progr
 stop, the heartbeat as the program runs it, the stick's configuration, identity, the screen's
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
+
+## On key 146fb086
+
+`146fb08699e1…`, 2026-12-06 (ce0a06dd with the backlight's post-pwm-on-delay-ms; every zImage the
+same), every case on xz-emu `v20261205-14`: 77 of 78 in one run, `backlight.levels` failing as it
+read the enable line at the PWM's start; with the case waiting for the line, it passes: the line
+high 202 ms after the PWM, the tree's delay 200 ms. 78 of 78.
 
 ## On key ce0a06dd
 

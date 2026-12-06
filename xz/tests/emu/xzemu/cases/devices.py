@@ -441,14 +441,26 @@ def backlight_levels(ctx):
     driver trims its current down by the duty): with the display on, the default level is
     stock's setting 3, a sample of 846 of 1320 counts (64 %); the top level is a duty of
     nothing; level 10 a sample of 1266 (96 %); and level 0 is the PWM off and the enable line
-    low."""
+    low. Turned on from off, the enable line rises the tree's post-pwm-on-delay-ms after the
+    PWM starts, no sooner (the panel settling before it is lit)."""
     m = ctx.m
     bl = "/sys/class/backlight/backlight"
     default, top = (int(x) for x in m.out(f"cat {bl}/brightness {bl}/max_brightness").split())
     bg = Background(ctx, f"xzt drm {drm_card(ctx)} 6000 0")
     deadline = time.time() + 10
     while time.time() < deadline and not m.qmp.get("/machine/pwm1", "enabled"):
-        time.sleep(0.2)
+        time.sleep(0.02)
+    pwm_on = time.time()
+
+    def enable():
+        line = re.findall(r"\|enable\s*\)\s+out\s+(hi|lo)", m.out("cat /sys/kernel/debug/gpio"))
+        return line[0] if len(line) == 1 else f"{len(line)} lines"
+    # the enable line follows the PWM by the tree's post-pwm-on-delay-ms (the panel settling)
+    first = enable()
+    while time.time() < pwm_on + 3 and enable() != "hi":
+        time.sleep(0.02)
+    gap = time.time() - pwm_on
+    delay_ms = tree.cells(dict(ctx.tree(ctx.boot))["/backlight"], "post-pwm-on-delay-ms")[0]
 
     def now(level):
         if level is not None:
@@ -460,11 +472,16 @@ def backlight_levels(ctx):
     seen = {"default": now(None), top: now(top), 10: now(10), 0: now(0), default: now(default)}
     bg.join()
     lit = lambda level: (True, PWM_SAMPLES.get(level), PWM_PERIOD, "hi")  # noqa: E731
+    # turned on from off by the kernel (nothing hands the light over on the machine): the enable
+    # line low when the PWM starts, high no sooner than the delay after it (the host's polling
+    # can only make the gap seem longer)
+    delayed = first == "lo" and delay_ms / 1000 * 0.9 <= gap <= delay_ms / 1000 + 1.0
     ok = (default in PWM_SAMPLES and top in PWM_SAMPLES and seen["default"] == lit(default) and seen[top] == lit(top)
-          and seen[10] == lit(10) and seen[0][0] is False and seen[0][3] == "lo" and seen[default] == lit(default))
+          and seen[10] == lit(10) and seen[0][0] is False and seen[0][3] == "lo" and seen[default] == lit(default) and delayed)
     said = "; ".join(f"level {default if k == 'default' else k}{' (as found)' if k == 'default' else ''}: "
                      + (f"sample {v[1]} of {v[2] + 2}" if v[0] else "the PWM off") + f", enable {v[3]}" for k, v in seen.items())
-    return ok, f"default {default} of {top}; {said}"
+    return ok, (f"default {default} of {top}; the enable line {first} as the PWM started, high {gap * 1000:.0f} ms after it "
+                f"(the tree's delay {delay_ms} ms); {said}")
 
 
 SOUND_RECORD = struct.Struct("<QBBHII")
