@@ -25,11 +25,6 @@ struct pwm_bl_data {
 	unsigned int		lth_brightness;
 	unsigned int		*levels;
 	bool			enabled;
-	/*
-	 * An IS31BL3555 driver chip (issi,is31bl3555): its ZLS4 erratum enable, in its own
-	 * switching cycles, timed from the resistor on its FR/SYNC pin
-	 */
-	u32			is31bl3555_r_ohms;
 	struct regulator	*power_supply;
 	struct gpio_desc	*enable_gpio;
 	unsigned int		scale;
@@ -58,23 +53,6 @@ static void pwm_backlight_power_on(struct pwm_bl_data *pb)
 	if (pb->post_pwm_on_delay)
 		msleep(pb->post_pwm_on_delay);
 
-	/*
-	 * The IS31BL3555-ZLS4's erratum enable, as its vendor enables it, in the chip's own
-	 * switching cycles (fSW = 15 MHz kohm / R, R the resistor on FR/SYNC): the enable high
-	 * 2,000 cycles (inside its LED detection, 3,000 to 4,000), low 50,000 (beyond its
-	 * longest PWM-off time, 32,750: a full shutdown), then high: a fresh start, its trim
-	 * (the PWM, applied before this) settled. Lit by a single edge from off its light ramps
-	 * very bright with a line across the panel. A cycle lasts R / 15,000 us.
-	 */
-	if (pb->is31bl3555_r_ohms && pb->enable_gpio) {
-		u64 high_us = div_u64(2000ULL * pb->is31bl3555_r_ohms, 15000);
-		u64 low_us = div_u64(50000ULL * pb->is31bl3555_r_ohms, 15000);
-
-		gpiod_set_value_cansleep(pb->enable_gpio, 1);
-		fsleep(high_us);
-		gpiod_set_value_cansleep(pb->enable_gpio, 0);
-		fsleep(low_us);
-	}
 	gpiod_set_value_cansleep(pb->enable_gpio, 1);
 
 	pb->enabled = true;
@@ -498,10 +476,6 @@ static int pwm_backlight_probe(struct platform_device *pdev)
 	pb->dev = &pdev->dev;
 	pb->enabled = false;
 	pb->post_pwm_on_delay = data->post_pwm_on_delay;
-	if (of_device_is_compatible(pdev->dev.of_node, "issi,is31bl3555") &&
-	    of_property_read_u32(pdev->dev.of_node, "issi,fr-sync-resistor-ohms",
-				 &pb->is31bl3555_r_ohms))
-		dev_warn(&pdev->dev, "an IS31BL3555 with no issi,fr-sync-resistor-ohms: its erratum enable is not applied\n");
 	pb->pwm_off_delay = data->pwm_off_delay;
 
 	pb->enable_gpio = devm_gpiod_get_optional(&pdev->dev, "enable",
