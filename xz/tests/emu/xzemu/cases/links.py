@@ -129,13 +129,15 @@ def panel_echo(frame):
 def good(ctx, label, tag):
     """A frame of the write length that its microcontroller accepts (the check passes there)
     and that asks nothing of it: byte 0, where the mixer's and the jogs' standby and test
-    requests are, is zero. `tag` tells one from another: the panel's twelve echoed bytes, the
-    mixer's counter (8 to 9), a jog's light value (3)."""
+    requests are, is zero. `tag` tells one from another by content (the counter and the check
+    are the driver's): the panel's twelve echoed bytes, the mixer's byte 40 (in player 3's
+    record, which the mixer reads only when byte 11 says it is there: never here), a jog's
+    light value (3)."""
     f = bytearray(facts(ctx)[label]["write"])
     if label == "panel":
         f[0:12] = bytes([tag]) * 12
     elif label == "mixer":
-        f[8:10] = bytes([tag, tag])
+        f[40] = tag
     else:
         f[3] = tag
     return stamp(bytes(f))
