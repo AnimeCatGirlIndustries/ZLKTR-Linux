@@ -441,9 +441,8 @@ def backlight_levels(ctx):
     driver trims its current down by the duty): with the display on, the default level is
     stock's setting 3, a sample of 846 of 1320 counts (64 %); the top level is a duty of
     nothing; level 10 a sample of 1266 (96 %); and level 0 is the PWM off and the enable line
-    low. Turned on from off, the panel is lit after its backlight-after-frames whole frames and
-    the enable follows the IS31BL3555's erratum in the chip's own cycles: after the trim, high
-    2,000, low 50,000, then high, a cycle R / 15,000 us from its FR/SYNC resistor."""
+    low. Turned on from off, the panel is lit after its backlight-after-frames whole frames, the
+    trim first and the enable straight after (the driver chip's order)."""
     m = ctx.m
     bl = "/sys/class/backlight/backlight"
     default, top = (int(x) for x in m.out(f"cat {bl}/brightness {bl}/max_brightness").split())
@@ -458,23 +457,15 @@ def backlight_levels(ctx):
         line = re.findall(r"\|enable\s*\)\s+out\s+(hi|lo)", m.out("cat /sys/kernel/debug/gpio"))
         return line[0] if len(line) == 1 else f"{len(line)} lines"
     # the panel lit after its whole frames (backlight-after-frames, the LVDS driver), then the
-    # IS31BL3555's erratum enable after the trim: high 2,000 of its cycles, low 50,000, then
-    # high, a cycle R / 15,000 us (R its FR/SYNC resistor): polled, the low is seen
-    bl_props = dict(ctx.tree(ctx.boot))["/backlight"]
+    # trim and the enable together, no time between them
     frames = tree.cells(dict(ctx.tree(ctx.boot))["/panel"], "backlight-after-frames")[0]
-    r_ohms = tree.cells(bl_props, "issi,fr-sync-resistor-ohms")[0]
-    low_s = 50000 * r_ohms / 15000 / 1e6
     # read the line at the machine (GPIO5_IO19, bit 19 of GPIO5's data register, over the monitor):
     # fast enough for the 50 ms low, which the guest's debugfs read over SSH can miss
     def at_machine():
         return "hi" if m.qmp.word(0x020AC000) >> 19 & 1 else "lo"
     first = at_machine()
-    seen_low = first == "lo"
-    while time.time() < pwm_on + 3:
-        level = at_machine()
-        seen_low |= level == "lo"
-        if level == "hi" and seen_low:
-            break
+    while time.time() < pwm_on + 3 and at_machine() != "hi":
+        pass
     gap = time.time() - pwm_on
 
     def now(level):
@@ -488,15 +479,14 @@ def backlight_levels(ctx):
     bg.join()
     lit = lambda level: (True, PWM_SAMPLES.get(level), PWM_PERIOD, "hi")  # noqa: E731
     # turned on from off by the kernel (nothing hands the light over on the machine): the enable
-    # low after the trim started, high again no sooner than the erratum's low time
-    delayed = frames >= 1 and seen_low and low_s * 0.9 <= gap <= low_s + 1.0
+    # straight after the trim (the host's polling can only make the gap seem longer)
+    delayed = frames >= 1 and gap <= 0.05
     ok = (default in PWM_SAMPLES and top in PWM_SAMPLES and seen["default"] == lit(default) and seen[top] == lit(top)
           and seen[10] == lit(10) and seen[0][0] is False and seen[0][3] == "lo" and seen[default] == lit(default) and delayed)
     said = "; ".join(f"level {default if k == 'default' else k}{' (as found)' if k == 'default' else ''}: "
                      + (f"sample {v[1]} of {v[2] + 2}" if v[0] else "the PWM off") + f", enable {v[3]}" for k, v in seen.items())
     return ok, (f"default {default} of {top}; the enable line {first} as the PWM started, high {gap * 1000:.0f} ms after it "
-                f"(the panel after {frames} whole frame(s); the IS31BL3555's erratum enable, its low "
-                f"{low_s * 1000:.0f} ms from R {r_ohms} ohms, seen {seen_low}); {said}")
+                f"(the panel after {frames} whole frame(s), the enable straight after the trim); {said}")
 
 
 SOUND_RECORD = struct.Struct("<QBBHII")

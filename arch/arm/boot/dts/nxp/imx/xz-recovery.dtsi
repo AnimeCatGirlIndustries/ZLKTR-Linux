@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
-/* The complete board description is inherited. Only the power MCU is needed here.
- * No driver for display, audio, USB storage or UBI is built into this profile. */
+/* The complete board description is inherited. Of the microcontrollers only the power
+ * controller is needed here. The display is driven as in every variant; no driver for audio
+ * or USB storage is built into this profile. */
 / {
 	chosen { bootargs = "console=ttymxc0,115200 earlycon loglevel=7 recovery rdinit=/init"; };
 };

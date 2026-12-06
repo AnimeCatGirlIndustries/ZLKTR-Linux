@@ -111,23 +111,15 @@
 	 *
 	 * The chip is the IS31BL3555-ZLS4 (MAIN 2/15). BL_EN reaches its EN/PWM through R316
 	 * (100R) with R317 (4.7k) to ground, so the chip is off at reset; LCD_xPWM reaches APWM
-	 * through R320 (47R) with R308 (4.7k) up, so the trim is 100 % (no current) at rest;
-	 * FR/SYNC's R319 (15k) sets 1 MHz switching, so its PWM-off shutdown (32,750 cycles) is
-	 * about 33 ms. Its ZLS4 erratum: a single rising edge from off ramps the light very bright
-	 * with a line across the panel before it settles (unit, 2026-12-06, the owner watching,
-	 * loaders that raised it once). Stock's kernel enables it "for IS31BL3555-ZLS4 errata":
-	 * high 2 ms, low 50 ms (a full shutdown), high (a fresh start), the trim (APWM) running
-	 * first as the datasheet orders (IS31BL3555 rev 0A, Fig. 20). unit (2026-12-06, the owner
-	 * watching): lit 10 ms after the trim, or after one or two whole frames of the picture,
-	 * bright with a line; 200 ms after, clean; the erratum enable, clean for weeks. So it is
-	 * the chip's trim settling, which it signals nowhere (FAULTB reports faults only), not the
-	 * panel. The owner's decision: the erratum enable, in the chip's own clock: high 2,000
-	 * switching cycles (inside its LED detection, 3,000 to 4,000 cycles), low 50,000 (beyond
-	 * its longest PWM-off time, 32,750), then high, the switching frequency from FR/SYNC's
-	 * resistor (fSW = 15 MHz kohm / R: R319, 15k, 1 MHz): the vendor's 2 ms and 50 ms on this
-	 * board. The panel still lit only after its backlight-after-frames whole frames. The
-	 * kernel's start from the loader's hand-over keeps the light lit.
-	 * unit (2026-12-05, by eye): levels 89 and 248 at the light asked, rising with it.
+	 * through R320 (47R) with R308 (4.7k) up, so the trim is 100 % (no current) at rest. It is
+	 * started trim first, then enable (the datasheet's order, IS31BL3555 rev 0A, Fig. 20),
+	 * after the panel's backlight-after-frames whole frames. The bright ramp with a line
+	 * across the panel some seconds after power-on was the kernel's turning off of unused
+	 * clocks in a variant that drove no display (recovery, 2026-12-06, found at the unit with
+	 * the owner): PWM1 stopping takes APWM to full current, IPU1 and the LDB stopping lose the
+	 * picture. Every variant now drives the display. Stock's enable pulse "for IS31BL3555-ZLS4
+	 * errata" is not needed. unit (2026-12-05, by eye): levels 89 and 248 at the light asked,
+	 * rising with it.
 	 */
 	backlight: backlight {
 		compatible = "issi,is31bl3555", "pwm-backlight";
@@ -138,8 +130,6 @@
 		num-interpolated-steps = <248>;
 		default-brightness-level = <89>;
 		enable-gpios = <&gpio5 19 GPIO_ACTIVE_HIGH>;
-		/* R319 on FR/SYNC, MAIN 2/15: the chip's switching clock, 15 MHz kohm / R */
-		issi,fr-sync-resistor-ohms = <15000>;
 	};
 
 	/*
