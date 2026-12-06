@@ -117,9 +117,13 @@
 	 * with a line across the panel before it settles (unit, 2026-12-06, the owner watching,
 	 * loaders that raised it once). Stock's kernel enables it "for IS31BL3555-ZLS4 errata":
 	 * high 2 ms, low 50 ms (a full shutdown), high (a fresh start), the trim (APWM) running
-	 * first as the datasheet orders (IS31BL3555 rev 0A, Fig. 20). The compatible names the
-	 * chip, and pwm-backlight applies that sequence for it when it turns the light on from
-	 * off, as the loader does; the kernel's start from the loader's hand-over keeps it lit.
+	 * first as the datasheet orders (IS31BL3555 rev 0A, Fig. 20). The owner wants the start
+	 * by an event, not by those times: the light comes on after the panel's
+	 * backlight-after-frames whole frames of the picture scanned (counted from one end of
+	 * frame of the running scan-out, then that many more, by the loader and the LVDS driver
+	 * alike), the trim first, then the enable. Which count is always clean is being measured
+	 * on the unit, several restarts for each value. The kernel's start from the loader's
+	 * hand-over keeps the light lit.
 	 * unit (2026-12-05, by eye): levels 89 and 248 at the light asked, rising with it.
 	 */
 	backlight: backlight {
@@ -147,6 +151,8 @@
 	panel {
 		compatible = "panel-lvds";
 		backlight = <&backlight>;
+		/* lit after this many whole frames scanned (the backlight node's comment) */
+		backlight-after-frames = <1>;
 		width-mm = <152>;
 		height-mm = <91>;
 		data-mapping = "jeida-18";
