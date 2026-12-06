@@ -449,8 +449,9 @@ def backlight_levels(ctx):
     default, top = (int(x) for x in m.out(f"cat {bl}/brightness {bl}/max_brightness").split())
     bg = Background(ctx, f"xzt drm {drm_card(ctx)} 6000 0")
     deadline = time.time() + 10
+    # polled with no pause: the gap to the enable line is measured from here
     while time.time() < deadline and not m.qmp.get("/machine/pwm1", "enabled"):
-        time.sleep(0.02)
+        pass
     pwm_on = time.time()
 
     def enable():
@@ -463,13 +464,17 @@ def backlight_levels(ctx):
     frames = tree.cells(dict(ctx.tree(ctx.boot))["/panel"], "backlight-after-frames")[0]
     r_ohms = tree.cells(bl_props, "issi,fr-sync-resistor-ohms")[0]
     low_s = 50000 * r_ohms / 15000 / 1e6
-    first, seen_low = enable(), False
+    # read the line at the machine (GPIO5_IO19, bit 19 of GPIO5's data register, over the monitor):
+    # fast enough for the 50 ms low, which the guest's debugfs read over SSH can miss
+    def at_machine():
+        return "hi" if m.qmp.word(0x020AC000) >> 19 & 1 else "lo"
+    first = at_machine()
+    seen_low = first == "lo"
     while time.time() < pwm_on + 3:
-        level = enable()
+        level = at_machine()
         seen_low |= level == "lo"
         if level == "hi" and seen_low:
             break
-        time.sleep(0.005)
     gap = time.time() - pwm_on
 
     def now(level):
