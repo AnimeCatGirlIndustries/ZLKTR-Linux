@@ -195,6 +195,14 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
+## On key ce0a06dd
+
+`ce0a06dd55e4…`, 2026-12-06, every case on xz-emu `v20261205-14` (`84c37df`), both places held:
+78 passed and none failed in 280 s, the host's load 3.0 at the start. New: `power.mute-open`
+(bit 2 2.48 s after the controller's line went high, never before it: the kernel's clock starts
+after its decompressor), `power.mute-warm` (bits 2 and 3 at the first read after a warm
+restart), and the power-off cases asking the mixer and both jogs prepared before the last frame.
+
 ## On key 06ff7cae
 
 `06ff7cae8fcb…`, 2026-12-05, every case on xz-emu `v20261205-12` (`4a3cd55`: the pad controller
