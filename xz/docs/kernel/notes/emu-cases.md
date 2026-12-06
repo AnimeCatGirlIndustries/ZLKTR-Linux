@@ -195,6 +195,13 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
+## On key 2416543f
+
+`2416543f57c6…`, 2026-12-06 (the panel lit after `backlight-after-frames` whole frames, the LVDS
+driver waiting one end of frame and then that many more; debugfs in the release variant; the
+power-off watch reading the machine's stop after the supply), every case on xz-emu
+`v20261205-14`: 78 passed and none failed in 276 s.
+
 ## On key 146fb086
 
 `146fb08699e1…`, 2026-12-06 (ce0a06dd with the backlight's post-pwm-on-delay-ms; every zImage the
