@@ -115,16 +115,13 @@
 	 * levels 89 and 248; and the levels rise with the light as stated above. That was a
 	 * re-enable of a panel already running.
 	 *
-	 * From a cold start the light must wait for the panel: lit 10 ms after the PWM (the
-	 * loader's pwm-backlight with no delay), the first frame showed very bright with a line
-	 * across it, then settled (unit, 2026-12-06, the owner watching, loader 38d05757). The
-	 * LVDS receiver's PLL locks within 10 ms of a valid clock (BU90R104, tRPLL max); the
-	 * panel module's own time from a valid signal to its light has no datasheet here
-	 * (DWX4375). unit (2026-12-06, the owner watching, loader 97b8ea2f honouring this node,
-	 * from a warm restart and from a cold start): with 200 ms the first frame comes up clean,
-	 * black and then lit at the level asked; with 0 and 10 ms it showed very bright with a
-	 * line, then settled. Shorter than 200 ms not tried. Linux's pwm-backlight honours it as well when it turns the light
-	 * on from off.
+	 * From a cold start the light must wait for the panel: lit 10 ms after the PWM, the first
+	 * frame showed very bright with a line across it, then settled; lit 200 ms after, clean
+	 * (unit, 2026-12-06, the owner watching). The event, not a time: lit after one whole frame
+	 * scanned from the picture in memory, it is clean from a warm restart (loader 4a0a9170,
+	 * the owner watching): the panel's backlight-after-frames, which the loader and the LVDS
+	 * driver both wait out from the IPU's end-of-frame. The LVDS receiver has no lock output
+	 * (BU90R104: PD, OE, R/F are inputs; its PLL locks within 10 ms).
 	 */
 	backlight: backlight {
 		compatible = "pwm-backlight";
@@ -135,7 +132,6 @@
 		num-interpolated-steps = <248>;
 		default-brightness-level = <89>;
 		enable-gpios = <&gpio5 19 GPIO_ACTIVE_HIGH>;
-		post-pwm-on-delay-ms = <200>;
 	};
 
 	/*
@@ -152,6 +148,8 @@
 	panel {
 		compatible = "panel-lvds";
 		backlight = <&backlight>;
+		/* lit after one whole frame scanned (the backlight node's comment) */
+		backlight-after-frames = <1>;
 		width-mm = <152>;
 		height-mm = <91>;
 		data-mapping = "jeida-18";
