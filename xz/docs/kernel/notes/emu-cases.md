@@ -196,6 +196,13 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
+## On key df10ea06
+
+`df10ea0634bc…`, 2026-12-06 (the panel's port its update port: transferred per written frame,
+never polled, its select held 150 us), every case on xz-emu `v20261205-18` (`9d9d279`): 79
+passed and none failed in 268 s; link.panel-armed: 100 written, 100 taken, unseen 0, missed 0,
+none more in the second after; link.gated-pace: no stall, no byte lost at any far end.
+
 ## On key feae4f63
 
 `feae4f6351a1…`, 2026-12-06 (the display driven in every variant; pwm-backlight upstream's, the
