@@ -98,7 +98,7 @@ made here and in zlktr-xz together. Each tree's line:
 
 | Tree | The whole line |
 |---|---|
-| deck, release | `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor` |
+| deck, release | `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor` |
 | deck, utility (compiled with `XZ_UTILITY`) | `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev ubi.mtd=ubi rdinit=/init` |
 | emulator | the same two, with `emu` before `ubi.mtd=` |
 | diagnostic (utility only) | `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev rdinit=/bin/sh`, and `dev emu` in the emulator's: a shell instead of the supervisor |
