@@ -262,11 +262,13 @@ GPR10 = 0x020D8044
 COLD_SEEN, RELEASED = 0x1, 0x2
 # bits 2 and 3 of the outputs state: the mute open, a warm start
 OPEN, WARM = 0x4, 0x8
-# how long after the line went high bit 2 may come: the driver places the release of the resets
-# at its own clock's zero, after the machine's start (the conservative estimate), and a request
-# standing at the controller's timer's end 0.24 s after it, which xz-emu's model does not wait;
-# plus the poll of 2 ms and the watch's own steps. Not yet measured: set from the estimate
-BOUND_S = 1.0
+# how long after the line went high bit 2 may come. The driver places the release of the resets
+# at its own clock's zero (less the loader's time where the loader gives it), which comes after
+# the kernel has decompressed itself: time the kernel cannot see, so its estimate is late by it,
+# never early. Measured on v20261205-14, key ce0a06dd: bit 2 2.48 s after the line went high
+# (the decompressor's time under emulation, plus the 0.24 s for a standing request and the 2 ms
+# poll). On the unit the decompressor takes a fraction of that.
+BOUND_S = 3.0
 
 
 def mute_changes(m):
