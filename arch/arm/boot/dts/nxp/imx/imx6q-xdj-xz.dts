@@ -109,24 +109,21 @@
 	 * 64 %, setting 3: level 89, the default. Loader B and this kernel count the same duty
 	 * on the 66 MHz clock, 846 of 1320.
 	 *
-	 * The stock code pulses the enable line (high 2 ms, low 50 ms, high) "for
-	 * IS31BL3555-ZLS4 errata"; pwm-backlight only raises it. unit (2026-12-05, by eye):
-	 * raised once from off, the driver starts and the light is at the level asked, at
-	 * levels 89 and 248; and the levels rise with the light as stated above. That was a
-	 * re-enable of a panel already running.
-	 *
-	 * From a cold start the light must wait for the panel: lit 10 ms after the PWM, the first
-	 * frame showed very bright with a line across it, then settled; lit 200 ms after, clean
-	 * (unit, 2026-12-06, the owner watching). The event, not a time: the panel's
-	 * backlight-after-frames, frames scanned from the picture in memory, which the loader and
-	 * the LVDS driver both wait out from the IPU's end-of-frame. Lit after 1 frame (the next
-	 * frame boundary, 0 to 16 ms) it was clean once and bright with the line once (loaders
-	 * 4a0a9170, e62b23e5): not settled; the count is being measured on the unit, several
-	 * restarts for each value, the smallest always clean. The LVDS receiver has no lock output
-	 * (BU90R104: PD, OE, R/F are inputs; its PLL locks within 10 ms).
+	 * The chip is the IS31BL3555-ZLS4 (MAIN 2/15). BL_EN reaches its EN/PWM through R316
+	 * (100R) with R317 (4.7k) to ground, so the chip is off at reset; LCD_xPWM reaches APWM
+	 * through R320 (47R) with R308 (4.7k) up, so the trim is 100 % (no current) at rest;
+	 * FR/SYNC's R319 (15k) sets 1 MHz switching, so its PWM-off shutdown (32,750 cycles) is
+	 * about 33 ms. Its ZLS4 erratum: a single rising edge from off ramps the light very bright
+	 * with a line across the panel before it settles (unit, 2026-12-06, the owner watching,
+	 * loaders that raised it once). Stock's kernel enables it "for IS31BL3555-ZLS4 errata":
+	 * high 2 ms, low 50 ms (a full shutdown), high (a fresh start), the trim (APWM) running
+	 * first as the datasheet orders (IS31BL3555 rev 0A, Fig. 20). The compatible names the
+	 * chip, and pwm-backlight applies that sequence for it when it turns the light on from
+	 * off, as the loader does; the kernel's start from the loader's hand-over keeps it lit.
+	 * unit (2026-12-05, by eye): levels 89 and 248 at the light asked, rising with it.
 	 */
 	backlight: backlight {
-		compatible = "pwm-backlight";
+		compatible = "issi,is31bl3555", "pwm-backlight";
 		pinctrl-names = "default";
 		pinctrl-0 = <&pinctrl_backlight>;
 		pwms = <&pwm1 0 20000 0>;
@@ -150,8 +147,6 @@
 	panel {
 		compatible = "panel-lvds";
 		backlight = <&backlight>;
-		/* lit after one whole frame scanned (the backlight node's comment) */
-		backlight-after-frames = <1>;
 		width-mm = <152>;
 		height-mm = <91>;
 		data-mapping = "jeida-18";
