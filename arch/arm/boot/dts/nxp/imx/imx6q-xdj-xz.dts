@@ -63,8 +63,8 @@
 		ranges;
 
 		stdout-path = &uart1;	/* stock: console=ttymxc0,115200 */
-		/* the whole command line: the loader adds only xzii.source=
-		 * (xz/docs/kernel/spec/README.md#the-command-line) */
+		/* the whole command line: the loader adds xzii.source= (and /chosen/xzii,u-boot-build
+		 * to the tree), the packaging xzii.image= (xz/docs/kernel/spec/README.md#the-command-line) */
 #ifdef XZ_UTILITY
 		/* the utility image: the supervisor's development plan, with SSH
 		 * (zlktr-xz's docs/components/supervisor/spec/README.md#the-plan); its root in RAM,
@@ -605,8 +605,10 @@
  * out of the SoC on GPIO_16 (GPR1 bit 21, which mainline sets when the "ptp" clock is the
  * internal one, as in imx6qdl.dtsi). The switch has no mainline driver, so the link is
  * fixed. Stock U-Boot and the stock kernel both write two switch registers over MDIO to
- * bring the SoC's port up (phy 3 reg 16 page 17 = 0x000b, phy 8 reg 16 page 0 = 0x000f);
- * if U-Boot was not the one to start us, user space has to.
+ * bring the SoC's port up (phy 3 reg 16 page 17 = 0x000b, phy 8 reg 16 page 0 = 0x000f).
+ * Today only the loader writes them (and releases the switch's reset); user space cannot:
+ * with a fixed link the interface's MII calls reach the fixed PHY's bus, not the FEC's. A
+ * kernel started on a deck with no loader would find the SoC's port down (kernel.lan-switch).
  *
  * manual (MAIN 6/15, 7/15, 12/15): the SoC's ENET_REF_CLK pad is open and the 50 MHz leaves
  * on GPIO_16 through 22 ohm. The switch's interrupt is ENET_ETHER_INT, gpio2_13. Its reset
