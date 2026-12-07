@@ -203,6 +203,11 @@ uboot's case, through its own route.
 power-off woken by the standby answers; the mute's mark at the release's taking; the switch
 notifying), every case on xz-emu `v20261205-18`: 80 passed and none failed in 271 s;
 link.counter: 50 held transfers each one more, 20 unheld all the same, the attribute as the wire.
+On the unit, both slots holding it (2026-12-06, the release from nand-a, read over SSH with
+nothing restarted): every link's stats with no error and no failed check (power, mixer and both
+jogs counting; the panel's update node at 0 transfers while the program ran), the mixer's counter
+moving with its transfers, "a warm start, the mute open"; two frames written to
+/dev/mcu-panel-update gave 2 transfers, both checks passing, and none after.
 
 ## On key df10ea06
 
