@@ -34,17 +34,17 @@ BOOT_S = 240
 # their firmware, their counts over the monitor), so a run takes that build and no other: a
 # checkout's build moves under its own project's work. A new tag is a change here, with the
 # cases that it moves.
-EMU_TAG = "v20261205-18"
-EMU_COMMIT = "9d9d279"
+EMU_TAG = "v20261207-1"
+EMU_COMMIT = "22e4d3a"
 EMU_STORE = Path(os.environ.get("XZ_EMU_STORE", "/Volumes/PMD/build/emulator"))
 
 
 def emulator():
     """xz-emu's command and a phrase saying which build it is: tag EMU_TAG of the emulator's
     store, or the build of the checkout or worktree $XZ_EMU names. xz-emu takes its lease
-    through xzii-services, which it finds by $XZII_SERVICES: set here, if it is not, to the
+    through xzii-services, which it finds by $ZLKTR_SERVICES: set here, if it is not, to the
     checkout xzk uses."""
-    os.environ.setdefault("XZII_SERVICES", str(xs().parents[2]))
+    os.environ.setdefault("ZLKTR_SERVICES", str(xs().parents[2]))
     named = os.environ.get("XZ_EMU")
     if named:
         path = Path(named) / ".venv" / "bin" / "xz-emu"

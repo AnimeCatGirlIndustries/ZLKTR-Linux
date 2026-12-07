@@ -58,7 +58,7 @@ def test_content_is_a_written_frame_without_the_drivers_counter_and_check():
 
 
 def test_the_emulator_is_the_stores_tag_or_what_xz_emu_names(tmp_path, monkeypatch):
-    monkeypatch.setenv("XZII_SERVICES", "/somewhere/xzii-services")
+    monkeypatch.setenv("ZLKTR_SERVICES", "/somewhere/xzii-services")
     monkeypatch.delenv("XZ_EMU", raising=False)
     monkeypatch.setattr(cli, "EMU_STORE", tmp_path)
     with pytest.raises(SystemExit) as refusal:
