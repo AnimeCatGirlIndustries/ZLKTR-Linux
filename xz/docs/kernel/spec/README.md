@@ -232,8 +232,9 @@ xz-uboot's `docs/secondary-trial.md`). Every tree reserves the ramoops region
 Each tree's `/chosen/bootargs` is the whole command line, and the one place it is written:
 xzii-services' packager takes it from the packaged tree alone, refuses a spec that names a
 command line of its own, and refuses a line with a bare word after `rdinit=` or `init=`. It
-passes the tree's words through unchanged and adds `xzii.image=`; loader B adds only
-`xzii.source=`. Both words are the supervisor's.
+passes the tree's words through unchanged and adds `zlktr.image=`; loader B adds only
+`xzii.source=` (its word until xz-uboot renames it), and xzii-services' kexec `zlktr.source=`.
+These words are the supervisor's.
 The words `dev`, `emu` and `recovery` are the supervisor's plan words, and `rdinit=/init` (a RAM
 root) or `init=/sbin/supervisor` (the release root on flash) name zlktr-xz's init: a change to
 them is made here and in zlktr-xz together. Every bare word stands before `rdinit=` or `init=`:
@@ -247,7 +248,7 @@ word discards those collected before it, so a bare word after it changes what in
 | `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor` (`dev` while the deck is developed: the supervisor's development plan, SSH by key, the owner 2026-12-06) | the deck's tree, release variant | UBI attached to the `ubi` partition (no fastmap: every attach scans the partition), the `system` volume mounted read-only as the root, the supervisor run on it as init ([flash root](../notes/flash-root.md)) |
 | each of the two with `emu` before `rdinit=` or `ubi.mtd=` | the emulator's tree | the supervisor's plan word on the emulator; the machine is started with no `-append`, so it starts on these words |
 | `console=ttymxc0,115200 earlycon loglevel=7 recovery rdinit=/init`, with `emu` in the emulator's | the recovery trees | the supervisor's recovery plan and the early console; UBI is built in but not attached at boot: recovery formats, attaches by hand and lays out the `ubi` partition (`xs flashroot`) |
-| `xzii.source=tftp`, `nand-b` or `nand-a` | the loader, after the tree's words | where the image came from, for the supervisor |
+| `xzii.source=tftp`, `nand-b` or `nand-a` (`zlktr.source=kexec` after a kexec) | the loader, after the tree's words (a kexec: xzii-services' `xs load`) | where the image came from, for the supervisor |
 
 So nothing the deck needs depends on the unit's environment, and nothing has to be written
 to the unit's environment for our kernel to start. When the emulator places the kernel itself

@@ -77,7 +77,7 @@ def build(variants):
         run_build(out, variants, build_key, digest)
         record = store.manifest(out, build_key=build_key, commit=commit, tree=tree, branch=git('rev-parse', '--abbrev-ref', 'HEAD'),
                                 upstream=git('describe', '--tags', '--abbrev=0'), image=digest, variants=variants,
-                                holder=os.environ.get('XZII_HOLDER', 'unnamed'))
+                                holder=os.environ.get('ZLKTR_HOLDER', 'unnamed'))
         store.publish(out, record)
     finally:
         if out.exists():

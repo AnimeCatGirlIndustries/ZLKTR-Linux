@@ -25,7 +25,7 @@ around it.
 
 Leases are xzii-services' (`/Volumes/PMD/Projects/xzii-services/AGENTS.md`, "Resources only one
 holder can have"). `XS=/Volumes/PMD/Projects/xzii-services/.venv/bin/xs`, called directly, with
-`XZII_HOLDER` set to the session's own name (`linux` for the kernel position).
+`ZLKTR_HOLDER` set to the session's own name (`linux` for the kernel position).
 
 | Resource | Lease | Covers |
 |---|---|---|
@@ -76,7 +76,7 @@ proposal that meets each requirement and the system's.
 2. `xzk build`: a new key in the store, unless only `xz/docs/`, this tool's files,
    `xz/README.md` or this file changed (those keep the key). A key in the store is not yet
    handed over: trial keys live there too.
-3. The kernel's own emulator cases on the new key: `XZII_HOLDER=linux uv run --project xz
+3. The kernel's own emulator cases on the new key: `ZLKTR_HOLDER=linux uv run --project xz
    xzemu KEY --wait 600`, which takes the emulator lease itself
    ([notes/emu-cases.md](xz/docs/kernel/notes/emu-cases.md)). Every case passes, or the
    hand-over names each failure and its reason; it names too the properties no case covers

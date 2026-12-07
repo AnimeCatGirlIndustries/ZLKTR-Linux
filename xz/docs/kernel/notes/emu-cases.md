@@ -10,7 +10,7 @@ made and what each checks; the task is `kernel.emu-cases`.
 Every case, or the named ones (a name, or a group such as `link` or `nand.ecc`). One `PASS` or
 `FAIL` line a case with what it read, then the counts, the host's load at the start and the
 time taken; exit 0 only if every case passed. `--wait` queues that long for the emulator
-lease, which xz-emu takes itself (`XZII_HOLDER` names the holder). `--list` names every case
+lease, which xz-emu takes itself (`ZLKTR_HOLDER` names the holder). `--list` names every case
 with its property.
 
 ## The shape

@@ -64,7 +64,7 @@
 
 		stdout-path = &uart1;	/* stock: console=ttymxc0,115200 */
 		/* the whole command line: the loader adds xzii.source= (and /chosen/xzii,u-boot-build
-		 * to the tree), the packaging xzii.image= (xz/docs/kernel/spec/README.md#the-command-line) */
+		 * to the tree), the packaging zlktr.image=, a kexec zlktr.source= (xz/docs/kernel/spec/README.md#the-command-line) */
 #ifdef XZ_UTILITY
 		/* the utility image: the supervisor's development plan, with SSH
 		 * (zlktr-xz's docs/components/supervisor/spec/README.md#the-plan); its root in RAM,
