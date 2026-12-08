@@ -530,7 +530,8 @@ def link_panel_armed(ctx):
     time.sleep(1.0)
     after = m.far("panel", "periods")["periods"] - far1["periods"]
     c = counters(ctx, "panel")
-    last = [r for r in read(ctx, "panel", 70, 300) if r[0] == "frame"]
+    # the state and the 64 replies the queue keeps of the 100: all of them, however slow the machine
+    last = [r for r in read(ctx, "panel", 65, 5000) if r[0] == "frame"]
     rebind(ctx, "panel", *GATED)
     m.drain()
     d = {k: far1[k] - far0[k] for k in props}
@@ -561,8 +562,13 @@ def link_counter(ctx):
     frame = bytearray(good(ctx, label, 0x27))
     frame[8:10] = b"\xee\xee"
     frame[w - 4:] = b"\x5a\x5a\x5a\x5a"
-    holder = Background(ctx, f"exec 3>/dev/mcu-{node}; xzt link write {node} {bytes(frame).hex()} > /dev/null; sleep 1.5")
-    time.sleep(0.5)
+    holder = Background(ctx, f"exec 3>/dev/mcu-{node}; xzt link write {node} {bytes(frame).hex()} > /dev/null; sleep 3")
+    # the frame has gone out once the counter attribute names a counter: no fixed wait, which a
+    # loaded host outlasts
+    for _ in range(100):
+        if m.out(f"cat /sys/class/misc/mcu-{node}/counter").strip() != "none":
+            break
+        time.sleep(0.05)
     m.forget(label)
     held = m.recv(label, 50 * w)
     holder.join()
