@@ -161,12 +161,12 @@ def test_a_change_to_xzk_alone_keeps_the_key(source, capsys):
 
 def test_a_worktree_finds_xs_beside_the_main_checkout(source, monkeypatch):
     repo, _ = source
-    monkeypatch.delenv('ZLKTR_SERVICES', raising=False)
+    monkeypatch.delenv('ZLKTR_SERVICES_DIR', raising=False)
     worktree = repo / '.claude' / 'worktrees' / 'audio'
     subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-q', '-b', 'audio', str(worktree)], check=True)
     monkeypatch.setattr(cli, 'SOURCE', worktree)
     assert cli.xs() == repo.parent / 'xzii-services' / '.venv' / 'bin' / 'xs'
-    monkeypatch.setenv('ZLKTR_SERVICES', '/elsewhere')
+    monkeypatch.setenv('ZLKTR_SERVICES_DIR', '/elsewhere')
     assert cli.xs() == Path('/elsewhere/.venv/bin/xs')
 
 

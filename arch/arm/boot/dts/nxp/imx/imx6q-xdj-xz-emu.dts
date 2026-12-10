@@ -6,8 +6,8 @@
  *   - blocks with no model are turned off, so their drivers neither wait for hardware
  *     that will not answer nor register half-working devices: the vector graphics core,
  *     the second IPU and the VPU;
- *   - eight virtio-mmio transports, of which the machine fills one, with its entropy source.
- *     They are not on the deck. The machine's network is the deck's own Ethernet (the FEC),
+ *   - one virtio-mmio transport, which the machine fills with its entropy source. It is
+ *     not on the deck. The machine's network is the deck's own Ethernet (the FEC),
  *     not a virtio device.
  *
  * The display path is the deck's: IPU1, the LDB, the panel and its backlight. The machine
@@ -45,7 +45,7 @@
 };
 
 &soc {
-	/* must match XZ_VIRTIO_BASE, XZ_VIRTIO_STEP and xz_virtio_irqs in emulator/machine/board.c */
+	/* the machine's one virtio-mmio transport, its entropy source (xz-emu's machine/board.c) */
 	virtio@2300000 {
 		compatible = "virtio,mmio";
 		reg = <0x02300000 0x200>;
@@ -53,54 +53,12 @@
 		interrupts = <GIC_SPI 100 IRQ_TYPE_LEVEL_HIGH>;
 	};
 
-	virtio@2300200 {
-		compatible = "virtio,mmio";
-		reg = <0x02300200 0x200>;
-		interrupt-parent = <&intc>;
-		interrupts = <GIC_SPI 101 IRQ_TYPE_LEVEL_HIGH>;
-	};
 
-	virtio@2300400 {
-		compatible = "virtio,mmio";
-		reg = <0x02300400 0x200>;
-		interrupt-parent = <&intc>;
-		interrupts = <GIC_SPI 102 IRQ_TYPE_LEVEL_HIGH>;
-	};
 
-	virtio@2300600 {
-		compatible = "virtio,mmio";
-		reg = <0x02300600 0x200>;
-		interrupt-parent = <&intc>;
-		interrupts = <GIC_SPI 103 IRQ_TYPE_LEVEL_HIGH>;
-	};
 
-	virtio@2300800 {
-		compatible = "virtio,mmio";
-		reg = <0x02300800 0x200>;
-		interrupt-parent = <&intc>;
-		interrupts = <GIC_SPI 110 IRQ_TYPE_LEVEL_HIGH>;
-	};
 
-	virtio@2300a00 {
-		compatible = "virtio,mmio";
-		reg = <0x02300a00 0x200>;
-		interrupt-parent = <&intc>;
-		interrupts = <GIC_SPI 111 IRQ_TYPE_LEVEL_HIGH>;
-	};
 
-	virtio@2300c00 {
-		compatible = "virtio,mmio";
-		reg = <0x02300c00 0x200>;
-		interrupt-parent = <&intc>;
-		interrupts = <GIC_SPI 115 IRQ_TYPE_LEVEL_HIGH>;
-	};
 
-	virtio@2300e00 {
-		compatible = "virtio,mmio";
-		reg = <0x02300e00 0x200>;
-		interrupt-parent = <&intc>;
-		interrupts = <GIC_SPI 116 IRQ_TYPE_LEVEL_HIGH>;
-	};
 };
 
 &gpu_vg {

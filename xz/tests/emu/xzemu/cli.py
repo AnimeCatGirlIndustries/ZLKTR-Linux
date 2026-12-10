@@ -34,32 +34,32 @@ BOOT_S = 240
 # their firmware, their counts over the monitor), so a run takes that build and no other: a
 # checkout's build moves under its own project's work. A new tag is a change here, with the
 # cases that it moves.
-EMU_TAG = "v20261207-1"
-EMU_COMMIT = "22e4d3a"
-EMU_STORE = Path(os.environ.get("XZ_EMU_STORE", "/Volumes/PMD/build/emulator"))
+EMU_TAG = "v20261210-1"
+EMU_COMMIT = "5f32fc3"
+EMU_STORE = Path(os.environ.get("ZLKTR_EMU_STORE_DIR", "/Volumes/PMD/build/emulator"))
 
 
 def emulator():
     """xz-emu's command and a phrase saying which build it is: tag EMU_TAG of the emulator's
-    store, or the build of the checkout or worktree $XZ_EMU names. xz-emu takes its lease
-    through xzii-services, which it finds by $ZLKTR_SERVICES: set here, if it is not, to the
+    store, or the build of the checkout or worktree $ZLKTR_EMU_DIR names. xz-emu takes its lease
+    through xzii-services, which it finds by $ZLKTR_SERVICES_DIR: set here, if it is not, to the
     checkout xzk uses."""
-    os.environ.setdefault("ZLKTR_SERVICES", str(xs().parents[2]))
-    named = os.environ.get("XZ_EMU")
+    os.environ.setdefault("ZLKTR_SERVICES_DIR", str(xs().parents[2]))
+    named = os.environ.get("ZLKTR_EMU_DIR")
     if named:
-        path = Path(named) / ".venv" / "bin" / "xz-emu"
+        path = Path(named) / ".venv" / "bin" / "zlktr-emu"
         if not path.exists():
-            sys.exit(f"xzemu: no xz-emu command at {path}: `uv sync` there, or unset XZ_EMU for the store's {EMU_TAG}")
-        return path, f"xz-emu of XZ_EMU={named}, not the store's {EMU_TAG} ({EMU_COMMIT}) the cases are written against"
+            sys.exit(f"xzemu: no zlktr-emu command at {path}: `uv sync` there, or unset ZLKTR_EMU_DIR for the store's {EMU_TAG}")
+        return path, f"xz-emu of ZLKTR_EMU_DIR={named}, not the store's {EMU_TAG} ({EMU_COMMIT}) the cases are written against"
     home = EMU_STORE / EMU_TAG
-    path = home / ".venv" / "bin" / "xz-emu"
+    path = home / ".venv" / "bin" / "zlktr-emu"
     try:
         manifest = json.loads((home / "manifest.json").read_text())
     except (OSError, ValueError):
         manifest = None
     if manifest is None or not path.exists():
         sys.exit(f"xzemu: xz-emu {EMU_TAG} ({EMU_COMMIT}), the build the cases need, is not in the emulator's store at {home}: "
-                 "xz-emu's release puts it there; or set XZ_EMU to a checkout that has that build")
+                 "xz-emu's release puts it there; or set ZLKTR_EMU_DIR to a checkout that has that build")
     if manifest.get("tag") != EMU_TAG or not str(manifest.get("commit", "")).startswith(EMU_COMMIT):
         sys.exit(f"xzemu: {home} says it is {manifest.get('tag')} at {manifest.get('commit')}, not {EMU_TAG} at {EMU_COMMIT}")
     return path, f"xz-emu {EMU_TAG}, commit {manifest['commit'][:12]}"

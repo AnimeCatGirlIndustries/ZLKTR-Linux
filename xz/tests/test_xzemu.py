@@ -58,29 +58,29 @@ def test_content_is_a_written_frame_without_the_drivers_counter_and_check():
 
 
 def test_the_emulator_is_the_stores_tag_or_what_xz_emu_names(tmp_path, monkeypatch):
-    monkeypatch.setenv("ZLKTR_SERVICES", "/somewhere/xzii-services")
-    monkeypatch.delenv("XZ_EMU", raising=False)
+    monkeypatch.setenv("ZLKTR_SERVICES_DIR", "/somewhere/xzii-services")
+    monkeypatch.delenv("ZLKTR_EMU_DIR", raising=False)
     monkeypatch.setattr(cli, "EMU_STORE", tmp_path)
     with pytest.raises(SystemExit) as refusal:
         cli.emulator()
     assert cli.EMU_TAG in str(refusal.value) and "not in the emulator's store" in str(refusal.value)
     home = tmp_path / cli.EMU_TAG
     (home / ".venv" / "bin").mkdir(parents=True)
-    (home / ".venv" / "bin" / "xz-emu").write_text("")
+    (home / ".venv" / "bin" / "zlktr-emu").write_text("")
     (home / "manifest.json").write_text('{"tag": "v0", "commit": "0000000"}')
     with pytest.raises(SystemExit) as refusal:
         cli.emulator()
     assert "says it is v0" in str(refusal.value)
     (home / "manifest.json").write_text(json.dumps({"tag": cli.EMU_TAG, "commit": cli.EMU_COMMIT + "0123456789"}))
     path, said = cli.emulator()
-    assert path == home / ".venv" / "bin" / "xz-emu" and cli.EMU_TAG in said and cli.EMU_COMMIT in said
-    # a checkout or worktree named in XZ_EMU goes before the store, and is said
+    assert path == home / ".venv" / "bin" / "zlktr-emu" and cli.EMU_TAG in said and cli.EMU_COMMIT in said
+    # a checkout or worktree named in ZLKTR_EMU_DIR goes before the store, and is said
     (tmp_path / "tree" / ".venv" / "bin").mkdir(parents=True)
-    (tmp_path / "tree" / ".venv" / "bin" / "xz-emu").write_text("")
-    monkeypatch.setenv("XZ_EMU", str(tmp_path / "tree"))
+    (tmp_path / "tree" / ".venv" / "bin" / "zlktr-emu").write_text("")
+    monkeypatch.setenv("ZLKTR_EMU_DIR", str(tmp_path / "tree"))
     path, said = cli.emulator()
-    assert path == tmp_path / "tree" / ".venv" / "bin" / "xz-emu" and "XZ_EMU" in said
-    monkeypatch.setenv("XZ_EMU", str(tmp_path / "nowhere"))
+    assert path == tmp_path / "tree" / ".venv" / "bin" / "zlktr-emu" and "ZLKTR_EMU_DIR" in said
+    monkeypatch.setenv("ZLKTR_EMU_DIR", str(tmp_path / "nowhere"))
     with pytest.raises(SystemExit):
         cli.emulator()
 

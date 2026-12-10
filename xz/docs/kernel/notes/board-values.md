@@ -29,7 +29,7 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 
 | Name | Value | Source | Consumers | Ours |
 |---|---|---|---|---|
-| `soc.revision` | i.MX6Q silicon 1.5: `DIGPROG` 0x00630005 | unit | config, emulator | same. QEMU answers 1.0; the model is to answer 1.5 (`emulator.fuses`) |
+| `soc.revision` | i.MX6Q silicon 1.5: `DIGPROG` 0x00630005 | unit | config, emulator | same: the emulator answers 1.5 (DIGPROG 0x00630005) |
 | `soc.arm_hz` | 996,000,000 (PLL1 divider 83) | unit | dts, config, emulator | same |
 | `soc.speed_grade` | 1 GHz part: the stock kernel prints `arm_max_freq=1GHz`; fuse word `CFG3` 0x00620302 | unit | config, emulator | same |
 | `clk.ahb_hz`, `clk.ipg_hz` | 132,000,000; 66,000,000 | unit (`CBCDR` 0x00018d00) | dts, emulator | same |
@@ -55,7 +55,7 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 | `ocotp.lock` | 0x20220003 | unit | emulator | same |
 | `ocotp.cfg2`, `ocotp.cfg3` | 0x2002001f, 0x00620302 | unit | config, emulator | same |
 | `ocotp.cfg4`, `cfg5`, `cfg6` | 0, 0, 0: no boot configuration in fuses, so the straps decide | unit | uboot, emulator | same |
-| `ocotp.mem0`, `mem1`, `mem2` | 0xc0, 0x40, 0x0b | unit | emulator | same |
+| `ocotp.mem0`, `mem1`, `mem2` | 0xc0, 0x40, 0x0b | unit | emulator | MEM0 the same in the emulator (imx_thermal then reports the automotive grade, 125 C); MEM1 and MEM2 left 0 there: memory trims that may be the part's own, read by nothing |
 | `ocotp.gp1`, `gp2`, `misc_conf`, `field_return`, `srk_revoke`, `ana0`, `ana2` | all 0 | unit | emulator | same |
 | `ocotp.ana1` | the temperature calibration; per part | unit, kept outside the tree | emulator | the emulator's image carries a made-up word |
 | `ocotp.mac`, `ocotp.unique_id`, the key banks | not here: identity, or protected | | | |

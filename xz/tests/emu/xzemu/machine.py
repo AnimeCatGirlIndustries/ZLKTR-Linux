@@ -122,7 +122,7 @@ class Machine:
                 "--sole"]
         if wait:
             argv += ["--wait", str(wait)]
-        self.stderr = open(self.run / "xz-emu.stderr", "wb")
+        self.stderr = open(self.run / "zlktr-emu.stderr", "wb")
         self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=self.stderr, stdin=subprocess.DEVNULL)
         while not (self.run / "qmp").exists():
             if self.proc.poll() is not None:
@@ -147,7 +147,7 @@ class Machine:
 
     def stderr_text(self):
         try:
-            return (self.run / "xz-emu.stderr").read_text(errors="replace").strip()
+            return (self.run / "zlktr-emu.stderr").read_text(errors="replace").strip()
         except OSError:
             return ""
 
