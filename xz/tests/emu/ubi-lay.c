@@ -2,8 +2,8 @@
 /*
  * ubi-lay: lay the deck's UBI partition out from inside a running kernel, for the emulator's
  * flash-root cases (xz/docs/kernel/notes/flash-root.md). Attaches the MTD partition named
- * MTD-NAME (UBI formats its blank blocks on attach), makes each volume, and writes an image
- * into those given one. The deck's own layout script is xzii-services'; this is the kernel's
+ * MTD-NAME, unless the command line's ubi.mtd= has (UBI formats its blank blocks on attach),
+ * makes each volume, and writes an image into those given one. The deck's own layout script is xzii-services'; this is the kernel's
  * test of the same steps, with nothing but the kernel's UBI ioctls.
  *
  *   ubi-lay MTD-NAME NAME=SIZE[:IMAGE]...    SIZE in MiB, or "rest" (the last volume only)
@@ -61,6 +61,17 @@ static long long sys_number(int ubi, const char *attr)
 	return v;
 }
 
+/* the UBI device an MTD partition is attached as already (the command line's ubi.mtd=), or -1 */
+static int attached_as(int mtd)
+{
+	int ubi;
+
+	for (ubi = 0; ubi < 32;	/* the kernel's UBI_MAX_DEVICES */ ubi++)
+		if (sys_number(ubi, "mtd_num") == mtd)
+			return ubi;
+	return -1;
+}
+
 static int write_image(int ubi, int vol, const char *image)
 {
 	char path[32], buf[65536];
@@ -108,7 +119,8 @@ int main(int argc, char **argv)
 	ctrl = open("/dev/ubi_ctrl", O_RDONLY);
 	if (ctrl < 0)
 		return fail("/dev/ubi_ctrl");
-	if (ioctl(ctrl, UBI_IOCATT, &att))
+	att.ubi_num = attached_as(att.mtd_num);
+	if (att.ubi_num < 0 && (att.ubi_num = UBI_DEV_NUM_AUTO, ioctl(ctrl, UBI_IOCATT, &att)))
 		return fail("UBI_IOCATT");
 	printf("mtd%d (%s) attached as ubi%d: %lld blocks of %lld bytes free, %lld kept for bad blocks\n",
 	       att.mtd_num, argv[1], att.ubi_num, sys_number(att.ubi_num, "avail_eraseblocks"),
