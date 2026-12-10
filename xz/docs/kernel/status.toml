@@ -145,7 +145,7 @@ title = "The power controller's driver: the link polled, the power switch as a k
 state = "done"
 session = "linux"
 phase = "before-unit"
-needs = ["kernel.switch-off-design", "emulator.power-switch"]
+needs = ["kernel.switch-off-design"]
 estimate = 5
 
 
