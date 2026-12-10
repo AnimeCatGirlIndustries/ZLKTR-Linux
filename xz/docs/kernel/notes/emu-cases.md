@@ -197,6 +197,12 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
+## On key b895ea0c
+
+`b895ea0c8005…`, 2026-12-10 (the emulator tree's one virtio transport; every zImage and the
+deck's trees byte-identical to 5def0f99's, only the five emulator trees differ), every case on
+zlktr-emu `v20261210-1` (`5f32fc3`): 80 passed and none failed in 262 s.
+
 ## On key 5def0f99
 
 `5def0f99f90a…`, 2026-12-06 (the frames' counter and check the driver's; no ready time-out; the
