@@ -16,7 +16,7 @@ restarting it, a fault), the SSI stops moving samples and no SDMA period interru
 stream stays `RUNNING` with its pointer standing still, and nothing told the program. A
 deck thread inferred it: its device gave no room for eight periods (23 ms at 128 frames), and
 none at a second look, and the deck gave its device up
-([xzii's audio.md](../../../../../xzii/docs/components/deck/spec/audio.md), Faults). What
+(xzii's `docs/components/deck/spec/audio.md`, Faults). What
 Audio/Deck asked for: the waiter woken, a state and an error that are not an underrun's, the
 time stated, and a way back when the clock returns.
 
