@@ -640,7 +640,7 @@
 
 /*
  * manual: Macronix MX30LF2G18AC, 2 Gbit SLC, 256 MiB. Stock's table (the default U-Boot
- * environment's; stock's flash is kept whole in the owner's NAND snapshots) up to 25 MiB and
+ * environment's, read from the unit's flash on 2026-11-30 by the kernel position) up to 25 MiB and
  * its last megabyte; between them the UBI partition.
  * The bad-block table is built in RAM at each boot from the chips' marks (no nand-on-flash-bbt).
  */

@@ -39,8 +39,19 @@ The tree's partitions are stock's table (`imx6q-xdj-xz.dts`), 256 MiB:
 | 12 | `bb2` | 250 MiB | 5 MiB | stock's bad-block reserve |
 | 13 | `bbt` | 255 MiB | 1 MiB | the last megabyte; no bad-block table is written by our kernel |
 
-Stock's flash in full is kept by the owner: a reconstruction to restore from and a full
-snapshot, both taken 2026-11-30.
+Stock's flash was read whole on 2026-11-30 by the kernel position, under the unit lease, read
+only (`nanddump` of every partition, twice, the two reads compared), and stitched into an image
+to restore stock from: loader A, the original environment, both stock kernels, the stock root,
+and settings and gui as stock last left them. Verified that day: every source read the same
+twice and matched its hash; each stitched image cut back into partitions matched; the
+environment's CRC good; both stock uImages passed their header and data CRCs; the cramfs root
+passed its CRC; settings and gui carried UBI headers on every block; pdj and core unpacked
+whole; quickboot erased; one bad block, in quickboot. The boot partition holds the boot ROM's
+control blocks in the ROM's own ECC layout, so it is written back only with a loader-aware tool
+(xzii-services' `xs bootloader restore`), never with plain `nandwrite`. Against the stock backup
+of 2026-11-15, the chip then differed in boot (the modern loaders), env (their variables),
+kernel_b (the recovery image), and settings (17 of 80 blocks) and gui (27 of 320), the last two
+by stock's own running; kernel_a, rootfs, pdj, core and quickboot were unchanged.
 
 ## The proposed map
 

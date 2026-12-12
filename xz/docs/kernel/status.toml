@@ -364,7 +364,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.flash-root"
-title = "The root on the deck's own NAND (notes/flash-root.md): one ubi partition from 25 to 255 MiB, volumes system (read-only root), config and data; the release kernel mounting ubi0:system and running the supervisor. Done: the layout agreed and built (UBI and UBIFS in every variant), the emulator, and on the unit the partition laid out and the volumes mounted (rollout stages 1 to 3, 2026-12-05, the owner's word; snapshots taken before and after). Left: the release kernel started from kernel_a on the unit, which is the rollout's slot stage, on the owner's word in uboot's session; system updates by xs flashroot update (xzii-services 75d3ea0), which keeps config and data"
+title = "The root on the deck's own NAND (notes/flash-root.md): one ubi partition from 25 to 255 MiB, volumes system (read-only root), config and data; the release kernel mounting ubi0:system and running the supervisor. Done: the layout agreed and built (UBI and UBIFS in every variant), the emulator, and on the unit the partition laid out and the volumes mounted (rollout stages 1 to 3, 2026-12-05, the owner's word; the flash read whole before and after: only `ubi` changed, notes/flash-root.md). Left: the release kernel started from kernel_a on the unit, which is the rollout's slot stage, on the owner's word in uboot's session; system updates by xs flashroot update (xzii-services 75d3ea0), which keeps config and data"
 state = "todo"
 session = "linux"
 phase = "before-unit"
