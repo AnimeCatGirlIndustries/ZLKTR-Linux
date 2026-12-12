@@ -29,7 +29,7 @@ Where each statement comes from is marked:
 |---|---|
 | FW | the microcontroller's firmware, read statically on 2026-12-05, by the kernel position |
 | HOST | the stock host program (1.26), read statically in the same run (its `host/` extracts) |
-| EX | executed: the firmware run in a harness on 2026-12-06, by the kernel position |
+| EX | executed: the firmware run in a harness on 2026-12-06, by the kernel position ([the run](#the-firmware-executed-2026-12-06)) |
 | SM | the service manual: RRV4699 UCOM 1/3 (PDF p. 38), MAIN (p. 13, 19), and RRV4698's block diagram (p. 18) |
 | TR | a trace or a sitting on the unit, named where used |
 | INF | inferred; the reason is given |
@@ -142,6 +142,59 @@ None of it through the SoC's link. FW; SM.
 | The mixer section's lights | two shifted chains and single lines: the channels' CUE, the master CUE, the microphones', the meters' segments as the mixer's microcontroller sends them |
 | The XPAD | a link of its own, 4 bytes each way, this microcontroller the master |
 | The link to the mixer's microcontroller | 96-byte frames, the mixer's the master (`PNL_xCS2`): where all of the above travels |
+
+## The firmware, executed (2026-12-06)
+
+Run by the xz-linux session investigating the links' errors for the kernel position, on the
+PANELM image of the stock update 1.26. Each instruction's p-code came from Ghidra 12.2's
+M16C/60 module, run by the interpreter written for the power controller's firmware on
+2026-12-05, with its corrections to the module (PUSHM and POPM done natively; the carry of
+CMP, SUB and NEG unsigned; SBB's borrow; DEC leaving C and O). Each run starts at the boot
+block's reset code, with RAM zero and the data flash erased (so the boot block goes to the
+application), and runs 20 s of firmware time with about 10,000 transfers from the SoC.
+
+| What the model has | |
+|---|---|
+| Interrupts | timer A0 (the scan tick), the A/D, DMA1 (this link's frame), DMA3 (the mixer link's frame), each at the level its control register holds |
+| The SoC's link | the select (P5_7) low at a transfer's start, the first clock 5 us later, 20 bytes over 106.7 us, the select high some hold after the last; the frame taken if DMA1 and the UART's transmit and receive are on at the first clock, else counted by cause from the firmware's own flags. Paced as the driver was: every 2 ms from a start, at least 1 ms after the select went high; stock's frame |
+| The mixer's link | when a run has it: a frame every 4 ms (or 1 ms), 24 random light bytes and their check, taken as the firmware arms it |
+| The light chains | a byte written to SI/O3 or SI/O4 sets its request bit 8 us later (1 MHz) |
+| Shortcuts | the XPAD's UART answers ready and zeros, and its ready line is low; the key grid's, the encoder's and the watchdog's inputs are static |
+| Time per instruction | 125 to 300 ns inside a handler, bracketed (the M16C at 24 MHz takes about 4 to 6 cycles an instruction on this code); 2 us outside, the main loop's fast-forward |
+
+| Conditions | Interval between two readings of the select: least, mean, most (us) |
+|---|---|
+| lights still, at 125, 167, 200, 250 ns | 123.0, 127.0, 129.1; 124.0, 127.3, 130.9; 124.4, 128.8, 132.8; 125.5, 129.7, 136.8 |
+| the mixer's random lights every 4 ms, at 167, 200, 250 ns | 123.7, 127.1, 135.4; 124.4, 128.5, 138.8; 125.5, 129.6, 144.0 |
+| every 1 ms with the knobs moving, at 200, 250 ns | 124.6, 128.6, 133.6; 125.5, 130.0, 137.5 |
+| the same at 300 ns, the processor saturated and handlers piling up | 86.1, 130.9, 149.3 |
+
+At 250 ns with the lights changing, readings in 1 us steps (count of 154,329): 125: 1,546;
+126: 6,831; 127: 16,960; 128: 42,245; 129: 31,213; 130: 26,376; 131: 12,963; 132: 1,540;
+133: 5,049; 134: 4,368; 135: 3,382; 136: 1,308; 137: 186; 138: 70; 139: 38; 142: 198; 143: 55;
+144: 1. xz-emu's model draws its intervals from this table.
+
+| The select low for | Transfers answered with zeros, of about 10,000 every 2 ms |
+|---|---|
+| 116.7 us (a 5 us hold) | 4.9 to 9.3 % in every model, all of them (a): the low not read |
+| 126.7 us | none at 125 and 167 ns; 0.23 % at 200 ns, 0.91 % at 250 ns |
+| 131.7 us and more | none, the lights still |
+| 136.7 us | none with the lights changing, at 167 to 300 ns |
+
+With the select low 136.7 us and the lights changing (200 ns), against the gap from the select
+going high to the next transfer, all (b), the port not yet enabled: 350 us 100 %; 400 us
+89 %; 450 us 51 %; 500 us 14 %; 550 us 0.02 %; 600 us 0.01 %; 700 us to 1 ms none.
+
+The stock cold-start trace (2026-11-24, every transfer of 112 s) read for this link: 45,035
+transfers, 20 bytes but the first 16 (32 bytes); 134 replies of zeros, none otherwise failing
+its check. The gap curve is the "What stock saw" row above. The four over 2 ms came at gaps of 2.9 to
+7.9 ms, where stock's own 2 ms timer had run late, each transfer itself slow (223 to 491 us).
+
+The unit, 2026-12-06, the release from its flash (image 56c02eb51be9, the program running,
+3,193 s up): 36 replies failing their check in 1,564,734 transfers to this port, none on the
+power controller's 1,564,726. After the written kind (key 5def0f99, its flash, the program
+running): no transfer to this port while the program ran, 2 for 2 frames written, no failed
+check on any link (read by the kernel position).
 
 ## For the emulator's model
 
