@@ -36,7 +36,7 @@ BOOT_S = 240
 # cases that it moves.
 EMU_TAG = "v20261210-1"
 EMU_COMMIT = "5f32fc3"
-EMU_STORE = Path(os.environ.get("ZLKTR_EMU_STORE_DIR", "/Volumes/PMD/build/emulator"))
+EMU_STORE = Path(os.environ["ZLKTR_BUILD_DIR"]) / "emulator" if os.environ.get("ZLKTR_BUILD_DIR") else None
 
 
 def emulator():
@@ -51,6 +51,8 @@ def emulator():
         if not path.exists():
             sys.exit(f"xzemu: no zlktr-emu command at {path}: `uv sync` there, or unset ZLKTR_EMU_DIR for the store's {EMU_TAG}")
         return path, f"xz-emu of ZLKTR_EMU_DIR={named}, not the store's {EMU_TAG} ({EMU_COMMIT}) the cases are written against"
+    if EMU_STORE is None:
+        sys.exit("xzemu: ZLKTR_BUILD_DIR is not set: the shared build store, whose emulator/ holds xz-emu's tags")
     home = EMU_STORE / EMU_TAG
     path = home / ".venv" / "bin" / "zlktr-emu"
     try:

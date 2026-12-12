@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """The kernel store: one build per set of inputs, each written once, with a manifest.
 
-    $XZK_STORE/<key>/manifest.json
-    $XZK_STORE/<key>/<variant>/zImage, config, System.map, version.txt,
+    $ZLKTR_BUILD_DIR/kernel/<key>/manifest.json
+    $ZLKTR_BUILD_DIR/kernel/<key>/<variant>/zImage, config, System.map, version.txt,
                                imx6q-xdj-xz.dtb, imx6q-xdj-xz-emu.dtb, drivers.json
                                (utility also: the diagnostic and emulator diagnostic trees; recovery also: its two diagnostic trees)
-    $XZK_STORE/by-commit/<commit> -> ../<key>
+    $ZLKTR_BUILD_DIR/kernel/by-commit/<commit> -> ../<key>
 
 The key is the SHA-256 of the build's inputs, the build image's digest and the variant list, all
 known before anything is built. The inputs are the commit's tree without xzk's own files (TOOLING),
@@ -23,7 +23,9 @@ import re
 import shutil
 from pathlib import Path
 
-STORE = Path(os.environ.get('XZK_STORE', '/Volumes/PMD/build/kernel'))
+# The shared build store's directory, ZLKTR_BUILD_DIR, one name for every component; the kernel's
+# store is its kernel/. None when it is not set: a command that needs the store says so.
+STORE = Path(os.environ['ZLKTR_BUILD_DIR']) / 'kernel' if os.environ.get('ZLKTR_BUILD_DIR') else None
 VARIANTS = ('release', 'utility', 'recovery')
 # The output files every variant has, and their kinds (the kernel has no module support: nothing else).
 KINDS = {'zImage': 'kernel', 'config': 'kernel-config', 'System.map': 'system-map', 'version.txt': 'version',

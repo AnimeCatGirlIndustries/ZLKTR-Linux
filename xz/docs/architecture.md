@@ -324,7 +324,7 @@ The tooling that keeps the key when it changes is `store.TOOLING`: `xz/src/`, `x
 `AGENTS.md` and `CLAUDE.md`. Any other change makes a new key, including `xz/build.sh`,
 `xz/pads.py` and `xz/drivers.py`.
 
-The store is this host's kernel store (`$XZK_STORE` names another). It holds
+The store is `$ZLKTR_BUILD_DIR/kernel`, in the build store every component shares. It holds
 `<key>/manifest.json`, `<key>/<variant>/...` and `by-commit/<commit>`, a link to the key. Every
 variant has seven files: `zImage`, `config`, `System.map`, `version.txt`, the deck's tree
 `imx6q-xdj-xz.dtb`, the emulator's tree `imx6q-xdj-xz-emu.dtb`, and `drivers.json`. Utility and

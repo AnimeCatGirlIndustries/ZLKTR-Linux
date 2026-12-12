@@ -53,7 +53,7 @@ and one `<variant>.tar.gz` a variant, on a tag `kernel-<first 12 hex digits of t
 build's commit. `xzk fetch` reads them by plain HTTPS, needing no login, so a machine that never
 built a kernel (a CI runner) gets the same checked store entry and `xzk path` works there too.
 
-The store is `$XZK_STORE`, default this host's kernel store:
+The store is `$ZLKTR_BUILD_DIR/kernel`, in the build store every component shares:
 
 - `<key>/manifest.json` and `<key>/<variant>/...`, with the files `build.sh` leaves: the seven every variant has
   (`store.KINDS`), and the further trees of utility (two) and recovery (two) (`store.VARIANT_KINDS`);

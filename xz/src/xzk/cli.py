@@ -110,6 +110,8 @@ def main(argv=None):
     again = verbs.add_parser('reproduce', help="a build's output against the published builds of the same inputs")
     again.add_argument('out', help="build.sh's OUT directory")
     args = parser.parse_args(argv)
+    if args.verb != 'key' and store.STORE is None:
+        sys.exit('xzk: ZLKTR_BUILD_DIR is not set: the shared build store, whose kernel/ is this store')
     try:
         if args.verb == 'build':
             build_key, made = build(args.variants)
