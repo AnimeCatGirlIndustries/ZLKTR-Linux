@@ -197,6 +197,12 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
+## On key 2f0e990a
+
+`2f0e990a0419…`, 2026-12-12 (a tree comment stating stock's flash reading outright; every zImage
+and tree byte-identical to b895ea0c's), every case on zlktr-emu `v20261210-1` (`5f32fc3`): 80
+passed and none failed in 272 s.
+
 ## On key bb0d9356
 
 `bb0d9356c169…`, 2026-12-12 (comments only: findings cited by what, when and who; every zImage
