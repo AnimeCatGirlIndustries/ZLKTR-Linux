@@ -16,10 +16,10 @@ Where each statement comes from is marked:
 
 | Mark | Evidence |
 |---|---|
-| FW | the RT jog firmware, read statically on 2026-12-05: [`../xz-vault/runs/xz-linux/20261205-jog-firmware-read/`](../../../../../xz-vault/runs/xz-linux/20261205-jog-firmware-read/) (its `README.md`; the routines' addresses are kept there). It builds on zlktr-xz's review of 2026-11-24 (branch `review/firmware-inventory-20261124`, `docs/components/deck/notes/controller-protocol-fields.md`; its evidence in `../xz-vault/runs/zlktr-jw/20261124-firmware-inventory/`) |
-| HOST | the stock host program (1.26), read statically: the same run's `host/`; zlktr-xz's review; and `../xz-vault/vendor/pioneer-dj/xdj-xz/extracted/v1.26-review-20261124/jog-rx-analysis-20261125.md` for the reply |
-| SM | the service manual, RRV4699, the jog boards' sheets (the SH board's: that the RT board keeps its nets is INF), in [`../xz-vault/manuals/pioneer-dj/xdj-xz/`](../../../../../xz-vault/manuals/pioneer-dj/xdj-xz/) |
-| TR | a trace or a sitting, named where used. "the stock starts": xzii's `docs/components/bench/reference/stock-start-links.json` (two starts) and `../xz-vault/sittings/20261124-stock-cold-start/`; "the cue capture": `../xz-vault/sittings/20261118-jog-display-capture/` |
+| FW | the RT jog firmware, read statically on 2026-12-05, by the kernel position. It builds on zlktr-xz's review of 2026-11-24 (branch `review/firmware-inventory-20261124`, `docs/components/deck/notes/controller-protocol-fields.md`) |
+| HOST | the stock host program (1.26), read statically: by the kernel position with the firmware; zlktr-xz's review; and its reading of the reply, 2026-11-25 |
+| SM | the service manual, RRV4699, the jog boards' sheets (the SH board's: that the RT board keeps its nets is INF) |
+| TR | a trace or a sitting, named where used. "the stock starts": xzii's `docs/components/bench/reference/stock-start-links.json` (two starts) and stock's cold start of 2026-11-24; "the cue capture": the jog display capture of 2026-11-18 |
 | INF | inferred; the reason is given |
 | NK | not known |
 
@@ -310,7 +310,7 @@ a period in 1.92 us ticks for two counts, `ffff` when the last edge is 55.6 ms o
 | Header 7 bit 7 | zlktr-xz's review: "gates the backlight" | both: the host sends its "RT display" flag there; the RT firmware uses it as the gate |
 | Kind `3f` | zlktr-xz's jog display spec: the track's length; its review: a mismatch in the sender, do not take `3f` as sent with content | HOST: the current hot cues' builder sends `3f` with content, the memory's sends `30`; the two are crossed against their queues' names |
 | Kinds `2d`, `30`, `3f` every round | zlktr-xz's program: rounds of four records | HOST, TR: on a change only; none in 45 s and 112 s of two captures |
-| Kinds `2d`, `30`, `3f` after a track is loaded | the host reading above: on a change only | TR, the left jog's load capture (`../xz-vault/sittings/20261117-jog-display-capture/`, `jog-left-heat-01`; zlktr-xz's links line, 2026-12-05): from the load on, stock sends `2d`, `30`, `3f`, `21` in a repeating cycle, each with a new sequence number, all zeros, and still does 20 s later. The two captures with none are a deck with nothing loaded or at rest. Not reconciled: whether the host's "change" is raised every round while a track is loaded, or the reading missed a path. zlktr-xz's sender keeps its rounds until it is |
+| Kinds `2d`, `30`, `3f` after a track is loaded | the host reading above: on a change only | TR, the left jog's load capture (2026-11-17, `jog-left-heat-01`; zlktr-xz's links line, 2026-12-05): from the load on, stock sends `2d`, `30`, `3f`, `21` in a repeating cycle, each with a new sequence number, all zeros, and still does 20 s later. The two captures with none are a deck with nothing loaded or at rest. Not reconciled: whether the host's "change" is raised every round while a track is loaded, or the reading missed a path. zlktr-xz's sender keeps its rounds until it is |
 | Status byte 21 bit 4, "no tempo BPM" | the host reading: set when there is no tempo BPM | TR: set in every capture (`5e`, `de`, `fe`), a loaded track at 83 BPM included. The bit means something else or is set for another reason: not known. zlktr-xz keeps it set as captured |
 | Status 34 | zlktr-xz's spec: the BPM's hundredths as two digits | HOST, FW, TR: the whole part's high bits and a tenths digit |
 | Status 46 to 49 | xzii's reference, zlktr-xz's spec: a second playhead | HOST, FW: the slip time, used only with slip on |

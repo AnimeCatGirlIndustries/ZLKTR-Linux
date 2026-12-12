@@ -13,9 +13,8 @@ a place to fill with the running unit's value, since the deck's tree states ever
     uv run --project xz python xz/pads.py <linux-3.0.101> <mainline linux> [array]
     uv run --project xz python xz/pads.py <linux-3.0.101> <mainline linux> --check file.dts
 
-The stock tree is the vendor's GPL release, kept in the vault
-(../xz-vault/vendor/pioneer-dj/xdj-xz/gpl-sources/pioneerdj_xdj_xz.tar.bz2); the three
-headers read are under pioneerdj_xdj_xz/BUILD/linux-3.0.101/ in it. --check reads the one
+The stock tree is the vendor's GPL release for the XDJ-XZ; the three headers read are under
+pioneerdj_xdj_xz/BUILD/linux-3.0.101/ in it. --check reads the one
 file it is given and follows no #include: give it the deck's tree,
 arch/arm/boot/dts/nxp/imx/imx6q-xdj-xz.dts.
 

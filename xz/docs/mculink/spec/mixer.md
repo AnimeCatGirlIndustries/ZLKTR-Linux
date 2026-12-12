@@ -10,10 +10,10 @@ Where each statement comes from is marked:
 
 | Mark | Evidence |
 |---|---|
-| FW-F | the microcontroller's firmware and the stock host program, read statically by zlktr-xz's controls and power line on 2026-12-05: [`../xz-vault/vendor/pioneer-dj/xdj-xz/extracted/v1.26-review-20261124/mixer-protocol-20261205/findings.md`](../../../../../xz-vault/vendor/pioneer-dj/xdj-xz/extracted/v1.26-review-20261124/mixer-protocol-20261205/) |
-| FW-M | the microcontroller's firmware, read statically a second time for this file on 2026-12-05, with a fuller decompilation: [`../xz-vault/runs/xz-linux/20261205-mixer-firmware-read/`](../../../../../xz-vault/runs/xz-linux/20261205-mixer-firmware-read/) (its `README.md`; the routines' addresses are kept there) |
-| HOST | the stock host program (1.26) read statically: zlktr-xz's branch `review/firmware-inventory-20261124`, `docs/components/deck/notes/controller-protocol-fields.md`; its symbols in `../xz-vault/vendor/pioneer-dj/xdj-xz/extracted/v1.26-review-20261124/rbp-symbols.txt` |
-| SM | the service manual: RRV4699 MAIN 13/15 (PDF p. 19), RRV4698 p. 20, in [`../xz-vault/manuals/pioneer-dj/xdj-xz/`](../../../../../xz-vault/manuals/pioneer-dj/xdj-xz/) |
+| FW-F | the microcontroller's firmware and the stock host program, read statically by zlktr-xz's controls and power line on 2026-12-05 |
+| FW-M | the microcontroller's firmware, read statically a second time for this file on 2026-12-05, with a fuller decompilation, by the kernel position |
+| HOST | the stock host program (1.26) read statically: zlktr-xz's branch `review/firmware-inventory-20261124`, `docs/components/deck/notes/controller-protocol-fields.md`; with the program's symbols |
+| SM | the service manual: RRV4699 MAIN 13/15 (PDF p. 19), RRV4698 p. 20 |
 | TR | a trace or a sitting on the unit, named where used |
 | INF | inferred; the reason is given |
 | NK | not known |
@@ -84,7 +84,7 @@ meaning.
 No field of the frame mutes a converter, and none is a soft mute. FW-F.
 
 **Byte 33 in stock's first frames.** At a stock cold start byte 33 is `10` in the first 49
-frames and `00` after (TR: `../xz-vault/sittings/20261124-stock-cold-start/`). It is the
+frames and `00` after (TR: stock's cold start, 2026-11-24). It is the
 second byte of player 2's tempo word (bytes 32 to 35): the host's getter gives 1,048,576 for
 a player that is not there yet. It is a value, not a control; the mixer has no rule about
 first frames, and reads the word only when byte 11 bit 5 is set. FW.

@@ -9,9 +9,9 @@ Where each statement comes from is marked:
 
 | Mark | Evidence |
 |---|---|
-| FW | the controller's firmware, read statically on 2026-12-05: [`../xz-vault/runs/xz-linux/20261205-erp-firmware-read/`](../../../../../xz-vault/runs/xz-linux/20261205-erp-firmware-read/) (its `README.md`; the routines' addresses are kept there, with the listing) |
-| SM | the service manual: RRV4698 p. 20 (the start and fault charts), RRV4699 (schematics), in [`../xz-vault/manuals/pioneer-dj/xdj-xz/`](../../../../../xz-vault/manuals/pioneer-dj/xdj-xz/) |
-| FW, executed | the firmware run in a harness, its own code against a model of the chip's peripherals: [`../xz-vault/runs/xz-linux/20261205-erp-firmware-read/harness/`](../../../../../xz-vault/runs/xz-linux/20261205-erp-firmware-read/harness/) (its `README.md`; each scenario's log in `logs/`, named where used). Times in its model are within about 5 % |
+| FW | the controller's firmware, read statically on 2026-12-05, by the kernel position |
+| SM | the service manual: RRV4698 p. 20 (the start and fault charts), RRV4699 (schematics) |
+| FW, executed | the firmware run in a harness, its own code against a model of the chip's peripherals, by the kernel position from 2026-12-05; its scenarios named where used. Times in its model are within about 5 % |
 | TR | a trace or a sitting on the unit, named where used |
 | HOST | zlktr-xz's static review of the stock host program (2026-11-24) |
 | INF | inferred; the reason is given |
@@ -47,9 +47,8 @@ Offsets are this driver's wire order, decimal, from 0.
 Light data (0 to 103) is ignored for the first 7 s after the controller starts the machine,
 during which it lights everything itself, and while a switch-off is waiting. FW.
 
-The frames stock sends, against these fields (TR:
-[`../xz-vault/sittings/20261124-stock-cold-start/start.trace.gz`](../../../../../xz-vault/sittings/20261124-stock-cold-start/),
-read again on 2026-12-05): its first transfer, 10.89 s after its kernel starts, is 36 bytes
+The frames stock sends, against these fields (TR: stock's cold start of
+2026-11-24, read again on 2026-12-05): its first transfer, 10.89 s after its kernel starts, is 36 bytes
 of zeros; from 11.00 s every frame passes its check and already carries byte 109 = `01`,
 the settled lights, 105 = `80`; the one thing that moves afterwards is byte 51 bit 0, on and
 off every quarter second until 17.08 s, then on. So stock asks for the release in its first
@@ -114,7 +113,7 @@ it can do to the sound is the main supply and the resets.
 | | | |
 |---|---|---|
 | The switch goes off while running | reply byte 27 goes to 0, the lights are blanked, and the controller waits 100 s for `53`; then powers down by itself. With no frame ever received it powers down at once | FW; TR: the unit stayed up 81 s and went down on the last frame at 93 s |
-| The switch goes back on during that wait | the controller gives itself the power-down 3 to 4 ms after the switch goes on, whatever the SoC is doing: the mute low at 8 ms, the supply off and the SoC's and the panel's resets held at 318 ms, the supply back at 1.33 s, the resets released at 1.67 s; the machine runs again muted, from a hard reset with nothing unmounted. An off of 11 ms is enough: there is no debounce beyond the input scan | FW, executed (the vault: `runs/xz-linux/20261205-erp-firmware-read/harness`, scenarios `c7_back` and `c7_flick`). Not tried on the unit |
+| The switch goes back on during that wait | the controller gives itself the power-down 3 to 4 ms after the switch goes on, whatever the SoC is doing: the mute low at 8 ms, the supply off and the SoC's and the panel's resets held at 318 ms, the supply back at 1.33 s, the resets released at 1.67 s; the machine runs again muted, from a hard reset with nothing unmounted. An off of 11 ms is enough: there is no debounce beyond the input scan | FW, executed (scenarios `c7_back` and `c7_flick`). Not tried on the unit |
 | `53` with the switch on | obeyed all the same: the machine powers down into standby with the standby light lit, and starts again on the second key or the switch off and on | FW. Not tried on the unit |
 | The second key while running | reported in reply byte 24; the controller does nothing of its own | FW |
 
@@ -129,5 +128,5 @@ it can do to the sound is the main supply and the resets.
 | Derives the mute from this timing (`Mute` in `link.zig`): open 2 s after the first transfer, with a reply that passed its check, to carry `mute_off` once the 10 s timer has ended, or 2.24 s after the timer's end for a request standing then; a request taken back before it was taken counts for nothing; the timer's end placed 10.44 s after the resets' release, the release put at the loader's mark before the kernel's clock (else at its zero), no earlier than the truth. Gives it as the outputs state's bit 2 and waits on it with the waiting call's 2 ([the interface](README.md#the-power-controllers-calls)) | "The mute" above: no reply byte reports it, and an estimate that can only be late never opens the streams into a closed mute |
 | Keeps in SRC_GPR10, which only a power-on reset clears, whether this boot followed a supply-on (bit 0) and whether the controller has taken the mute's release (bit 1, set at the taking: it opens 2 s later whatever follows): a warm start after a run in which it was taken starts with bit 2 set, and says so in bit 3 | the controller does not see a warm reset (the transfer table, "The SoC's reset"); its supply-on is the SoC's only power-on reset ([the decision](README.md#the-power-controllers-calls)) |
 | A restart, a kexec, a halt: nothing | the controller cannot know of them and closes a released mute at nothing the SoC sends; the outputs stay as the last release left them |
-| The kernel's power-off: first the mixer's and both jogs' standby requests and their "standby prepared" (the mixer then holds the DSP in reset: the mixer's firmware, [`../xz-vault/vendor/pioneer-dj/xdj-xz/extracted/v1.26-review-20261124/mixer-protocol-20261205/findings.md`](../../../../../xz-vault/vendor/pioneer-dj/xdj-xz/extracted/v1.26-review-20261124/mixer-protocol-20261205/findings.md); a jog darkens its display, ring and lights: [jog.md](jog.md)); then the last frame (`mute_off` 109 = `01`, `power_down` 111 = `53`) on every transfer until the supply goes | stock's order; the controller closes the mute itself, 8 ms after the frame and 310 ms before the supply goes, with its switch on too |
+| The kernel's power-off: first the mixer's and both jogs' standby requests and their "standby prepared" (the mixer then holds the DSP in reset: the mixer's firmware, [mixer.md](mixer.md); a jog darkens its display, ring and lights: [jog.md](jog.md)); then the last frame (`mute_off` 109 = `01`, `power_down` 111 = `53`) on every transfer until the supply goes | stock's order; the controller closes the mute itself, 8 ms after the frame and 310 ms before the supply goes, with its switch on too |
 | Reads the switch from reply byte 27 bit 0; the switch read on again after it was read off: a warning, `emergency_sync()` and `emergency_remount()` | the controller then powers down by itself, the supply off 318 ms after (the switch back on, above) |

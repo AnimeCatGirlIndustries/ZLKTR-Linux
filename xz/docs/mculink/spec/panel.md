@@ -27,10 +27,10 @@ Where each statement comes from is marked:
 
 | Mark | Evidence |
 |---|---|
-| FW | the microcontroller's firmware, read statically on 2026-12-05: [`../xz-vault/runs/xz-linux/20261205-panel-firmware-read/`](../../../../../xz-vault/runs/xz-linux/20261205-panel-firmware-read/) (its `README.md`; the routines' addresses are kept there, with the listing) |
+| FW | the microcontroller's firmware, read statically on 2026-12-05, by the kernel position |
 | HOST | the stock host program (1.26), read statically in the same run (its `host/` extracts) |
-| EX | executed: the firmware run in a harness on 2026-12-06, [`../xz-vault/runs/xz-linux/20261206-panel-cs-sampling/`](../../../../../xz-vault/runs/xz-linux/20261206-panel-cs-sampling/) (its `README.md` says what it models and what not, and holds every run) |
-| SM | the service manual: RRV4699 UCOM 1/3 (PDF p. 38), MAIN (p. 13, 19), and RRV4698's block diagram (p. 18), in [`../xz-vault/manuals/pioneer-dj/xdj-xz/`](../../../../../xz-vault/manuals/pioneer-dj/xdj-xz/) |
+| EX | executed: the firmware run in a harness on 2026-12-06, by the kernel position |
+| SM | the service manual: RRV4699 UCOM 1/3 (PDF p. 38), MAIN (p. 13, 19), and RRV4698's block diagram (p. 18) |
 | TR | a trace or a sitting on the unit, named where used |
 | INF | inferred; the reason is given |
 | NK | not known |
@@ -75,7 +75,7 @@ entry to its update in this frame: bytes 0 to 11 are copied and that is all. FW.
 The stock host builds the frame every 20 units of its timer (INF: milliseconds) with the
 power controller's, and hands it to its driver, which polls by itself. HOST. On the unit its
 writes are about 97 ms apart and the frame is the same from the first to the last (TR:
-xzii's bench, 245 writes; `../xz-vault/sittings/20261124-stock-cold-start/`).
+xzii's bench, 245 writes; stock's cold start, 2026-11-24).
 
 ## The reply
 

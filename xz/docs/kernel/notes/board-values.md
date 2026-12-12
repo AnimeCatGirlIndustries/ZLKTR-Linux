@@ -7,7 +7,7 @@ consumes it, and whether ours differs from the stock system's and why. Blocks ar
 order of the memory map.
 
 "unit" as a source means the registers read off the running unit on 2026-11-14, stock
-firmware 1.25, kept in the vault in `sittings/2026-11-xzii-bench/unit-registers-04/`
+firmware 1.25, by xzii's bench
 ([how they were read](#how-they-were-read)).
 Nothing that identifies the unit is here: no Ethernet address, serial number, unique ID or
 key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock one leaves),
@@ -137,7 +137,7 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 
 ### Power
 
-The schematic's renders for these rows: [`../xz-vault/runs/xz-linux/20261205-dts-fill/`](../../../../../xz-vault/runs/xz-linux/20261205-dts-fill/) (its `README.md`).
+These rows are from the schematic, read by the kernel position on 2026-12-05.
 
 | Name | Value | Source | Consumers | Ours |
 |---|---|---|---|---|
@@ -173,8 +173,7 @@ The schematic's renders for these rows: [`../xz-vault/runs/xz-linux/20261205-dts
 ## How they were read
 
 Done on with the stock firmware 1.25 running, read-only throughout: 1058
-registers in 30 blocks, the non-secret fuse words, and the boot ROM. The values are kept
-in the vault in `sittings/2026-11-xzii-bench/unit-registers-04/`; what they say, value by
+registers in 30 blocks, the non-secret fuse words, and the boot ROM. What they say, value by
 value, is in this file. The tools below are xzii's, in its `unit_capture/registers/` as
 archived at `bfd982e7` (the record; `kernel.register-reader` brings them here), and the paths
 are relative to that tree.

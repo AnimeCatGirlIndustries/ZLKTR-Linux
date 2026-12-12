@@ -163,8 +163,7 @@ schematics, by sheet), `firmware:` (a microcontroller's firmware, as
 unit). Nothing in the tree is marked assumed: the last two such entries, `PNL_REQ`'s polarity
 and the PMIC's rail use, were settled from the firmware and the schematic on 2026-12-05
 ([board values](../notes/board-values.md), `mcu.side_lines`, `pmic.rails`). Every MAIN sheet that carries a pin the tree describes has
-been read; the renders are in
-[`../xz-vault/runs/xz-linux/20261205-dts-fill/`](../../../../../xz-vault/runs/xz-linux/20261205-dts-fill/).
+been read, by the kernel position on 2026-12-05.
 
 ### `xz/pads.py`
 
@@ -176,8 +175,7 @@ uv run --project xz python xz/pads.py <stock kernel tree> <mainline kernel tree>
 uv run --project xz python xz/pads.py <stock kernel tree> <mainline kernel tree> [array] --check <file.dts>
 ```
 
-The stock kernel tree is the one in the vendor's GPL release, kept in the vault
-(`vendor/pioneer-dj/xdj-xz/gpl-sources/pioneerdj_xdj_xz.tar.bz2`, under
+The stock kernel tree is the one in the vendor's GPL release for the XDJ-XZ (under
 `pioneerdj_xdj_xz/BUILD/linux-3.0.101/`); the tool reads three headers of it. `--check` follows
 no `#include`, so it is given the deck's tree, `imx6q-xdj-xz.dts`.
 
@@ -350,9 +348,8 @@ and the earliest boot.
 
 ### The backlight
 
-The LED driver is an IS31BL3555, IC303 on the main board (service manual, MAIN 2/15, in
-`../xz-vault/manuals/pioneer-dj/xdj-xz/`; the part's datasheet, a preliminary revision and
-the only one found, is `../xz-vault/datasheets/issi-IS31BL3555-datasheet-rev0A-preliminary.pdf`).
+The LED driver is an IS31BL3555, IC303 on the main board (service manual, MAIN 2/15; the part's datasheet, ISSI's preliminary revision 0A and
+the only one found).
 It has two inputs from the SoC:
 
 | Pin | Net | What it does |
@@ -399,8 +396,7 @@ dark at the jump has not occurred on the unit: the loader lights it.
 A program flips by committing a new buffer to the plane and waiting for the flip's event.
 What the unit's IPU does with the commit, measured on 2026-12-05 by reading channel 23's
 buffer-ready bits and current-buffer bit through `/dev/mem` around each event (`xzt flips`,
-`xz/tests/emu/guest/xzt.zig`, run by the kernel position; the outputs are kept in
-`../xz-vault/sittings/20261205-rollout-display/`):
+`xz/tests/emu/guest/xzt.zig`, run by the kernel position on 2026-12-05):
 
 | What | When |
 |---|---|

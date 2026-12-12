@@ -5,17 +5,14 @@ section right? The protocol itself is in [the spec](../spec/power-controller.md)
 is what was wrong, what was changed, what is still open, and how each open point is decided.
 It is the record of the audit as made that day; where something was decided later, the row
 says so and where. Since then: the firmware was run in a harness
-([`harness/`](../../../../../xz-vault/runs/xz-linux/20261205-erp-firmware-read/harness/) of the
+(the kernel position, after the
 firmware read), which bears out finding 2's reading of the firmware (the spec's rows marked
 executed); the 310 ms hold before a reset was removed (finding 3); and on key `d818480b65cd` a
 power-off and the power-on after it were heard clean with the owner listening.
 
-Evidence: the controller's firmware read
-([`../xz-vault/runs/xz-linux/20261205-erp-firmware-read/`](../../../../../xz-vault/runs/xz-linux/20261205-erp-firmware-read/)),
-the service manual, stock's cold start
-([`../xz-vault/sittings/20261124-stock-cold-start/`](../../../../../xz-vault/sittings/20261124-stock-cold-start/)),
-and today's sitting
-([`../xz-vault/sittings/20261205-rollout-click/`](../../../../../xz-vault/sittings/20261205-rollout-click/):
+Evidence: the controller's firmware, read by the kernel position on 2026-12-05,
+the service manual, stock's cold start (captured 2026-11-24),
+and today's sitting (2026-12-05:
 `power.first`, `mixer.first`, `panel.first`, the stop and restart logs, the test builds' logs).
 
 ## Findings, by weight

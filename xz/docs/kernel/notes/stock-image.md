@@ -125,7 +125,7 @@ go to zlktr-xz's coordinator, which hands them on.
 
 Where it stands (2026-11-24): steps 1 to 3 are on xzii-services' main. The image is built from it
 (`stock.build` at `1d249e1`; the kernel, shim and carrier the same bytes as every build before) and
-published outside any session's scratch at `/Volumes/PMD/build/stock/9d49ec8dab9a/`: the FIT (33,101,184
+published outside any session's scratch, in this host's stock store under `9d49ec8dab9a`: the FIT (33,101,184
 bytes) and the whole build. Its root is the capture root with a DHCP rescue: the stock program asks DHCP
 once and falls to a link-local address for good, and the vendor FEC driver can lose the offers in a race
 at link-up (below), so the root then asks DHCP itself and adds the lease beside the stock program's

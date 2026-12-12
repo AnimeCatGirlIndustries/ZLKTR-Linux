@@ -33,7 +33,7 @@ def git(*args):
 def xs():
     """xzii-services' xs, for the kernel-build lease: $ZLKTR_SERVICES_DIR; else, in the ZLKTR umbrella, its submodule
     beside this one (the superproject git names); else the checkout beside this repository's main checkout (found
-    through git's common directory, so a worktree under .claude/worktrees/ finds it too)."""
+    through git's common directory, so a worktree finds it too)."""
     if os.environ.get('ZLKTR_SERVICES_DIR'):
         return Path(os.environ['ZLKTR_SERVICES_DIR']) / '.venv' / 'bin' / 'xs'
     umbrella = git('rev-parse', '--show-superproject-working-tree')

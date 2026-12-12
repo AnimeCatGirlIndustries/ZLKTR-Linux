@@ -66,7 +66,7 @@ needs = ["kernel.xz-dts"]
 
 [[task]]
 id = "kernel.schematic-sheets"
-title = "MAIN sheets 1, 6, 9 and 15 of 15 read (2026-12-05), and with them, again, the parts of sheets 3, 4, 7, 8, 10, 11 and 12 that carry an SoC pin or a net the tree names: the connectors and what crosses them, Ethernet, NAND and the authentication IC, the SoC's reset, boot mode and clocks, the DSP's serial ports and the audio links' clocks. What they give is in the tree's comments by sheet, its gpio-line-names and board values (mcu.side_lines, mcu.resets, audio.clocks, pmic.*, usb.*, gpio.lan_switch_reset); the renders are in ../xz-vault/runs/xz-linux/20261205-dts-fill/. Not read for the tree: MAIN 2, 5, 13 and 14 beyond what earlier readings took, and the other boards' sheets"
+title = "MAIN sheets 1, 6, 9 and 15 of 15 read (2026-12-05), and with them, again, the parts of sheets 3, 4, 7, 8, 10, 11 and 12 that carry an SoC pin or a net the tree names: the connectors and what crosses them, Ethernet, NAND and the authentication IC, the SoC's reset, boot mode and clocks, the DSP's serial ports and the audio links' clocks. What they give is in the tree's comments by sheet, its gpio-line-names and board values (mcu.side_lines, mcu.resets, audio.clocks, pmic.*, usb.*, gpio.lan_switch_reset). Not read for the tree: MAIN 2, 5, 13 and 14 beyond what earlier readings took, and the other boards' sheets"
 state = "done"
 phase = "before-unit"
 estimate = 2
@@ -364,7 +364,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.flash-root"
-title = "The root on the deck's own NAND (notes/flash-root.md): one ubi partition from 25 to 255 MiB, volumes system (read-only root), config and data; the release kernel mounting ubi0:system and running the supervisor. Done: the layout agreed and built (UBI and UBIFS in every variant), the emulator, and on the unit the partition laid out and the volumes mounted (rollout stages 1 to 3, 2026-12-05, the owner's word; snapshots before and after in the vault). Left: the release kernel started from kernel_a on the unit, which is the rollout's slot stage, on the owner's word in uboot's session; system updates by xs flashroot update (xzii-services 75d3ea0), which keeps config and data"
+title = "The root on the deck's own NAND (notes/flash-root.md): one ubi partition from 25 to 255 MiB, volumes system (read-only root), config and data; the release kernel mounting ubi0:system and running the supervisor. Done: the layout agreed and built (UBI and UBIFS in every variant), the emulator, and on the unit the partition laid out and the volumes mounted (rollout stages 1 to 3, 2026-12-05, the owner's word; snapshots taken before and after). Left: the release kernel started from kernel_a on the unit, which is the rollout's slot stage, on the owner's word in uboot's session; system updates by xs flashroot update (xzii-services 75d3ea0), which keeps config and data"
 state = "todo"
 session = "linux"
 phase = "before-unit"

@@ -6,10 +6,10 @@ they are now are in this repository's `AGENTS.md` ("Who sets the kernel's requir
 consumes it"), and the kernel's own emulator cases in [emu-cases.md](emu-cases.md). Below, the
 plan as written.
 
-The kernel leaves xzii for a fork of Linux, `/Volumes/PMD/Projects/xz-linux`, branch
+The kernel leaves xzii for a fork of Linux, xz-linux, branch
 `xdj-xz/7.3`: v7.3.4 with our patches as commits, and the trees, the fragments and the link
 driver in their upstream places. The link driver is built in, not a module. The fork's content
-is Firmware/Emulator's; the store (`/Volumes/PMD/build/kernel`) and its `xzk` commands are
+is Firmware/Emulator's; the kernel store and its `xzk` commands are
 xzii-services': one build for each set of inputs, its outputs kept by key and by commit with a
 manifest. The seam with xzii
 and xz-uboot is files and commands, never imports. Nothing moves until the baseline on xzii's

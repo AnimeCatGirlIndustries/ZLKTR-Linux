@@ -39,8 +39,8 @@ The tree's partitions are stock's table (`imx6q-xdj-xz.dts`), 256 MiB:
 | 12 | `bb2` | 250 MiB | 5 MiB | stock's bad-block reserve |
 | 13 | `bbt` | 255 MiB | 1 MiB | the last megabyte; no bad-block table is written by our kernel |
 
-Stock in full is kept in the vault: `../xz-vault/unit/xz-1/flash/20261130-stock-reconstruction/`
-(the one to restore from) and the current state in `.../20261130-full-nand-snapshot/`.
+Stock's flash in full is kept by the owner: a reconstruction to restore from and a full
+snapshot, both taken 2026-11-30.
 
 ## The proposed map
 
@@ -100,7 +100,7 @@ Branch `trial/flash-root`, key `1149a99e…` (the table and the release line, st
 | The release image from that NAND | no RAM root (emu then needed an initrd: an archive holding one empty directory) | UBI attached by a scan, `system` mounted read-only, `/sbin/supervisor` run as init, which started the program |
 | Again, after QEMU was quit (a power cut, for the flash) | the same | the same; the read-only root needs no recovery |
 | Key `510055db…` (no fastmap), with no initrd at all (xz-emu `eb68899` made `direct --initrd` optional) | the release image and its tree, as the unit boots it | the same: attached by a scan, `system` mounted read-only, the supervisor run as init |
-| A unit's layout rehearsed: xzii-services' `xs flashroot` (main `ffed1ac8`) on the vault's stock flash turned into the emulator's cells (`nand-stock.cells`) | the utility image installs, then the release image boots | over stock's partition contents: the partition saved, ubiformat, the three volumes, the trial system image written and read back equal, in about 2 minutes; the release image then attached (1840 good blocks, 3 volumes), mounted `system` read-only and ran the supervisor, which read the identity from `env`; `restore` put stock's partition back and read it back equal (3 min 49 s). Records: `../xz-vault/runs/xzii-services/20261130-flashroot-emulator/` |
+| A unit's layout rehearsed: xzii-services' `xs flashroot` (main `ffed1ac8`) on the unit's stock flash turned into the emulator's cells (`nand-stock.cells`) | the utility image installs, then the release image boots | over stock's partition contents: the partition saved, ubiformat, the three volumes, the trial system image written and read back equal, in about 2 minutes; the release image then attached (1840 good blocks, 3 volumes), mounted `system` read-only and ran the supervisor, which read the identity from `env`; `restore` put stock's partition back and read it back equal (3 min 49 s). (xzii-services, 2026-11-30) |
 | zlktr-xz's own system volume (root store `8d32ada5…`, kind `system-volume`, `zig build system-volume` at zlktr-xz `95a7313`), laid out by `ubi-lay` on a blank chip | the release image of key `66e1116b…` with no initrd | attached (1840 good blocks, 3 volumes), `system` mounted read-only, the supervisor run as init, the deck started; the trial image and its script are retired |
 | zlktr-xz's system volume with the supervisor's mounts (`f0ba99d5…`), release `66e1116b…`, then utility `66e1116b…` with root `8a1fda32…`, the switch stood over the power controller's socket | both images; a power cut with a writer holding `data` | release: `config` and `data` made by UBIFS at first mount and mounted, the switch off unmounting data then config before the last frame; utility: the same mounts (nosuid, nodev, noexec; /var/log tmpfs). A synced file kept whole across a cut (sha256 equal); a file being appended without sync kept what was committed and lost its tail (21.9 MB to 20.9 MB); UBIFS recovered each volume at mount, no error, 0.94 s for `data` on the emulator |
 | zlktr-xz's reproducible system volume (root store `f0eb4c54…`, `repro-images` at zlktr-xz `5ca3777`: inode times 0, the UUID from the image's hash), laid out by `ubi-lay` on a blank chip, 2026-12-10 | the release image of key `b895ea0c…` with no initrd, three boots, QEMU quit between (power cuts) | each: attached (1840 good blocks, 3 volumes), `system` mounted read-only with the image's UUID, the supervisor run as init, `config` and `data` made at the first mount and recovered by UBIFS at the next two, no UBI or UBIFS error; the deck started in the first and third (the second watched too briefly on a host at load 106) |
@@ -133,7 +133,7 @@ does on the emulator's blank chip.
 ## On the unit, 2026-12-05
 
 The rollout's first three stages, on the owner's word, each run on the emulator first on a copy
-of the unit's own flash (`../xz-vault/unit/xz-1/flash/20261205-pre-rollout-snapshot/`):
+of the unit's own flash (its snapshot before the rollout, 2026-12-05):
 
 | Stage | What ran | Result |
 |---|---|---|

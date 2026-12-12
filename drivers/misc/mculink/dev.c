@@ -74,7 +74,7 @@ struct mculink_kind {
 
 /*
  * The power controller arms its port again 0.4 to 0.85 ms after its select goes high (its
- * firmware, executed: vault runs/xz-linux/20261205-erp-zero-replies); a transfer begun sooner
+ * firmware run in a harness by the kernel position, 2026-12-05); a transfer begun sooner
  * reads back zeros and its frame is not taken.
  */
 static const struct mculink_kind kind_power = {
@@ -87,7 +87,7 @@ static const struct mculink_kind kind_power = {
  * polled. Its firmware reads the select once per scan tick (at least 120 us apart, up to 144 us
  * in the firmware harness), arms the port at the third high reading after a low one and
  * enables it at the fourth: 0.55 ms at the latest in the harness, up to 1 ms in stock's trace
- * (vault runs/xz-linux/20261206-panel-cs-sampling). Twice that. The select's least low time,
+ * (the harness, the kernel position, 2026-12-06). Twice that. The select's least low time,
  * so that a reading sees it, is the tree's spi-cs-hold-delay-ns.
  */
 static const struct mculink_kind kind_panel = {
