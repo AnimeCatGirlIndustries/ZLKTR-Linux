@@ -117,7 +117,7 @@ go to zlktr-xz's coordinator, which hands them on.
 | 1 | The shim, built freestanding in the stock container, its hash in the manifest; host tests of the tree-to-tags part and its header | xzii-services `stock/` | done: on main `9e810f4` |
 | 2 | The carrier tree and the `stock` profile in `xs package`; `xs load` admitting the one hardware form on either device, its wait from the profile once timed | the same | packaging done; `xs load` on branch `stock-load` |
 | 3 | The root: the watchdog step on the shim's word; the tools the measurements need | the same | the watchdog step done; the tools exist for the rows above |
-| 4 | On the emulator, the unit's own path: ROM reset, the modern loader as primary in both copies, its DHCP and TFTP of the stock FIT, no typed commands. A hardware breakpoint at 0x12002000 (the zImage's first instruction) for `r0` to `r2` and the list at 0x10000100; then the whole start, with the kernel time of the root's first step, the console, the machine's list of addresses it has no model for and the switch's counters; and the loader's `IOMUXC` read at its prompt. Then kexec on the machine, once `stock-load` is on main | uboot's harness (its stock case, inputs in its `build/inputs/stock-0e7ca7c7afd6`); emu corrects the machine | the registers and list as designed; the start reaches SSH or stops at a named lack of the machine |
+| 4 | On the emulator, the unit's own path: ROM reset, the modern loader as primary in both copies, its DHCP and TFTP of the stock FIT, no typed commands. A hardware breakpoint at 0x12002000 (the zImage's first instruction) for `r0` to `r2` and the list at 0x10000100; then the whole start, with the kernel time of the root's first step, the console, the machine's list of addresses it has no model for and the switch's counters; and the loader's `IOMUXC` read at its prompt. Then kexec on the machine, once `stock-load` is on main | uboot's harness (its stock case); emu corrects the machine | the registers and list as designed; the start reaches SSH or stops at a named lack of the machine |
 | 5 | On the unit, the first load of a stock image: by kexec from recovery or utility (nothing selected, nothing written; a power cycle returns to the selected image), or at a power cycle with the stock FIT selected. Each load the owner's word, under the unit lease, the outputs' level down for the first start | no checkout | the image answers by name; the log read |
 | 6 | The register comparison: pads, clocks, the analogue block, the PMIC, the switch, read under the stock kernel started by the loader, against the captures taken under the factory system before 2026-11-22; by a reader that does not depend on the kernel it runs on, so linux runs it on our kernel in the same sitting (`kernel.loader-handoff`) | the reader of xzii's archived `unit_capture/registers`, brought here (`kernel.register-reader`); results in [board values](board-values.md) | the differences listed; the shim gains writes only for those that matter |
 | 7 | The measurements above, each by its route | each position's documents | each row has a result or a reason |
@@ -125,13 +125,12 @@ go to zlktr-xz's coordinator, which hands them on.
 
 Where it stands (2026-11-24): steps 1 to 3 are on xzii-services' main. The image is built from it
 (`stock.build` at `1d249e1`; the kernel, shim and carrier the same bytes as every build before) and
-published outside any session's scratch, in this host's stock store under `9d49ec8dab9a`: the FIT (33,101,184
-bytes) and the whole build. Its root is the capture root with a DHCP rescue: the stock program asks DHCP
+published outside every repository, with the whole build: the FIT is 33,101,184 bytes. Its root is the capture root with a DHCP rescue: the stock program asks DHCP
 once and falls to a link-local address for good, and the vendor FEC driver can lose the offers in a race
 at link-up (below), so the root then asks DHCP itself and adds the lease beside the stock program's
 address. It is in xzii-services' catalog as `stock-capture-9d49ec8dab9a`, its check the emulator run below, unselected.
 
-Step 4 ran once (uboot, `xz-uboot/build/test/fit-20261123-144129`): the unit's path on the machine,
+Step 4 ran once (uboot, 2026-11-23): the unit's path on the machine,
 the modern loader fetching the FIT by its own TFTP. At the zImage's first instruction `r0` was 0,
 `r1` 3980, `r2` 0x10000100, and the list there was loader A's: CORE, REVISION 0x63715, MEM 1 GiB at
 0x10000000, CMDLINE ending `fec_mac=` and `xzii.watchdog=1`. The 3.0 kernel unpacked and started,
@@ -140,7 +139,7 @@ started. The network did not: the 3.0 FEC driver attaches a PHY when the interfa
 and the machine's switch model presents no PHY identity at MDIO address 0, where the unit under
 stock showed a generic PHY (its stock boot log: `1:00`, BMSR 0x7805), so the bring-up failed with
 "No such device". That is the machine's; emu has what the model needs. A rerun with the console stamped by the
-host's clock (`fit-20261123-144728`) measured the watchdog margin: the figures are in
+host's clock measured the watchdog margin: the figures are in
 xzii-services' `stock/README.md`, its watchdog paragraph, at least 40 s of the 60 left in emulator
 time. With emu's switch model presenting the PHY, eth0 came up and
 transmitted, but the stock program's one DHCP attempt failed: the vendor FEC driver's receive poll and its
@@ -151,7 +150,7 @@ for a unit that ever loses it. A total stall in some runs was the machine's (its
 frames that arrived before the driver enabled receive, where the part drops them), fixed by emu in QEMU
 `9ca394e35345`.
 
-Step 4 passed on 2026-11-24 with image `9d49ec8dab9a` (uboot, `fit-20261124-095135`): the stock program's
+Step 4 passed on 2026-11-24 with image `9d49ec8dab9a` (uboot's stock case): the stock program's
 own DHCP got its lease (the rescue said it was not needed), SSH answered 26.5 s after the kernel's start in
 emulator time, and `mii-read` (xzii-services' `tools/mii_read`, staged to `/tmp`) read the switch PHY's
 registers 2, 3 and 1 at address 0 as the machine's stand-in gives them (0x001c, 0x0000, 0x7805), so the read
@@ -161,7 +160,7 @@ route, which waits on xzii-services' `stock-load` change to `xs load`.
 Step 5, first on the unit, 2026-11-24 (xzii-services, on the owner's power cycle): the image selected
 for the loader's TFTP, 33,101,184 bytes in 248 s; the 3.0 kernel up, the stock program's own DHCP got
 its lease (the rescue not needed), SSH answering by 24.8 s of uptime, no watchdog reset. The cold start
-was captured whole (`take start --drained`, 0 overruns, in xzii-services' `.tmp/stock-capture-20261124/`):
+was captured whole (`take start --drained`, 0 overruns; the records stay with xzii-services):
 each link's first frames from a cold start of the microcontrollers, through the modern loader. `mii-read`
 gave the switch PHY's own identity, 0x001c and 0xc860, and BMSR 0x782d (sent to emu). The sitting's
 windows wait on the owner at the panel. Not yet run anywhere: the kexec route, which waits on
