@@ -377,11 +377,11 @@ the line at level 0.
 
 Until 2026-12-04 the tree had the table the other way up: level n a duty of n / 248, default
 159, which is the same waveform at the default and the wrong sense everywhere else. On the
-unit on 2026-11-20 a write of 200 where 159 stood, by xzii's supervisor about a second into
-the boot, left the panel dimmer, with the PWM's registers exactly as set: that step was a
-rise of duty from 64 % to 81 %, near stock's setting 2. The record of that day also says the
-panel stayed dimmer than at either level until the backlight had been switched fully off and
-on; with the table as it is now a step while lit shows nothing of the kind. That write went
+unit on 2026-11-20, on key `7c90ab82b7b8`, seen by the owner, a write of 200 where 159 stood, by
+xzii's supervisor about a second into the boot, left the panel dimmer than at either level, with
+the PWM's registers exactly as set, and it stayed so until the backlight was switched fully off
+and on: that step was a rise of duty from 64 % to 81 %, near stock's setting 2. With the table as
+it is now a step while lit shows nothing of the kind. That write went
 with xzii, and nothing in zlktr-xz's supervisor, program or root writes the level.
 
 Seen on the unit on 2026-12-05 by the owner's eye, with the table as it is now: at levels 10,
