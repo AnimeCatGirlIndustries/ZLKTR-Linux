@@ -330,7 +330,7 @@ refreshes until the program's first flip. The program now draws its first frame 
 set, which removes the last two refreshes. On key `7c90ab82b7b8` the reset is timed in the
 takeover's line: 9,110 us on the unit.
 
-Seen by eye on the unit on key `7c90ab82b7b8` (2026-11-20): B's picture holds through the
+Seen by the owner on the unit on key `7c90ab82b7b8` (2026-11-20): B's picture holds through the
 download and the kernel's start and goes straight to the program's view, with no blank and no
 change of brightness, at the default level throughout.
 
