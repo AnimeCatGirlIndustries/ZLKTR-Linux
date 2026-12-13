@@ -56,3 +56,11 @@ state = "done"
 phase = "instrument"
 needs = ["audio.codec"]
 estimate = 3
+
+[[task]]
+id = "audio.outputs-transients"
+title = "A click and a pop at the outputs on warm events, heard by the owner at master and headphones on 2026-12-05 (the kernel position running the steps; display trial kernels 488803d9 and d69f3a77, root 3dd6ca09 with deck build 0fe938d): a restart through the loader, a click right before the main screen; the deck program alone stopped and started, the kernel up 3 minutes, nothing at the stop and a pop at the start; a probe build that left the outputs down at its start and asked them up 5 s after the decks were ready, no click and no pop; a restart 4 s after the program was put back, a pop at the shutdown (confounded by that restart) and a click before the screen; one clean reboot, a pop as the screen went off and a click before the main screen. Where it stands: (1) the audio links are ruled out by the SoC's manual (audio spec, Starting and stopping: the data line between words, at a stop and through a reset moves by at most one step at 24 bits); (2) by the power controller's firmware the analogue mute, once released in a power cycle, stays open until a power-down or a supply fault, and the wound-down frame (byte 109 = 1, as in the running frame) does not close it (mculink spec, the power controller), so every warm event is heard through open outputs; (3) the quiet the stock software has at its switch-off is, by inference, the mixer's: the mixer's standby request (sent byte 0 bit 7) and its acknowledgement; the kernel's power-off sends it, but a restart, a kexec and the deck program's own stop do not, and the deck program's mixer frame never asks it. Likely remedy, not shown: the deck program asks the mixer for standby and waits for the acknowledgement before every stop, and a start-up handshake after; that is zlktr-xz's (its remediation session was told on 2026-12-05). Not run: a tone through the outputs call down and up (by the firmware, no change); the SSIs started and stopped alone through open outputs; a kexec against a reboot; the mixer's standby request with a tone playing (needs the owner's word: the mixer may need a power cycle to come back). The tools are xz/tests/probes (silence with its tone mode, outputs)"
+state = "todo"
+phase = "bring-up"
+needs = ["audio.codec"]
+estimate = 2

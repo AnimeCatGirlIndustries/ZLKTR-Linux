@@ -320,4 +320,5 @@ from the tables above.
 
 | Gap | Task |
 |---|---|
+| A click at the outputs on a warm boot and a pop on a warm reboot (2026-12-05). The audio links are ruled out by the SoC's manual ([Starting and stopping](#starting-and-stopping-against-stock)); what is left, and the tests not yet run, are the task's | `audio.outputs-transients` |
 | The wake from the device is measured over 100 s a run; runs of minutes, and three cases at xzii's newer lane cost, are named as not measured ([The wake from the device](#the-wake-from-the-device)). They need the unit with its owner at it and decide nothing that is waiting | |
