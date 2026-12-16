@@ -5,7 +5,7 @@ with each change of ours as a commit, the deck's device trees, configuration fra
 microcontroller link driver. What it is and how it is built: [xz/README.md](xz/README.md); the
 specs, notes and tasks: [xz/docs/](xz/docs/kernel/README.md).
 
-This file is first for the kernel position, the session named `linux` in the main checkout,
+This file is first for the kernel position, the session that holds the kernel position, in the umbrella's xz-linux submodule,
 which owns this branch, its builds and what it hands over. Any other session working in this
 repository (in a worktree, for a part of the kernel or its documents) follows it too. Another
 session may add to this file after agreeing the addition with `linux`; it is not changed
@@ -16,15 +16,15 @@ around it.
 | Question | Claim | How to confirm |
 |---|---|---|
 | Who am I, who else runs | the kernel position is `linux`. The other projects' sessions: `zlktr-xz` (the coordinator of zlktr-xz, the kernel's consumer) and its streams; `uboot` (xz-uboot), `emu` (xz-emu), `xzii-services`; sessions working in a worktree of this repository for a part of the kernel. Names can change across a restart: confirm them | `ListAgents` |
-| Repository and checkout | `/Volumes/PMD/Projects/xz-linux`, the main checkout, on `xdj-xz/7.3`; `origin` is upstream stable and is never pushed to; `zlktr` is the published repository (`git@github.com:AnimeCatGirlIndustries/ZLKTR-Linux.git`, public), where `linux` pushes `xdj-xz/7.3`, the default branch | `git rev-parse --show-toplevel --abbrev-ref HEAD`; `git remote -v` |
+| Repository and checkout | `ZLKTR/xz-linux`, a submodule of the ZLKTR umbrella (shallow), on `xdj-xz/7.3`; its `origin` is the published repository `git@github.com:AnimeCatGirlIndustries/ZLKTR-Linux.git` (public), where `xdj-xz/7.3`, the default branch, is pushed (never force); upstream stable is fetched only as `upstream` (`https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git`), never pushed to | `git rev-parse --show-toplevel --abbrev-ref HEAD --show-superproject-working-tree`; `git remote -v` |
 | Python | uv only | `uv run --project xz ...` |
-| A build | one at a time, in the container, into the store `/Volumes/PMD/build/kernel` | `uv run --project xz xzk build`; it takes the `kernel-build` lease itself |
+| A build | one at a time, in the container, into the store `$ZLKTR_BUILD_DIR/kernel` | `uv run --project xz xzk build`; it takes the `kernel-build` lease itself |
 | What is running | up to two emulated machines on this host (the emulator lease has two places; `--sole` takes both, for timing); the unit is one device shared by every session | `xs lease status` |
 
 ## Resources only one holder can have
 
-Leases are xzii-services' (`/Volumes/PMD/Projects/xzii-services/AGENTS.md`, "Resources only one
-holder can have"). `XS=/Volumes/PMD/Projects/xzii-services/.venv/bin/xs`, called directly, with
+Leases are xzii-services' (the umbrella's `xzii-services/AGENTS.md`, "Resources only one
+holder can have"). `XS=../xzii-services/.venv/bin/xs` from this submodule's root, called directly, with
 `ZLKTR_HOLDER` set to the session's own name (`linux` for the kernel position).
 
 | Resource | Lease | Covers |
@@ -70,7 +70,7 @@ proposal that meets each requirement and the system's.
 ## How a kernel change lands
 
 1. Commit on `xdj-xz/7.3` (the kernel position) or hand a range to `linux` from a worktree:
-   `linux` alone moves the branch, and pushes it to `zlktr` (never force) before a key built
+   `linux` alone moves the branch, and pushes it to `origin` (never force) before a key built
    from it is handed over, so every commit a `kernel.lock` names is public. The tree is clean before a build: `xzk build` refuses
    changes.
 2. `xzk build`: a new key in the store, unless only `xz/docs/`, this tool's files,
