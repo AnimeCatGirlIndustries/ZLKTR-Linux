@@ -28,7 +28,7 @@ holder can have"). `XS=../xzii-services/.venv/bin/xs` from this submodule's root
 |---|---|---|
 | A kernel build | `kernel-build` | taken by `xzk build` |
 | The emulator | `emulator` | any emulated machine |
-| The unit | `unit` | anything that changes it or runs on it; reading it over SSH needs none |
+| The unit | `unit` | all access to the shared unit, including inspection |
 
 Held by another: exit status 75 and the holder's name. Wait or do something else; never work
 around a refusal and never ask another session to. Release before going idle.
@@ -38,7 +38,7 @@ on-unit line, that `xs lease status unit` still names its holder, and stops if i
 lease released or lost in the middle of a script must not let its remaining lines run on
 another holder's unit.
 
-A lease is not a permission. These need the owner's word for that action: any write to the unit's
+A lease is not a permission. Obtain explicit direction for each of these actions, including any write to the unit's
 storage or boot environment; a load or boot of something unstable that may need a reset;
 anything lasting on a router.
 
