@@ -35,7 +35,7 @@ def source(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, 'image', lambda: 'sha256:' + 'a' * 64)
     calls = []
 
-    def run(out, variants, build_key, digest):
+    def run(out, variants, build_key, digest, commit):
         calls.append(variants)
         fake_build(out, variants, build_key, digest)
     monkeypatch.setattr(cli, 'run_build', run)
@@ -83,13 +83,13 @@ def test_only_a_clean_tree_is_built(source, capsys):
 def test_a_build_that_leaves_less_or_another_compiler_publishes_nothing(source, monkeypatch, capsys):
     repo, _ = source
 
-    def short(out, variants, build_key, digest):
+    def short(out, variants, build_key, digest, commit):
         fake_build(out, variants, build_key, digest)
         (Path(out) / variants[0] / 'imx6q-xdj-xz-emu.dtb').unlink()
     monkeypatch.setattr(cli, 'run_build', short)
     assert cli.main(['build', '--variants', 'utility']) == 1 and 'left no imx6q-xdj-xz-emu.dtb' in capsys.readouterr().err
 
-    def other(out, variants, build_key, digest):
+    def other(out, variants, build_key, digest, commit):
         fake_build(out, variants, build_key, digest)
         (Path(out) / 'toolchain.txt').write_text('another compiler\n')
     monkeypatch.setattr(cli, 'run_build', other)
@@ -108,7 +108,7 @@ def test_the_utility_variant_alone_has_its_further_trees(source, monkeypatch, ca
     assert cli.main(['require', build_key, 'release', 'imx6q-xdj-xz-emu-diagnostic.dtb']) == 1
     capsys.readouterr()
 
-    def without(out, variants, k, d):
+    def without(out, variants, k, d, commit):
         fake_build(out, variants, k, d)
         (Path(out) / 'utility' / 'imx6q-xdj-xz-diagnostic.dtb').unlink()
     monkeypatch.setattr(cli, 'run_build', without)
@@ -186,3 +186,25 @@ def test_build_directory_is_relative_to_workspace(value, monkeypatch, tmp_path):
     else:
         monkeypatch.setenv('ZLKTR_BUILD_DIR', value)
     assert store.build_directory() == Path(__file__).resolve().parents[3] / (value or 'build')
+
+
+def test_vm_build_uses_committed_source_and_discards_temporary_archive(source, tmp_path):
+    import tarfile
+
+    repo, _ = source
+    commit = cli.git('rev-parse', 'HEAD')
+    (repo / 'Makefile').write_text('changed after admission')
+    with cli.build_mounts(commit, virtualized=True) as (mounts, command):
+        archive = Path(mounts[0].removesuffix(':/source.tar:ro'))
+        assert archive.is_absolute()
+        with tarfile.open(archive) as data:
+            assert data.extractfile('Makefile').read().startswith(b'VERSION = 7')
+        assert '/src/xz/build.sh' in command[-1]
+    assert not archive.exists()
+
+
+def test_native_build_keeps_incremental_objects_and_readonly_source(source):
+    repo, _ = source
+    with cli.build_mounts('HEAD', virtualized=False) as (mounts, command):
+        assert mounts == [f'{repo}:/src:ro', f'{repo}/build/kobj:/kobj']
+        assert command == ['sh', '/src/xz/build.sh']

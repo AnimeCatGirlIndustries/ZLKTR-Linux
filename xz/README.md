@@ -33,6 +33,12 @@ variants, and is kept once in the store; `xzk build` runs `build.sh` under the `
 lease. The same inputs give the same bytes: no host, user, time or build count goes into the
 image, and `LOCALVERSION` is set, empty, so the release stays `7.3.4` past the tag.
 
+On macOS the build stages a tar of the exact commit under the checkout’s
+ignored `build/`. Docker unpacks it and compiles inside the disposable
+container. Only the requested artifacts cross back. Linux keeps incremental
+objects in `build/kobj/` and mounts the source read-only. Both use the same
+container, input key, lease and manifest checks.
+
 ## The store and `xzk`
 
 `xzk` (`src/xzk/`, a uv project in this directory) builds this branch's commit into the kernel

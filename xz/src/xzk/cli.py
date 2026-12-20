@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from xzk import release, store
@@ -53,14 +54,33 @@ def image():
     return done.stdout.strip()
 
 
-def run_build(out, variants, build_key, digest):
-    """xz/build.sh in the build image, writing into `out`, under the kernel-build lease."""
-    objects = SOURCE / 'build' / 'kobj'
-    objects.mkdir(parents=True, exist_ok=True)
-    line = [str(xs()), 'lease', 'run', 'kernel-build', '--for', f'xzk build {build_key[:12]}', '--',
-            'docker', 'run', '--rm', '-v', f'{SOURCE}:/src:ro', '-v', f'{out}:/out', '-v', f'{objects}:/kobj',
-            '-e', f'VARIANTS={" ".join(variants)}', '-e', 'OUT=/out', '-e', 'KOBJ=/kobj', digest, 'sh', '/src/xz/build.sh']
-    done = subprocess.run(line)
+@contextmanager
+def build_mounts(commit, *, virtualized):
+    """Keep compiler metadata traffic on the same filesystem as the compiler."""
+    work = SOURCE / 'build'
+    if not virtualized:
+        objects = work / 'kobj'
+        objects.mkdir(parents=True, exist_ok=True)
+        yield [f'{SOURCE}:/src:ro', f'{objects}:/kobj'], ['sh', '/src/xz/build.sh']
+        return
+
+    work.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=work) as staging:
+        archive = Path(staging) / 'source.tar'
+        subprocess.run(['git', '-C', str(SOURCE), 'archive', '--format=tar', '-o', str(archive), commit], check=True)
+        yield [f'{archive}:/source.tar:ro'], [
+            'sh', '-ec', 'mkdir -p /kobj && tar -xf /source.tar -C /src && exec sh /src/xz/build.sh']
+
+
+def run_build(out, variants, build_key, digest, commit):
+    """xz/build.sh in the build image, writing into out under the kernel-build lease."""
+    with build_mounts(commit, virtualized=sys.platform == 'darwin') as (mounts, command):
+        line = [str(xs()), 'lease', 'run', 'kernel-build', '--for', f'xzk build {build_key[:12]}', '--',
+                'docker', 'run', '--rm', '-v', f'{out}:/out']
+        for mount in mounts:
+            line.extend(['-v', mount])
+        line.extend(['-e', f'VARIANTS={" ".join(variants)}', '-e', 'OUT=/out', '-e', 'KOBJ=/kobj', digest, *command])
+        done = subprocess.run(line)
     if done.returncode == 75:
         raise store.Refused('another holder has the kernel-build lease: xs lease status says who')
     if done.returncode:
@@ -91,7 +111,7 @@ def build(variants):
     store.STORE.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix=f'.{build_key[:12]}-', dir=store.STORE))
     try:
-        run_build(out, variants, build_key, digest)
+        run_build(out, variants, build_key, digest, commit)
         record = store.manifest(out, build_key=build_key, commit=commit, tree=tree, branch=git('rev-parse', '--abbrev-ref', 'HEAD'),
                                 upstream=upstream, image=digest, variants=variants,
                                 holder=os.environ.get('ZLKTR_HOLDER', 'unnamed'))
