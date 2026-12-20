@@ -46,7 +46,7 @@ option that does not reach the final configuration stops the build.
 |---|---|---|---|
 | `release` | `xz-common`, `xz` | the loader | the deck in use |
 | `utility` | `xz-common`, `xz`, `xz-utility` | the loader | the development image: the emulator, and the unit in development. Its trees also carry the supervisor's `dev` word (`XZ_UTILITY` when they are compiled), so the image runs the development plan with SSH |
-| `recovery` | `xz-common`, `xz-recovery`, `xz-recovery-fit` | loader B | minimal recovery and debugging, with an early console; like every variant it keeps the console of the boot before and a panic's record in the trees' ramoops region (`PSTORE_RAM`, `xz-common`); the region is fixed at 0x4d000000, 1 MiB, the same in every tree and reserved in loader B's own tree too, about 23 MiB below what B occupies (its page table, framebuffer, code, heap and stack, from about 0x4e700000 up, rewritten every boot) and above where B places a Linux payload (below 0x20000000), so a loader run between a crash and the read leaves it whole. Whether RAM keeps it across the warm and watchdog resets is measured by the first read on the unit. The recovery root was built by xzii (its [build profile](../../../../../xzii/docs/components/build/spec/README.md#recovery-profile-and-delivery), the record); zlktr-xz has its recovery plan as data and builds no recovery image yet (its `docs/board.md`, Supervisor) |
+| `recovery` | `xz-common`, `xz-recovery`, `xz-recovery-fit` | loader B | minimal recovery and debugging, with an early console; like every variant it keeps the console of the boot before and a panic's record in the trees' ramoops region (`PSTORE_RAM`, `xz-common`); the region is fixed at 0x4d000000, 1 MiB, the same in every tree and reserved in loader B's own tree too, about 23 MiB below what B occupies (its page table, framebuffer, code, heap and stack, from about 0x4e700000 up, rewritten every boot) and above where B places a Linux payload (below 0x20000000), so a loader run between a crash and the read leaves it whole. Whether RAM keeps it across the warm and watchdog resets is measured by the first read on the unit. The recovery root is produced by zlktr-xz. |
 
 Both loader copies on the unit are the same U-Boot 2026.10 build (xz-uboot `ebf48928`, 2026-11-22): it starts a FIT and passes its tree in `r2`, with no tags, no legacy image and no appended tree, so `xz-common.config` turns the tag support off (`ATAGS`, `ARM_APPENDED_DTB`, `ARM_ATAG_DTB_COMPAT` as `=n`). Stock loader A, which passed tags, is no longer on the unit (its bytes are kept in xz-uboot's captures for a restore); what was kept for it left with `kernel.stock-loader-removal`. Every variant
 resets 10 s after a panic or an oops, and keeps a watchdog the loader started alive until init
@@ -156,7 +156,7 @@ What the XZ tree describes, and the binding each part uses:
 | SD | `&usdhc3` | disabled: the board has no socket; the lines end at a debug header that is not fitted |
 
 Where each line and polarity comes from is in the tree's comments and in
-[the board's hardware reference](../../../../../xzii/docs/boards/xdj-xz/hardware.md). Four marks are used
+[board measurements](../notes/board-values.md). Four marks are used
 in the tree: `stock:` (the vendor's board file or driver), `manual:` (the service manual's
 schematics, by sheet), `firmware:` (a microcontroller's firmware, as
 [mculink's documents](../../mculink/spec/README.md) have it) and `unit:` (read or seen on the
@@ -330,7 +330,7 @@ refreshes until the program's first flip. The program now draws its first frame 
 set, which removes the last two refreshes. On key `7c90ab82b7b8` the reset is timed in the
 takeover's line: 9,110 us on the unit.
 
-Seen by the owner on the unit on key `7c90ab82b7b8` (2026-11-20): B's picture holds through the
+Observed on the unit on key `7c90ab82b7b8` (2026-11-20): B's picture holds through the
 download and the kernel's start and goes straight to the program's view, with no blank and no
 change of brightness, at the default level throughout.
 
@@ -377,14 +377,14 @@ the line at level 0.
 
 Until 2026-12-04 the tree had the table the other way up: level n a duty of n / 248, default
 159, which is the same waveform at the default and the wrong sense everywhere else. On the
-unit on 2026-11-20, on key `7c90ab82b7b8`, seen by the owner, a write of 200 where 159 stood, by
+unit on 2026-11-20, on key `7c90ab82b7b8`, visually confirmed, a write of 200 where 159 stood, by
 xzii's supervisor about a second into the boot, left the panel dimmer than at either level, with
 the PWM's registers exactly as set, and it stayed so until the backlight was switched fully off
 and on: that step was a rise of duty from 64 % to 81 %, near stock's setting 2. With the table as
 it is now a step while lit shows nothing of the kind. That write went
 with xzii, and nothing in zlktr-xz's supervisor, program or root writes the level.
 
-Seen on the unit on 2026-12-05 by the owner's eye, with the table as it is now: at levels 10,
+Seen on the unit on 2026-12-05 by visual inspection, with the table as it is now: at levels 10,
 20, 42, 89, 159 and 248 the light rises with the level, each step taking while lit; and from
 off (level 0, the enable line low for 3 s) the light comes back at once at the level asked,
 at 89 and at 248, with no flicker. So the enable line's single rising edge starts the LED
@@ -505,8 +505,6 @@ needs the utility fragment's stand-ins).
 
 ## Decisions
 
-Those taken across the system while the deck's project was xzii are in its
-[decisions.md](../../../../../xzii/docs/design/decisions.md), the record: the kernel as its own project, the appended tree, the NAND table, the PMIC on the first boot. Specific to this component:
 
 | Decision | Because |
 |---|---|
@@ -537,7 +535,7 @@ Those taken across the system while the deck's project was xzii are in its
 | Enabled in the tree and never exercised on the unit: the USB device side (no gadget configured, never plugged into a computer under our kernel), the second USB-A port and both ports' over-current lines, the watchdog (present; opening it starts it) | |
 | Time and the network, as the session clock's spec needs them stated (read from the built configuration and the unit, 2026-11-20): no RTC and nothing in the kernel sets the time, so the realtime clock starts at zero and keeps a fixed offset from the monotonic one; the clocksource is the SoC's GPT (`mxc_timer1`), the only one; cpufreq has the performance governor alone and CPU idle is off. The FEC's 1588 part is not built (`PTP_1588_CLOCK` off): no hardware packet stamps, software stamps only. The FEC's data interrupt's thread runs at FIFO 50 on CPU 0 (the second, its PPS interrupt, is requested by its 1588 code even with the clock not built, and stays idle), threaded NAPI off: over its budget NAPI spills to ksoftirqd/0, an ordinary thread. None of this is measured against a budget yet | `kernel.net-rt`, `kernel.lan-switch`, `kernel.usb-midi` |
 | The Ethernet switch is set up by the boot loader before our kernel starts, and our kernel does not talk to it or use its interrupt. Its reset has a pull-down, and the tree holds the line high by a hog, so the switch is out of reset whatever started the kernel ([board values](../notes/board-values.md), `gpio.lan_switch_reset`); a line the loader already raised does not move. Its registers are the loader's; whether a kernel started by kexec finds its registers still set up has not been looked at as a question (the network has worked after each kexec so far) | |
-| The PMIC's voltages under stock are the settings this kernel reads, except the two core rails, which stock moves with the CPU's speed (1.25 V at one reading against 1.375 V here); whether to scale them with the frequency here is open ([hardware](../../../../../xzii/docs/boards/xdj-xz/hardware.md#power-reset-and-the-power-switch)). The authentication chip on the PMIC's bus is not needed and has no driver; its address is not established (the 0x10 this row gave before has no source on record, and is the PMIC's own device id in xzii's reading) | `kernel.standby-clock` |
+| The PMIC's voltages under stock are the settings this kernel reads, except the two core rails, which stock moves with the CPU's speed (1.25 V at one reading against 1.375 V here); whether to scale them with the frequency here is open (hardware). The authentication chip on the PMIC's bus is not needed and has no driver; its address is not established (the 0x10 this row gave before has no source on record, and is the PMIC's own device id in xzii's reading) | `kernel.standby-clock` |
 | No clock device: `RTC_CLASS` is not configured, so the SoC's RTC node has no driver; the board keeps no time while off, so a clock would only count from each start | `kernel.cmdline` |
 | The USB-A hub: not looked at are what the six other registers stock writes at start are for (they are not needed for the hub to appear; port charging is one guess), the hub across a stick pulled and replaced, over-current on a port, and resume, which the kernel does not do yet | |
 | Under the fully pre-emptible kernel every interrupt handler is a thread at the kernel's default real-time priority (50), on any core: zlktr-xz's supervisor states the audio interrupt's (FIFO 85, core 3); the others keep the default | zlktr-xz's supervisor |

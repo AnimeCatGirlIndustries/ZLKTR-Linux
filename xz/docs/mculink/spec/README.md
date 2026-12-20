@@ -3,7 +3,7 @@
 ## Purpose
 
 The XZ has five microcontrollers that the SoC talks to over SPI
-([hardware](../../../../../xzii/docs/boards/xdj-xz/hardware.md), Panel buses on the schematic). Each is a
+(hardware, Panel buses on the schematic). Each is a
 separate device with its own job:
 
 | Name | Part | Job on the deck |
@@ -128,8 +128,7 @@ when, by its firmware's timing ([power-controller.md](power-controller.md#the-mu
 ### What the microcontrollers require
 
 From the stock program's traffic and our transfers on the unit. What each microcontroller
-does with a frame is in its own file ([the table above](#purpose)); the stock protocol as
-first read off the unit is in xzii's [panel protocol reference](../../../../../xzii/docs/boards/xdj-xz/panel-protocol.md) (the record).
+does with a frame is in its own file ([the table above](#purpose)).
 
 | Requirement | Why it is so |
 |---|---|
@@ -262,8 +261,7 @@ bounds, which the code enforces:
 
 Where it departs from the real-time rules its path keeps (the path from a device's interrupt to the
 record a reader takes: work bounded by a stated count, nothing allocated after the device binds,
-no lock and no wait, what differs between kinds a table of data; as xzii's
-[design guide](../../../../../xzii/docs/design/design-guide.md#real-time-code) stated them),
+no lock and no wait, what differs between kinds a table of data),
 with the task that removes each departure:
 
 | Departure | Why it is there | Task |

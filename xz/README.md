@@ -28,7 +28,7 @@ a change to them is made here and in the deck's project together.
 
 ## Building
 
-A build is named by a key over this branch's commit, the container's image ID and the
+A build is named by a key over the committed build inputs, the container's image ID and the
 variants, and is kept once in the store; `xzk build` runs `build.sh` under the `kernel-build`
 lease. The same inputs give the same bytes: no host, user, time or build count goes into the
 image, and `LOCALVERSION` is set, empty, so the release stays `7.3.4` past the tag.
@@ -53,7 +53,7 @@ and one `<variant>.tar.gz` a variant, on a tag `kernel-<first 12 hex digits of t
 build's commit. `xzk fetch` reads them by plain HTTPS, needing no login, so a machine that never
 built a kernel (a CI runner) gets the same checked store entry and `xzk path` works there too.
 
-The store is `$ZLKTR_BUILD_DIR/kernel`, in the build store every component shares:
+The store defaults to `build/kernel` beside the components. Set `ZLKTR_BUILD_DIR` to share a different build root. The kernel version comes from the committed Makefile even in shallow clones. Store layout
 
 - `<key>/manifest.json` and `<key>/<variant>/...`, with the files `build.sh` leaves: the seven every variant has
   (`store.KINDS`), and the further trees of utility (two) and recovery (two) (`store.VARIANT_KINDS`);

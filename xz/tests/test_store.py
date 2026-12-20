@@ -27,10 +27,9 @@ def source(tmp_path, monkeypatch):
     repo = tmp_path / 'xz-linux'
     repo.mkdir()
     subprocess.run(['git', 'init', '-q', '-b', 'xdj-xz/7.3', str(repo)], check=True)
-    (repo / 'Makefile').write_text('VERSION = 7\n')
+    (repo / 'Makefile').write_text('VERSION = 7\nPATCHLEVEL = 3\nSUBLEVEL = 4\nEXTRAVERSION =\n')
     subprocess.run(['git', '-C', str(repo), 'add', '-A'], check=True)
     subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'v7.3.4'], check=True)
-    subprocess.run(['git', '-C', str(repo), 'tag', 'v7.3.4'], check=True)
     monkeypatch.setattr(cli, 'SOURCE', repo)
     monkeypatch.setattr(store, 'STORE', tmp_path / 'store')
     monkeypatch.setattr(cli, 'image', lambda: 'sha256:' + 'a' * 64)
@@ -113,7 +112,7 @@ def test_the_utility_variant_alone_has_its_further_trees(source, monkeypatch, ca
         fake_build(out, variants, k, d)
         (Path(out) / 'utility' / 'imx6q-xdj-xz-diagnostic.dtb').unlink()
     monkeypatch.setattr(cli, 'run_build', without)
-    (cli.SOURCE / 'Makefile').write_text('VERSION = 9\n')
+    (cli.SOURCE / 'Makefile').write_text((cli.SOURCE / 'Makefile').read_text().replace('VERSION = 7', 'VERSION = 9'))
     subprocess.run(['git', '-C', str(cli.SOURCE), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'kernel'], check=True)
     assert cli.main(['build', '--variants', 'utility']) == 1 and 'left no imx6q-xdj-xz-diagnostic.dtb' in capsys.readouterr().err
 
@@ -177,3 +176,13 @@ def test_the_recovery_variant_alone_has_its_diagnostic_trees(source, capsys):
     names = {v: {a['path'].split('/', 1)[1] for a in record['variants'][v]['artifacts']} for v in ('recovery', 'release')}
     wanted = {'imx6q-xdj-xz-recovery-diagnostic.dtb', 'imx6q-xdj-xz-emu-recovery-diagnostic.dtb'}
     assert wanted <= names['recovery'] and not wanted & names['release']
+
+
+@pytest.mark.parametrize('value', [None, '', 'outputs with spaces', '/custom/store'])
+def test_build_directory_is_relative_to_workspace(value, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    if value is None:
+        monkeypatch.delenv('ZLKTR_BUILD_DIR', raising=False)
+    else:
+        monkeypatch.setenv('ZLKTR_BUILD_DIR', value)
+    assert store.build_directory() == Path(__file__).resolve().parents[3] / (value or 'build')

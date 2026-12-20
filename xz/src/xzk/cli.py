@@ -15,6 +15,7 @@ xz/build.sh is given VARIANTS and OUT, and writes OUT/<variant>/... and OUT/tool
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -66,6 +67,17 @@ def run_build(out, variants, build_key, digest):
         raise store.Refused(f'xz/build.sh failed (exit {done.returncode})')
 
 
+def upstream_version(commit):
+    """Read the committed kernel version even in a shallow checkout without tags."""
+    fields = dict(re.findall(r'^(VERSION|PATCHLEVEL|SUBLEVEL|EXTRAVERSION)[ \t]*=[ \t]*(.*)$',
+                             git('show', f'{commit}:Makefile'), re.MULTILINE))
+    try:
+        version = [str(int(fields[key])) for key in ('VERSION', 'PATCHLEVEL', 'SUBLEVEL')]
+    except (KeyError, ValueError) as error:
+        raise store.Refused('invalid kernel version in Makefile') from error
+    return 'v' + '.'.join(version) + fields.get('EXTRAVERSION', '').strip()
+
+
 def build(variants):
     if git('status', '--porcelain'):
         raise store.Refused('the checkout has changes: only a clean tree is built into the store')
@@ -75,12 +87,13 @@ def build(variants):
     if (store.STORE / build_key / 'manifest.json').is_file():
         store.link(commit, build_key)        # the same inputs at another commit: that commit names the build too
         return build_key, False
+    upstream = upstream_version(commit)
     store.STORE.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix=f'.{build_key[:12]}-', dir=store.STORE))
     try:
         run_build(out, variants, build_key, digest)
         record = store.manifest(out, build_key=build_key, commit=commit, tree=tree, branch=git('rev-parse', '--abbrev-ref', 'HEAD'),
-                                upstream=git('describe', '--tags', '--abbrev=0'), image=digest, variants=variants,
+                                upstream=upstream, image=digest, variants=variants,
                                 holder=os.environ.get('ZLKTR_HOLDER', 'unnamed'))
         store.publish(out, record)
     finally:
@@ -110,8 +123,6 @@ def main(argv=None):
     again = verbs.add_parser('reproduce', help="a build's output against the published builds of the same inputs")
     again.add_argument('out', help="build.sh's OUT directory")
     args = parser.parse_args(argv)
-    if args.verb != 'key' and store.STORE is None:
-        sys.exit('xzk: ZLKTR_BUILD_DIR is not set: the shared build store, whose kernel/ is this store')
     try:
         if args.verb == 'build':
             build_key, made = build(args.variants)

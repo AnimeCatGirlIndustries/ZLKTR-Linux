@@ -23,9 +23,13 @@ import re
 import shutil
 from pathlib import Path
 
-# The shared build store's directory, ZLKTR_BUILD_DIR, one name for every component; the kernel's
-# store is its kernel/. None when it is not set: a command that needs the store says so.
-STORE = Path(os.environ['ZLKTR_BUILD_DIR']) / 'kernel' if os.environ.get('ZLKTR_BUILD_DIR') else None
+
+def build_directory():
+    """Resolve from the umbrella even when called in a component directory."""
+    return Path(__file__).resolve().parents[4] / (os.environ.get('ZLKTR_BUILD_DIR') or 'build')
+
+
+STORE = build_directory() / 'kernel'
 VARIANTS = ('release', 'utility', 'recovery')
 # The output files every variant has, and their kinds (the kernel has no module support: nothing else).
 KINDS = {'zImage': 'kernel', 'config': 'kernel-config', 'System.map': 'system-map', 'version.txt': 'version',

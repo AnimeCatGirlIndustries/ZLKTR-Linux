@@ -416,11 +416,3 @@ state = "done"
 session = "linux"
 phase = "before-unit"
 estimate = 1
-
-[[task]]
-id = "kernel.umbrella-handover"
-session = "linux"
-title = "What the standalone kernel session left open at its retirement into the ZLKTR umbrella (2026-12-13), for the session that takes xz-linux there. (1) The kernel key to lock: 2f0e990a0419 (commit 4d88bdc5, release kernel-2f0e990a0419), 80 of 80 on zlktr-emu v20261210-1, every image byte-identical to b895ea0c, which both slots on the unit run; zlktr-xz moves its kernel.lock to it with its own sweep for the owner's no-evidence-paths rule. (2) zlktr-xz's CI (ci.yml, the line setting XZK_STORE to the workspace's kernel-store) becomes ZLKTR_BUILD_DIR set to the workspace's build directory in the same commit that moves kernel.lock to xz-linux 3efbfc53 or later: xzk reads only ZLKTR_BUILD_DIR since then (zlktr-xz told, 2026-12-12). (3) AGENTS.md: its paragraph on what is kept but never checked in still says documents point at the private store by path, the opposite of the owner's rule of 2026-12-12 (state a reading outright: its numbers, builds, date and who; never where its evidence is kept), and its stack table and lease paragraph give absolute checkout, store and xs paths (the store is now $ZLKTR_BUILD_DIR/kernel; in the umbrella, xs is the xzii-services submodule's). Rewrite once the owner confirms the rule directly. (4) Two branches parked with work not on xdj-xz/7.3, rebased onto 3efbfc53, local to the standalone checkout until pushed to zlktr (the owner's decision; the session's push was refused by its permissions): apfs 79278ec26663 (the APFS driver, built into release and utility) and trial/tdm 833654914474 (deck 1's link in TDM, with the codec's TDM frame, for the owner's later TDM move). (5) The unit checks of mculink.jog-standby and kernel.loader-handoff, both on the owner's word with the level down"
-state = "todo"
-phase = "bring-up"
-estimate = 1
