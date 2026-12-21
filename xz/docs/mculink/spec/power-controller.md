@@ -77,7 +77,7 @@ No byte reports the mute, the main supply, a fault or the controller's state. FW
 
 | State | Is | Leaves on |
 |---|---|---|
-| standby | the main supply off, the mute closed, the link off. After a power-down asked with the switch on, or a fault: the standby light lit (a fault: blinking every 125 ms) | the switch off then on; with the switch on, the second key |
+| standby | the main supply off, the mute closed, the link off: of the machine's rails only the three always-on ones stay (SM, the voltage table: 12 V, 5 V and 3.3 V "E"; every light, display, converter and processor rail off). After a power-down asked with the switch on, or a fault: the standby light lit (a fault: blinking every 125 ms) | the switch off then on; with the switch on, the second key |
 | starting | the supply on, the resets held about 0.34 s (FW, executed: `c7_back`, the supply back at 1326.9 ms and the resets released at 1667.5 ms after the switch), then released; the link armed | the resets released |
 | running, muted | the link answered; the mute closed. A 10 s timer runs, started 0.44 s after the resets' release | the timer out and the release requested (109 bit 0 in an accepted frame) |
 | running, release pending | a 2 s timer runs; byte 109 is no longer read | the timer: the mute opens |
@@ -114,7 +114,7 @@ it can do to the sound is the main supply and the resets.
 |---|---|---|
 | The switch goes off while running | reply byte 27 goes to 0, the lights are blanked, and the controller waits 100 s for `53`; then powers down by itself. With no frame ever received it powers down at once | FW; TR: the unit stayed up 81 s and went down on the last frame at 93 s |
 | The switch goes back on during that wait | the controller gives itself the power-down 3 to 4 ms after the switch goes on, whatever the SoC is doing: the mute low at 8 ms, the supply off and the SoC's and the panel's resets held at 318 ms, the supply back at 1.33 s, the resets released at 1.67 s; the machine runs again muted, from a hard reset with nothing unmounted. An off of 11 ms is enough: there is no debounce beyond the input scan | FW, executed (scenarios `c7_back` and `c7_flick`). Not tried on the unit |
-| `53` with the switch on | obeyed all the same: the machine powers down into standby with the standby light lit, and starts again on the second key or the switch off and on | FW. Not tried on the unit |
+| `53` with the switch on | obeyed all the same: the machine powers down into standby with the standby light lit, and starts again on the second key, pressed alone (the controller reads no other key in standby), or the switch off and on. This is the machine's standby: zlktr-xz's program asks it through the kernel's power-off | FW; FW, executed (`c5_on`: the supply off 318 ms after the frame, on again 10 ms after the key, the resets released 335 ms after that); TR (2026-12-20: the kernel's power-off with the switch on, the unit silent on the network after the last frame, and a cold start on the second key, the loader's mark 8.25 s before the kernel's clock) |
 | The second key while running | reported in reply byte 24; the controller does nothing of its own | FW |
 
 ## What the driver does with this
