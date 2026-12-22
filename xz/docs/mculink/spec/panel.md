@@ -75,7 +75,7 @@ entry to its update in this frame: bytes 0 to 11 are copied and that is all. FW.
 The stock host builds the frame every 20 units of its timer (INF: milliseconds) with the
 power controller's, and hands it to its driver, which polls by itself. HOST. On the unit its
 writes are about 97 ms apart and the frame is the same from the first to the last (TR:
-xzii's bench, 245 writes; stock's cold start, 2026-11-24).
+the archived deck project's bench, 245 writes; stock's cold start, 2026-11-24).
 
 ## The reply
 
@@ -91,7 +91,7 @@ xzii's bench, 245 writes; stock's cold start, 2026-11-24).
 | 18 to 19 | | zero | FW |
 
 So the three replies there are, whole, with their checks. The first two are both in the
-two traced stock starts (TR: xzii's `docs/components/bench/reference/stock-start-links.json`:
+two traced stock starts (TR: the archived deck project's `docs/components/bench/reference/stock-start-links.json`:
 the first for the first 20 transfers, the second for all the rest, no other); the third has
 not been seen:
 
@@ -232,7 +232,7 @@ and the kernel's case `link.panel-armed` asks both for 0 over 100 written frames
 
 | | One says | Another says |
 |---|---|---|
-| "Every reply seen at rest is the same" (zlktr-xz's links spec; xzii's bench: one distinct reply) | true at rest | FW, and TR (the two traced stock starts): the replies before the first accepted frame after a reset carry zeros in 0 to 11 |
+| "Every reply seen at rest is the same" (zlktr-xz's links spec; the archived deck project's bench: one distinct reply) | true at rest | FW, and TR (the two traced stock starts): the replies before the first accepted frame after a reset carry zeros in 0 to 11 |
 | The inventory (zlktr-xz's `firmware-inventory.md`): PANELM, "mixer controls and LEDs" | so it is | but none of them on the SoC's link, which that note leaves open ("the exact division of work") |
 
 ## Not known

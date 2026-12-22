@@ -24,7 +24,7 @@ tree's has to equal it, unless the pad is listed in FROM_UNIT or FROM_BOARD, whe
 has the value listed there. Where the stock table gives none the tree has to state one (never
 0x80000000) and keep the forced-input bit as the stock table has it; those values are the
 unit's, but for the pads in FROM_BOARD. The unit's values were held against its registers by
-xzii's unit_capture/registers/compare_dts.py (xzii is archived and read-only; the reader is to
+the archived deck project's unit_capture/registers/compare_dts.py (it is read-only; the reader is to
 come here as kernel.register-reader). The exit status says whether all of that holds.
 """
 import re, sys

@@ -231,9 +231,9 @@ override bits stay; a late `H_INTR` bit is acknowledged and ignored.
 ## What follows in this tree when the model exists
 
 Agreed with the kernel position as the shape of the change, to be proposed with the emulator's
-side and landed as one key with xzii's: the emulator's trees enable `sound`, the SSIs and the
+side and landed as one key with the archived deck project's: the emulator's trees enable `sound`, the SSIs and the
 audio mux only in the key in which the machine answers them; `SND_ALOOP` and what goes with it
-leave `xz-utility.config` in the same change, with xzii's capture helper moved off the loopback
+leave `xz-utility.config` in the same change, with the archived deck project's capture helper moved off the loopback
 card; the display-on emulator tree follows the emulator's tree.
 
 ## Not known

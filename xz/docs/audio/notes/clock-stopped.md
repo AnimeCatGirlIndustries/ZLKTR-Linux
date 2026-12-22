@@ -1,11 +1,11 @@
 # A link whose clock has stopped: why the program is told as it is
 
-Agreed with xzii's Audio/Deck position, whose deck threads were the users then (2026-11-20). Built:
+Agreed with the archived deck project's Audio/Deck position, whose deck threads were the users then (2026-11-20). Built:
 the rule itself is the spec's
 ([A link whose clock has stopped](../spec/README.md#a-link-whose-clock-has-stopped)), and this
 note keeps why it is that rule and what was not chosen. Task: `audio.clock-stopped`. The
 kernel's side came with the emulator's SSI model, which can stop a link's clock; the program's
-side was xzii's change after it (its main `7b2724ff`), which deleted what the program inferred.
+side was the archived deck project's change after it (its main `7b2724ff`), which deleted what the program inferred.
 The user now is zlktr-xz's program, which takes the same signal: a suspended stream is
 prepared again ([its audio.md](../../../../../zlktr-xz/docs/components/deck/spec/audio.md#what-the-device-says)).
 
@@ -16,7 +16,7 @@ restarting it, a fault), the SSI stops moving samples and no SDMA period interru
 stream stays `RUNNING` with its pointer standing still, and nothing told the program. A
 deck thread inferred it: its device gave no room for eight periods (23 ms at 128 frames), and
 none at a second look, and the deck gave its device up
-(xzii's `docs/components/deck/spec/audio.md`, Faults). What
+(the archived deck project's `docs/components/deck/spec/audio.md`, Faults). What
 Audio/Deck asked for: the waiter woken, a state and an error that are not an underrun's, the
 time stated, and a way back when the clock returns.
 
@@ -55,7 +55,7 @@ and stops.
 
 | Question | Answer |
 |---|---|
-| Before the emulator's SSI model, or with it | with it: a signal the emulator cannot produce is code its check never runs, and two ways of knowing would stand for good. The program's inference and its second look were deleted by xzii's change that takes the signal |
+| Before the emulator's SSI model, or with it | with it: a signal the emulator cannot produce is code its check never runs, and two ways of knowing would stand for good. The program's inference and its second look were deleted by the archived deck project's change that takes the signal |
 | Eight of the stream's own periods, or a fixed time | the stream's periods; a fixed time is wrong for one of the program's two builds whichever is picked |
 | After `ESTRPIPE` | the deck prepares and retries by itself, once a second: a DSP its microcontroller restarted is the case that comes back |
 | Is `tstamp` enough to state the time | yes; no count |

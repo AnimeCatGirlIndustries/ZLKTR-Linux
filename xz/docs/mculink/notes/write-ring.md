@@ -1,7 +1,7 @@
 # The written side of a node: the driver's counter and check, and a mapped ring
 
-A change to the node's contract with the deck's program, agreed with xzii's Mixer and
-Audio/Deck positions while xzii was the deck's project, and asked for by the owner (2026-11-19).
+A change to the node's contract with the deck's program, agreed with the archived deck project's Mixer and
+Audio/Deck positions while the archived deck project was the deck's, and asked for by the owner (2026-11-19).
 Built (2026-12-06) without the ring: the counter and the check are the driver's, as "The
 contract" below has them (`mculink.tx-fields`); the link's counts are the node's `stats`
 attribute on every variant, and its counter its `counter` attribute (the
@@ -30,7 +30,7 @@ anything.
 ## What stock's wire shows
 
 From both traced starts (2026-11-16, 2026-11-17; about 111,000 transfers a gated link each),
-bytes in the driver's order; the record is xzii's
+bytes in the driver's order; the record is the archived deck project's
 `docs/components/bench/reference/stock-start-links.json`, made by its
 `unit_capture/bus_trace/analyze.py`.
 

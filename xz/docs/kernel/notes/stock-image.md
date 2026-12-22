@@ -9,7 +9,7 @@ Stock loader A is no longer on the unit and the modern loader takes no legacy im
 stock system as shipped is not bootable there without restoring the captured loader. A 3.0
 kernel reaches the unit two ways: the loader's FIT at power-on or reset, and kexec from a
 running kernel of ours. This plan is how, and what is still to measure under the stock program.
-Agreed in outline with linux, xzii - Orchestrator, uboot, zlktr-services and emu on 2026-11-21;
+Agreed in outline with linux, the archived deck project's orchestrator, uboot, zlktr-services and emu on 2026-11-21;
 reworked for the new loader with uboot on 2026-11-22.
 
 ## What exists
@@ -119,7 +119,7 @@ go to zlktr-xz's coordinator, which hands them on.
 | 3 | The root: the watchdog step on the shim's word; the tools the measurements need | the same | the watchdog step done; the tools exist for the rows above |
 | 4 | On the emulator, the unit's own path: ROM reset, the modern loader as primary in both copies, its DHCP and TFTP of the stock FIT, no typed commands. A hardware breakpoint at 0x12002000 (the zImage's first instruction) for `r0` to `r2` and the list at 0x10000100; then the whole start, with the kernel time of the root's first step, the console, the machine's list of addresses it has no model for and the switch's counters; and the loader's `IOMUXC` read at its prompt. Then kexec on the machine, once `stock-load` is on main | uboot's harness (its stock case); emu corrects the machine | the registers and list as designed; the start reaches SSH or stops at a named lack of the machine |
 | 5 | On the unit, the first load of a stock image: by kexec from recovery or utility (nothing selected, nothing written; a power cycle returns to the selected image), or at a power cycle with the stock FIT selected. Each load the owner's word, under the unit lease, the outputs' level down for the first start | no checkout | the image answers by name; the log read |
-| 6 | The register comparison: pads, clocks, the analogue block, the PMIC, the switch, read under the stock kernel started by the loader, against the captures taken under the factory system before 2026-11-22; by a reader that does not depend on the kernel it runs on, so linux runs it on our kernel in the same sitting (`kernel.loader-handoff`) | the reader of xzii's archived `unit_capture/registers`, brought here (`kernel.register-reader`); results in [board values](board-values.md) | the differences listed; the shim gains writes only for those that matter |
+| 6 | The register comparison: pads, clocks, the analogue block, the PMIC, the switch, read under the stock kernel started by the loader, against the captures taken under the factory system before 2026-11-22; by a reader that does not depend on the kernel it runs on, so linux runs it on our kernel in the same sitting (`kernel.loader-handoff`) | the reader of the archived deck project's archived `unit_capture/registers`, brought here (`kernel.register-reader`); results in [board values](board-values.md) | the differences listed; the shim gains writes only for those that matter |
 | 7 | The measurements above, each by its route | each position's documents | each row has a result or a reason |
 | 8 | The documents: services' stock README, this note removed, the kernel spec's line on who starts what, `kernel.stock-image` done | each project | |
 

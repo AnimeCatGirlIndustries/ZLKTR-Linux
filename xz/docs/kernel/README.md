@@ -10,7 +10,7 @@ the deck's device trees in `arch/arm/boot/dts/nxp/imx/`, the configuration fragm
 | Notes | [notes/](notes/) |
 | Tasks and state | [status.toml](status.toml) |
 
-Links to the other projects' documents (zlktr-xz, xz-emu, xz-uboot, zlktr-services, and xzii's
+Links to the other projects' documents (zlktr-xz, xz-emu, xz-uboot, zlktr-services, and the archived deck project's
 as the record) are relative to their checkouts beside this one.
 
 ## Tasks
@@ -30,5 +30,5 @@ Each component's `status.toml` (kernel, [audio](../audio/status.toml),
 | `estimate` | working days, 1 when not given |
 
 A task id of another component (`bench.`, `supervisor.`, `emulator.`, `deck.`) names one of
-xzii's tasks, archived with it at `bfd982e7`: the record of what was planned there. zlktr-xz
+the archived deck project's tasks, archived with it at `bfd982e7`: the record of what was planned there. zlktr-xz
 keeps no task ids; what is open there is a row of its `docs/board.md`.

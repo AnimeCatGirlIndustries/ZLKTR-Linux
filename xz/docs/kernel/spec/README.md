@@ -104,7 +104,7 @@ bytes. Three things hold that, and a change to any of them is a change of key:
 
 | What | Where | Why |
 |---|---|---|
-| The kernel's build user and host (`xzii`), build count (1) and timestamp (the epoch) are fixed | `xz/build.sh` | the version line reads the same from every build |
+| The kernel's build user and host (`zlktr`), build count (1) and timestamp (the epoch) are fixed | `xz/build.sh` | the version line reads the same from every build |
 | `LOCALVERSION` is set, empty | `xz/build.sh` | past the `v7.3.4` tag the kernel would add `+` to the release; it stays `7.3.4` |
 | The container is Debian 13.7 with packages from a dated snapshot (`SNAPSHOT` in the Dockerfile): gcc 14.2.0-19, binutils 2.44-3, Zig 0.17.1 | `xz/kbuild.Dockerfile` | another snapshot is another compiler. The compiler's version line is recorded in the manifest and must be the same in every variant |
 
@@ -188,7 +188,7 @@ stock table is in the `.dts` with the same macro and:
 | The stock table | The tree |
 |---|---|
 | gives a value | has the same value, unless the pad is in the tool's `FROM_UNIT` or `FROM_BOARD` table, where the tree has the value listed there |
-| gives none | states a value, with the forced-input bit as the stock table has it. The value is the unit's register, unless the pad is in `FROM_BOARD` (a pull set to agree with the board's own pull or the line's meaning, the tree having the value listed there). The unit's values are those xzii's archived `unit_capture/registers/compare_dts.py` held the built tree against (to come here with its reader: `kernel.register-reader`) ([board values](../notes/board-values.md#pads-and-gpio)) |
+| gives none | states a value, with the forced-input bit as the stock table has it. The value is the unit's register, unless the pad is in `FROM_BOARD` (a pull set to agree with the board's own pull or the line's meaning, the tree having the value listed there). The unit's values are those the archived deck project's archived `unit_capture/registers/compare_dts.py` held the built tree against (to come here with its reader: `kernel.register-reader`) ([board values](../notes/board-values.md#pads-and-gpio)) |
 
 A pad the tree names that is in no stock table also has to state a value.
 
@@ -272,7 +272,7 @@ only what a tree cannot know:
 | `/bootstage`: B's boot-stage records, below | none: no driver binds it, and it stays readable under `/proc/device-tree`. The kernel must not reset the SNVS low-power counter the records are joined to: `RTC_CLASS` is off, so no driver touches it | a clock driver (`kernel.cmdline`'s gap) has to keep the counter running |
 | `SRC_GPR10` bit 30 cleared early in B | the recovery trees' `reboot-mode` sets it for a named `secondary` restart | |
 
-`/bootstage`, as xz-uboot states it (xzii's boot-time probe, archived, read it and joined the
+`/bootstage`, as xz-uboot states it (the archived deck project's boot-time probe, archived, read it and joined the
 counter to `CLOCK_MONOTONIC`; zlktr-xz has no reader of it):
 
 | Property | Is |
@@ -314,7 +314,7 @@ simpledrm's card gone, exactly one reset at the program's first mode set, frames
 after it), first passed on key `af718bc9b3ab`.
 
 On the unit (2026-11-20, B's hand-over build, the utility variant of key `dca9316cdad0`, read by
-xz-uboot and xzii's Display/GPU from the running kernel):
+xz-uboot and the archived deck project's Display/GPU from the running kernel):
 
 | Kernel time | What |
 |---|---|
@@ -379,11 +379,11 @@ the line at level 0.
 Until 2026-12-04 the tree had the table the other way up: level n a duty of n / 248, default
 159, which is the same waveform at the default and the wrong sense everywhere else. On the
 unit on 2026-11-20, on key `7c90ab82b7b8`, visually confirmed, a write of 200 where 159 stood, by
-xzii's supervisor about a second into the boot, left the panel dimmer than at either level, with
+the archived deck project's supervisor about a second into the boot, left the panel dimmer than at either level, with
 the PWM's registers exactly as set, and it stayed so until the backlight was switched fully off
 and on: that step was a rise of duty from 64 % to 81 %, near stock's setting 2. With the table as
 it is now a step while lit shows nothing of the kind. That write went
-with xzii, and nothing in zlktr-xz's supervisor, program or root writes the level.
+with the archived deck project, and nothing in zlktr-xz's supervisor, program or root writes the level.
 
 Seen on the unit on 2026-12-05 by visual inspection, with the table as it is now: at levels 10,
 20, 42, 89, 159 and 248 the light rises with the level, each step taking while lit; and from
@@ -471,7 +471,7 @@ the emulator's whole check; it is not in either variant.
 | Release kernel | 2,465,528 bytes (`zImage`, xz) without module support (2,743,768 with it, on key `7c90ab82b7b8`) | a build of this branch, not yet a key |
 | Utility kernel | 3,750,056 bytes (the probing) | the same build |
 | Recovery kernel | 1,649,696 bytes (`recovery`) | the same build |
-| A NAND kernel slot | 10 MiB, and that is the stock NAND kernel partitions' size only: loader B's TFTP route takes a FIT to about 35 MB unchanged (uboot, 2026-11-21), so the size binds only when a kernel is kept in NAND, and repartitioning then is the owner's decision. The utility FIT on key `af718bc9b3ab` was 10,404,696 bytes (the kernel 3,750,056, xzii's utility root 6,606,315, the tree and the FIT's own), 81 KB under; on key `781726468ef7` the utility kernel is 3,616,664 bytes (no FAT, HFS+, FUSE, loopback card or virtio display driver) and the FIT, with `fsck.exfat` in its root, is 83,268 bytes under (the Orchestrator's figure): less than one 128 KiB erase block, so no room for a bad block. Where the utility kernel has slack, measured on that key (utility zImage 3,616,664 bytes; release 2,374,784): without the function tracer and dynamic ftrace 3,263,160 (353,504 less); also without all symbols in kallsyms and the embedded configuration 3,111,224 (505,440 less). Neither is removed: the tracing positions decide when the size binds. The recovery FIT is 6.27 MB. A utility or release image kept in NAND needs a smaller root, larger slots with a reserve, or both; a faster-unpacking kernel (LZ4, about 1.3 MB larger) makes it worse | xz-uboot's suites, 2026-11-20 |
+| A NAND kernel slot | 10 MiB, and that is the stock NAND kernel partitions' size only: loader B's TFTP route takes a FIT to about 35 MB unchanged (uboot, 2026-11-21), so the size binds only when a kernel is kept in NAND, and repartitioning then is the owner's decision. The utility FIT on key `af718bc9b3ab` was 10,404,696 bytes (the kernel 3,750,056, the archived deck project's utility root 6,606,315, the tree and the FIT's own), 81 KB under; on key `781726468ef7` the utility kernel is 3,616,664 bytes (no FAT, HFS+, FUSE, loopback card or virtio display driver) and the FIT, with `fsck.exfat` in its root, is 83,268 bytes under (the Orchestrator's figure): less than one 128 KiB erase block, so no room for a bad block. Where the utility kernel has slack, measured on that key (utility zImage 3,616,664 bytes; release 2,374,784): without the function tracer and dynamic ftrace 3,263,160 (353,504 less); also without all symbols in kallsyms and the embedded configuration 3,111,224 (505,440 less). Neither is removed: the tracing positions decide when the size binds. The recovery FIT is 6.27 MB. A utility or release image kept in NAND needs a smaller root, larger slots with a reserve, or both; a faster-unpacking kernel (LZ4, about 1.3 MB larger) makes it worse | xz-uboot's suites, 2026-11-20 |
 | Full build, release and utility | about 5 minutes on 8 cores with a warm compiler cache | observed |
 
 What the choices cost, each measured on the release kernel by changing that one thing (on an
@@ -498,7 +498,7 @@ The fully pre-emptible kernel costs 4 KB over the pre-emptible one.
 | `xz/drivers.py` at the build, its `drivers.json` read by the emulator case `drivers.release` | the release kernel holds a driver for each of the 100 devices the deck's tree enables, or the device is listed with why it needs none |
 | The kernel's emulator cases, `uv run --project xz xzemu KEY` ([emu-cases](../notes/emu-cases.md)): a key's utility and recovery kernels on xz-emu's machine with a test root built here | on key `d69f3a776058`, 2026-12-05, against xz-emu `1a48cc9`, 70 of 71 passed: the boot on the tree's own command line, every enabled device bound or listed, the PMIC's rails, every variant's configuration, NAND and its correction and faults (UBI marks a failing block bad and keeps the data), fuses, temperature, the graphics supply's domain, timers on the isolated core, every interrupt thread on the interrupts' processors, tracing, the watchdog's reset, a panic's restart in 10 s, both power-offs, the recovery kernel's console kept in ramoops, the display's mode set, a frame a refresh under a flipping client, a flip's event against the IPU's ready bits (at rest, with its thread kept from running, and after the interrupt was off), the backlight's levels, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. Failed: `boot.log-clean`, five lines at warning or above (`kernel.log-warnings`) |
 | `xz/pads.py --check`, run twice on `imx6q-xdj-xz.dts`: once for the XZ table (`mx6q_xdj_pads_rev8`, the default) and once for the NAND table (`mx6q_gpmi_nand_pads`) | each pad of both tables is in the tree. Its summary line, 2026-12-05: the XZ table's 182 pads are 31 with the stock table's value, 138 that the stock table leaves to the boot loader stated with the unit's, 2 with the unit's where it differs from the stock table (`FROM_UNIT`) and 11 with the pull the board asks for (`FROM_BOARD`), 0 differing; the NAND table's 15 pads all have the stock table's value |
-| xzii's archived `unit_capture/registers/compare_dts.py`, with the registers read off a unit (to come here: `kernel.register-reader`) | the built tree's mux mode, input select and pad value equal the unit's on all 189 pins of enabled devices; none is left alone |
+| the archived deck project's archived `unit_capture/registers/compare_dts.py`, with the registers read off a unit (to come here: `kernel.register-reader`) | the built tree's mux mode, input select and pad value equal the unit's on all 189 pins of enabled devices; none is left alone |
 | On the unit, by probes run from RAM | SDMA on its ROM scripts (the SDMA and SPI changes): no warning or error line; SDMA holds transmit and receive for each SSI and no ECSPI holds a channel; both DSP links take silence, alone and together from two real-time threads, with no underrun and one SDMA interrupt a period. Every enabled device has its driver, with no deferred device. The log is not free of lines at warning level or above, as an earlier reading with a `dmesg` option this busybox lacks had it: twelve were read on key `a897c633fe69` (`kernel.log-warnings`). With the tree's policy words, core 3 is isolated and without a tick and every device interrupt is on cores 0 and 1. The twelve key LEDs are the keys the tree names. The touch controller reports raw X, Y and pressure 0 to 4095, X running right to left and Y top to bottom, about every 7 ms while touched, matching the stock program's reads. The TUSB4020B driver releases the USB-A hub at start, and the hub and a stick behind it appear with nothing run. The vblank change: the flip event's sequence rises by one a flip, and a refresh is 16.24 ms with the LVDS clock from the video PLL |
 
 Not covered anywhere: the release kernel (it is built, and nothing boots it: the emulator
@@ -536,7 +536,7 @@ needs the utility fragment's stand-ins).
 | Enabled in the tree and never exercised on the unit: the USB device side (no gadget configured, never plugged into a computer under our kernel), the second USB-A port and both ports' over-current lines, the watchdog (present; opening it starts it) | |
 | Time and the network, as the session clock's spec needs them stated (read from the built configuration and the unit, 2026-11-20): no RTC and nothing in the kernel sets the time, so the realtime clock starts at zero and keeps a fixed offset from the monotonic one; the clocksource is the SoC's GPT (`mxc_timer1`), the only one; cpufreq has the performance governor alone and CPU idle is off. The FEC's 1588 part is not built (`PTP_1588_CLOCK` off): no hardware packet stamps, software stamps only. The FEC's data interrupt's thread runs at FIFO 50 on CPU 0 (the second, its PPS interrupt, is requested by its 1588 code even with the clock not built, and stays idle), threaded NAPI off: over its budget NAPI spills to ksoftirqd/0, an ordinary thread. None of this is measured against a budget yet | `kernel.net-rt`, `kernel.lan-switch`, `kernel.usb-midi` |
 | The Ethernet switch is set up by the boot loader before our kernel starts, and our kernel does not talk to it or use its interrupt. Its reset has a pull-down, and the tree holds the line high by a hog, so the switch is out of reset whatever started the kernel ([board values](../notes/board-values.md), `gpio.lan_switch_reset`); a line the loader already raised does not move. Its registers are the loader's; whether a kernel started by kexec finds its registers still set up has not been looked at as a question (the network has worked after each kexec so far) | |
-| The PMIC's voltages under stock are the settings this kernel reads, except the two core rails, which stock moves with the CPU's speed (1.25 V at one reading against 1.375 V here); whether to scale them with the frequency here is open (hardware). The authentication chip on the PMIC's bus is not needed and has no driver; its address is not established (the 0x10 this row gave before has no source on record, and is the PMIC's own device id in xzii's reading) | none: no lower clock is planned, standby being the power controller's ([mculink](../../mculink/status.toml), `mculink.standby`) |
+| The PMIC's voltages under stock are the settings this kernel reads, except the two core rails, which stock moves with the CPU's speed (1.25 V at one reading against 1.375 V here); whether to scale them with the frequency here is open (hardware). The authentication chip on the PMIC's bus is not needed and has no driver; its address is not established (the 0x10 this row gave before has no source on record, and is the PMIC's own device id in the archived deck project's reading) | none: no lower clock is planned, standby being the power controller's ([mculink](../../mculink/status.toml), `mculink.standby`) |
 | No clock device: `RTC_CLASS` is not configured, so the SoC's RTC node has no driver; the board keeps no time while off, so a clock would only count from each start | `kernel.cmdline` |
 | The USB-A hub: not looked at are what the six other registers stock writes at start are for (they are not needed for the hub to appear; port charging is one guess), the hub across a stick pulled and replaced, over-current on a port, and resume, which the kernel does not do yet | |
 | Under the fully pre-emptible kernel every interrupt handler is a thread at the kernel's default real-time priority (50), on any core: zlktr-xz's supervisor states the audio interrupt's (FIFO 85, core 3); the others keep the default | zlktr-xz's supervisor |

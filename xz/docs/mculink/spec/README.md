@@ -143,7 +143,7 @@ does with a frame is in its own file ([the table above](#purpose)).
 ### Stock's link timing
 
 The reference, measured from two captures of stock, every transfer logged
-(112 s of a cold start, 2026-11-24; the mixer's crossfader curve changed, xzii's bench, 2026-11-16).
+(112 s of a cold start, 2026-11-24; the mixer's crossfader curve changed, the archived deck project's bench, 2026-11-16).
 Stock's driver (`arch/arm/mach-mx6/subucom_spi_rdy.c` and `subucom_spi.c` of the stock 3.0.101
 tree) paces every link by a timer re-armed before each transfer, its period set by the program:
 1 ms for the mixer and the jogs, 2 ms for bus 3. It waits on a ready line by polling it (busy
@@ -325,7 +325,7 @@ Linux 7.3.4 for 32-bit ARM with Zig 0.17.1:
 | Stack | the Zig functions use at most 36 bytes of frame; the largest frames are in `dev.c`, 308 bytes in read and 272 in write (a record or a frame on the stack), against the kernel's 8 KiB |
 | Memory | no allocation in Zig: the state of all eight possible devices is static, about 142 KiB of `.bss` |
 | Unwind tables | the object still carries a small `.ARM.exidx` section despite `-fno-unwind-tables`; the kernel is built with `ARM_UNWIND` and accepts it |
-| Runs | built in, binds to the five microcontrollers and transfers in the emulator (zlktr-xz's `test-deck` on the key its `kernel.lock` names; xzii's whole check before it) and on the unit ([the table of kinds](#the-table-of-kinds)) |
+| Runs | built in, binds to the five microcontrollers and transfers in the emulator (zlktr-xz's `test-deck` on the key its `kernel.lock` names; the archived deck project's whole check before it) and on the unit ([the table of kinds](#the-table-of-kinds)) |
 
 Not verified: behaviour under memory pressure or with the kernel's debugging options (lock
 checking, KASAN) on.

@@ -19,7 +19,7 @@ Where each statement comes from is marked:
 | FW | the RT jog firmware, read statically on 2026-12-05, by the kernel position. It builds on zlktr-xz's review of 2026-11-24 (branch `review/firmware-inventory-20261124`, `docs/components/deck/notes/controller-protocol-fields.md`) |
 | HOST | the stock host program (1.26), read statically: by the kernel position with the firmware; zlktr-xz's review; and its reading of the reply, 2026-11-25 |
 | SM | the service manual, RRV4699, the jog boards' sheets (the SH board's: that the RT board keeps its nets is INF) |
-| TR | a trace or a sitting, named where used. "the stock starts": xzii's `docs/components/bench/reference/stock-start-links.json` (two starts) and stock's cold start of 2026-11-24; "the cue capture": the jog display capture of 2026-11-18 |
+| TR | a trace or a sitting, named where used. "the stock starts": the archived deck project's `docs/components/bench/reference/stock-start-links.json` (two starts) and stock's cold start of 2026-11-24; "the cue capture": the jog display capture of 2026-11-18 |
 | INF | inferred; the reason is given |
 | NK | not known |
 
@@ -114,7 +114,7 @@ first. HOST.
 | `2d` | 1, `UiSetJogCuePoint` | the cue points' list: a reference time (4 bytes), a count, then entries of 5 bytes (a flag or index, a time) | only when its 58 bytes change | HOST; FW |
 | `3f` | 2, `UiSetJogHotCuePoint` | the current hot cues: the track's whole time (4 bytes), then eight entries of 6 bytes (state 0, 1 or 2; a colour's index; a time) | only on a change | HOST; FW |
 | `30` | 3, `UiSetJogMemoryHotCuePoint` | the memory's hot cues, in the same layout | only on a change | HOST; FW |
-| `2c` | 4, `UiSetJogSummeryWave` | the waveform strip, in fragments | when the host has a new one | HOST; TR (xzii's bench) |
+| `2c` | 4, `UiSetJogSummeryWave` | the waveform strip, in fragments | when the host has a new one | HOST; TR (the archived deck project's bench) |
 | `33` | 5, `UiSetJogArtwork` | the artwork, in fragments | when the host has a new one | HOST; TR |
 
 For every kind but the status, 14 to 15 is the fragment's number from 1 and 16 to 17 the
@@ -122,7 +122,7 @@ count, both low byte first, and 18 to 75 are 58 bytes of data (HOST; FW; TR). Th
 kinds (`2d`, `30`, `3f`) are refused with a number or a count above 1. A time of four bytes
 is minutes, seconds, then milliseconds low byte first (FW). The host's clearing call
 (`clrJogGuiData`) sends one fragment of zeros of a kind; for the strip, with a first data
-byte of `80` (HOST). The strip's columns and the artwork's JPEG are as xzii's panel
+byte of `80` (HOST). The strip's columns and the artwork's JPEG are as the archived deck project's panel
 protocol reference has them from captures; their builders in the host were not read again.
 
 A `2d` whose count is above ten overruns the jog's own storage: the firmware reads on by the
@@ -313,10 +313,10 @@ a period in 1.92 us ticks for two counts, `ffff` when the last edge is 55.6 ms o
 | Kinds `2d`, `30`, `3f` after a track is loaded | the host reading above: on a change only | TR, the left jog's load capture (2026-11-17, `jog-left-heat-01`; zlktr-xz's links line, 2026-12-05): from the load on, stock sends `2d`, `30`, `3f`, `21` in a repeating cycle, each with a new sequence number, all zeros, and still does 20 s later. The two captures with none are a deck with nothing loaded or at rest. Not reconciled: whether the host's "change" is raised every round while a track is loaded, or the reading missed a path. zlktr-xz's sender keeps its rounds until it is |
 | Status byte 21 bit 4, "no tempo BPM" | the host reading: set when there is no tempo BPM | TR: set in every capture (`5e`, `de`, `fe`), a loaded track at 83 BPM included. The bit means something else or is set for another reason: not known. zlktr-xz keeps it set as captured |
 | Status 34 | zlktr-xz's spec: the BPM's hundredths as two digits | HOST, FW, TR: the whole part's high bits and a tenths digit |
-| Status 46 to 49 | xzii's reference, zlktr-xz's spec: a second playhead | HOST, FW: the slip time, used only with slip on |
+| Status 46 to 49 | the archived deck project's reference, zlktr-xz's spec: a second playhead | HOST, FW: the slip time, used only with slip on |
 | Status 15 bit 1 | zlktr-xz's spec: toggles about every quarter second | HOST: the on-air blink, 500 ms. The capture's rate was not measured again |
 | Header 4's low nibble | HOST: the brightness less one, 0 to 15 | FW: only 2 and 3 are full, all else half |
-| The jog's chip | xzii's hardware note: SH7269 (this spec's README now says the RT variant on this unit) | the unit is set for the RT image and reports its version |
+| The jog's chip | the archived deck project's hardware note: SH7269 (this spec's README now says the RT variant on this unit) | the unit is set for the RT image and reports its version |
 | The wheel's counts a turn | zlktr-xz's first value, 7,000, from quarter turns by hand | HOST: 6,480; zlktr-xz's controls spec now has 6,480. Not measured |
 
 ## Not known

@@ -56,7 +56,7 @@ meaning.
 | 1 bits 4, 3 | the two arguments of `setPortState(int, int)` | | used only in test mode: the test code sent to the panel becomes 3 (bit 4) or 4 (bit 3). The factory port test's | FW-M; HOST |
 | 1 bits 2 to 0 | the test pattern's number (`setTestPattern`) | | in test mode, sent to the panel as its test code when under 3; echoed in reply byte 1 | FW; HOST |
 | 2 bits 7, 6 | the state of the host's key `0x4103`, channel 2, channel 1 | | with byte 1 bit 7 or 6: the channel CUE keys are locked (presses dropped, their lights held on) | FW-M; HOST. Which key `0x4103` is: NK |
-| 4 bit 0 | equalizer curve (`getCurrentEqualizerCurve_`) | 0 EQUALIZER, 1 ISOLATOR | a DSP parameter; also, set, makes "all three EQ knobs down" turn a channel's on-air flag off | FW-M; HOST; TR (xzii's bench, 2026-11-16) |
+| 4 bit 0 | equalizer curve (`getCurrentEqualizerCurve_`) | 0 EQUALIZER, 1 ISOLATOR | a DSP parameter; also, set, makes "all three EQ knobs down" turn a channel's on-air flag off | FW-M; HOST; TR (the archived deck project's bench, 2026-11-16) |
 | 4 bit 1 | master equalizer (`getCurrentMasterEq_`) | 0 MASTER OUT, 1 MASTER OUT and BOOTH | a DSP parameter | FW-M; HOST; TR |
 | 4 bit 2 | peak limiter (`isCurrentPeakLimterOn_`) | 1 on | a DSP parameter | FW-M; HOST; TR |
 | 4 bit 3 | microphone out to booth (`isCurrentMicOutToBoothOn_`) | 1 on; set in stock's frame at rest | a DSP parameter | FW-M; HOST |
@@ -139,7 +139,7 @@ stop" alone, as zlktr-xz's links spec has them.
 
 ## The traced stock starts against this
 
-Two stock starts with nothing touched (TR: xzii's
+Two stock starts with nothing touched (TR: the archived deck project's
 `docs/components/bench/reference/stock-start-links.json`, 2026-11-16 and 2026-11-17; about
 110,000 replies each, every check passing, five distinct replies, the same five in both):
 

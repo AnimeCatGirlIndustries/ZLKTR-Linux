@@ -1,13 +1,13 @@
 # Board values: what U-Boot, the kernel and the emulator have to agree on
 
-Working notes begun in xzii for its `build.board-data` (a board description that every
-configuration was to be generated from; xzii's branch `emulator-boot-fuses-power`), kept here
+Working notes begun in the archived deck project for its `build.board-data` (a board description that every
+configuration was to be generated from; the archived deck project's branch `emulator-boot-fuses-power`), kept here
 for the values. One row per value: its name (dotted by block), the value with its unit, where it comes from, who
 consumes it, and whether ours differs from the stock system's and why. Blocks are in the
 order of the memory map.
 
 "unit" as a source means the registers read off the running unit on 2026-11-14, stock
-firmware 1.25, by xzii's bench
+firmware 1.25, by the archived deck project's bench
 ([how they were read](#how-they-were-read)).
 Nothing that identifies the unit is here: no Ethernet address, serial number, unique ID or
 key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock one leaves),
@@ -64,7 +64,7 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 
 | Name | Value | Source | Consumers | Ours |
 |---|---|---|---|---|
-| `pads.*` (189 pins of the devices the tree enables) | mux mode and input select: the tree equals the unit on every one | unit, compared with the built tree by xzii's `unit_capture/registers/compare_dts.py` (archived; `kernel.register-reader` brings it here) | dts, tests | same |
+| `pads.*` (189 pins of the devices the tree enables) | mux mode and input select: the tree equals the unit on every one | unit, compared with the built tree by the archived deck project's `unit_capture/registers/compare_dts.py` (archived; `kernel.register-reader` brings it here) | dts, tests | same |
 | `pads.i2c3_scl`, `pads.i2c3_sda` | pad control 0x1f8b1 on both, with the input path forced on | unit. The stock table says 0x1b8b1 for SCL and leaves SDA to the boot loader | dts | the tree follows the unit and states both |
 | `pads.stated` | the stock table gives no pad control for 147 of its 182 pads (145 of them among the 189 in use) and leaves them as the boot loader set them. The unit has: `0x1b0b0` on 95, `0xb0b1` on 31, `0x1b030` on 8, `0x13030` on 4, `0x30` on 4 (`DISP0_DAT14` to `DISP0_DAT17`), `0x130b0` on 3, `0x100b1` on 1, `0x88` on 1 | unit | uboot, dts | the tree states each one, so it does not depend on which boot loader ran (the owner's decision, 2026-11-14); the unit's value on all but the nine in `pads.pulls_from_board` |
 | `pads.pulls_from_board` | pads whose pull the unit (the stock loader) or the stock table sets against the board: the four ECSPI1 pads (`EIM_D16` to `D19`, 0x1b0b0, the 100k pull-up on) where MAIN 8/15 says "Config: GPIO, Pull Down" with 4.7k to ground (R1507); `ERP_REQ` and `ERP_WRITE` (0x1b0b0) against their 4.7k pull-downs; `ERP_CONT` and `PNL_CONT` (0x1b0b0), high-active inputs of the microcontrollers whose pull-downs are not fitted, so the pull-up held them asserted; `PNL_REQ` (0x1b0b0), high active with no pull on the board, so it read asserted while the panel's microcontroller is in reset; the jogs' ready lines `xRDY2` and `xRDY1` (stock table 0x100b1, no pull), low when ready with no pull on the main board, so a jog in reset left them floating | service manual, MAIN 1/15, 7/15, 8/15; the mculink spec for what each level means | dts | the first nine pull down (0x130b0), the two ready lines pull up (0x1b0b1), everything else in each value kept; `xz/pads.py` lists the eleven (`FROM_BOARD`). Not yet seen on the unit (`kernel.dts-unit-checks`) |
@@ -118,7 +118,7 @@ key. Consumers: `uboot` (a boot loader of ours, or the model of what the stock o
 | `display.refresh_hz` | 61.576 (30 MHz / 928 / 525), the rate measured on the panel | derived | program, emulator | same. The emulator's stand-in runs at 75 (`emulator.display`) |
 | `display.lvds` | channel 0 from IPU1's interface 0, 18-bit, SPWG mapping, vertical sync active low. `GPR2` 0x201, `GPR3` 0. On the board: a clock and three data pairs on CN103, "JEIDA 24bpp data mapping, RGB 3 x 6 bit, the 2 least significant bits not used", which on three pairs is the 18-bit format JEIDA and SPWG share | unit; service manual, MAIN 1/15 | dts, emulator | same |
 | `gpu.cores` | 3D at `0x00130000` (interrupt 41 in the stock numbering), 2D at `0x00134000` (42), vector at `0x02204000` (43); core clock 156 MHz | unit (Galcore's parameters) | dts, emulator | same addresses; the vector core is off in ours |
-| `gpu.identity` | 3D: GC2000 revision `0x5108`. 2D: GC320 revision `0x5007`. Vector: GC355 revision `0x1215`. Feature words as xz-emu's `machine/vivante.c` declares them | unit, as the kernel's etnaviv driver reads them there; the stock driver records the same at its start, and the etnaviv project's record of the i.MX6 Quad says the same, word for word | emulator, program | the 2D stand-in reports the 2D core's words. Not read: the raw limit registers, the chip date and time, the idle and control registers (`kernel.unit-controller-registers`). The GC320's words are declared in xz-emu's `machine/vivante.c`; xzii's archived `tests/e2e/emulator/cases/gfx_probe.py` declared them a second time |
+| `gpu.identity` | 3D: GC2000 revision `0x5108`. 2D: GC320 revision `0x5007`. Vector: GC355 revision `0x1215`. Feature words as xz-emu's `machine/vivante.c` declares them | unit, as the kernel's etnaviv driver reads them there; the stock driver records the same at its start, and the etnaviv project's record of the i.MX6 Quad says the same, word for word | emulator, program | the 2D stand-in reports the 2D core's words. Not read: the raw limit registers, the chip date and time, the idle and control registers (`kernel.unit-controller-registers`). The GC320's words are declared in xz-emu's `machine/vivante.c`; the archived deck project's archived `tests/e2e/emulator/cases/gfx_probe.py` declared them a second time |
 | `display.stock_presentation_hz` | 30.9: the stock program presents on every second refresh | unit (the IPU sync interrupt's rate) | program | ours targets every refresh |
 | `ipu.buffer_take` | a ready display buffer is taken 0.48 ms after its channel's end-of-frame interrupt, in the blanking: the ready bit cleared and the current buffer changed in one step (468 to 485 us after the flip event's time); a commit inside that time is taken in the same blanking | unit (channel 23's bits read through `/dev/mem` around flip events, 2026-12-05; kernel spec, Page flips) | emulator, program, tests | the emulator's `IPU_TAKE_NS`, 480,000 (xz-emu `1a48cc9`); the driver looks at none of it |
 
@@ -145,7 +145,7 @@ These rows are from the schematic, read by the kernel position on 2026-12-05.
 | `pmic.control` | `PWRON` from the SoC's `PMIC_ON_REQ` (100 ohm, 10k to `V+3R0VSNVS`); `STANDBY` from `PMIC_STBY_REQ`; `RESETBMCU` to the SoC's `POR_B`; `INTB` is `PMIC_xINT`, bank 7 line 13 | service manual, MAIN 3/15, 6/15, 9/15 | dts | the interrupt is the tree's |
 | `pmic.rails` | `SW1A/B` `V+1R375CORE`: `VDDARM_IN`. `SW1C` `V+1R375SOC`: `VDDSOC_IN`. `SW2` `V+3R3D`: the board's 3.3 V. `SW3A/B` `V+1R5DDR`: the memory and its pads. `SWBST` `V+5_USBVBUS`: the SoC's two VBUS pins (`usb.otg.vbus`). `VSNVS` `V+3R0VSNVS`: `VDD_SNVS_IN`. `VREFDDR` `V+0R75MVREF`. `VGEN5` `V+2R8VHIGH`: `VDDHIGH_IN` | service manual, MAIN 3/15, 4/15, 11/15 | dts | `regulator-always-on`, each: nothing in the tree claims them (the SoC's own regulators are not given them as `vin-supply`) |
 | `pmic.rails_unused` | `SW4`: no inductor, the feedback pin open. `VGEN1` to `VGEN4`: a test point each, the output capacitor not fitted. `VGEN6` (`V+3R3_STBY`): a test point | service manual, MAIN 3/15; the names appear on no other sheet | dts | not always-on: Linux switches the five LDOs off after start; `SW4` stays as programmed (the driver has no off switch for a buck here). On the emulator the case `pmic.unused-off` holds it. On the unit, 2026-12-05, key `c011bf6b`: by kexec the five were off when read at 89 s after start, and through the loader by a warm restart off again when read at 53 s; the links, sound, the network, the USB-A hub and the flash volumes unchanged ([emu-cases](emu-cases.md#on-key-c011bf6b)) |
-| `pmic.settings` | under stock: SW1AB and SW1C 1.25 V at the reading (moved with the CPU's speed), SW2 3.3 V, SW3 1.5 V, SW4 3.15 V, SWBST 5.0 V, VSNVS 3.0 V, VGEN1 and 2 1.5 V, VGEN3 2.5 V, VGEN4 1.8 V, VGEN5 3.0 V (the net is named for 2.8 V), VGEN6 3.3 V; every rail enabled | unit, xzii's reading of 2026-11-16 (hardware) | dts | the voltages are left as found; the core rails stay at 1.375 V |
+| `pmic.settings` | under stock: SW1AB and SW1C 1.25 V at the reading (moved with the CPU's speed), SW2 3.3 V, SW3 1.5 V, SW4 3.15 V, SWBST 5.0 V, VSNVS 3.0 V, VGEN1 and 2 1.5 V, VGEN3 2.5 V, VGEN4 1.8 V, VGEN5 3.0 V (the net is named for 2.8 V), VGEN6 3.3 V; every rail enabled | unit, the archived deck project's reading of 2026-11-16 (hardware) | dts | the voltages are left as found; the core rails stay at 1.375 V |
 | `soc.reset_pins` | `POR_B`: the PMIC's `RESETBMCU` and, through Q1401, the power controller's `ERP_IMX_POR`. `ONOFF`: a test point. The watchdog's output pad (`SD1_DAT3`, `IMX_xWDOG`): a test point. `TAMPER`: 10k to `V+3R0VSNVS`. 24 MHz and 32.768 kHz crystals | service manual, MAIN 7/15, 9/15 | dts, config | a restart is the SoC's own warm reset; nothing on the board follows the watchdog |
 | `auth.reset` | the authentication IC (IC1101) is on I2C2; its reset, `AUTH_xRST` on bank 1 line 2, is active low with 10k to ground at the chip. Its address is not read | service manual, MAIN 6/15 | dts | left alone: the chip stays in reset. Stock drives the line low |
 
@@ -174,7 +174,7 @@ These rows are from the schematic, read by the kernel position on 2026-12-05.
 
 Done on with the stock firmware 1.25 running, read-only throughout: 1058
 registers in 30 blocks, the non-secret fuse words, and the boot ROM. What they say, value by
-value, is in this file. The tools below are xzii's, in its `unit_capture/registers/` as
+value, is in this file. The tools below are the archived deck project's, in its `unit_capture/registers/` as
 archived at `bfd982e7` (the record; `kernel.register-reader` brings them here), and the paths
 are relative to that tree.
 

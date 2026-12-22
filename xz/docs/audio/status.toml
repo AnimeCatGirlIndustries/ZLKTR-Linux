@@ -1,6 +1,6 @@
 # audio: tasks and their state. The fields, and what another component's task id names, are
 # in xz/docs/kernel/README.md, Tasks. The three kernel.* ids are kept as they were when the
-# tasks lived in the kernel's file: xzii's archived documents name them.
+# tasks lived in the kernel's file: the archived deck project's documents name them.
 owner = "linux-audio"
 summary = "The deck's sound card: the SSI links to the mixer DSP, its codec driver, and the card's contract with the program."
 
@@ -20,7 +20,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.first-sound"
-title = "A tone reaches the master output on the unit: a 440 Hz tone from the deck's program is out at master and headphones (xzii's record, 2026-11-20, heard by the owner). The links carried it all along (audio spec: each deck's tone read back from the record output); the silence was the power controller's analogue mute, released when the program asks the link driver to open the outputs (mculink's outputs call), which puts stock's settled frame on that microcontroller's link"
+title = "A tone reaches the master output on the unit: a 440 Hz tone from the deck's program is out at master and headphones (the archived deck project's record, 2026-11-20, heard by the owner). The links carried it all along (audio spec: each deck's tone read back from the record output); the silence was the power controller's analogue mute, released when the program asks the link driver to open the outputs (mculink's outputs call), which puts stock's settled frame on that microcontroller's link"
 state = "done"
 phase = "bring-up"
 estimate = 3
@@ -35,7 +35,7 @@ estimate = 2
 
 [[task]]
 id = "audio.wake-path"
-title = "The period interrupt to a deck thread running, measured on the unit (audio spec, The wake from the device) at the release build's 128 frames, four periods and two, with idle decks and with one, four and eight lanes a deck playing, on a shared core and with a core a deck: about 55 to 60 us at the median whatever plays; the worst as shipped 687 us with decks playing and 945 us with a stick read; 207 us with the interrupt on core 3 above the deck threads and a core a deck. It decided the interrupt's core and priority (the supervisor sets them) and showed two periods a buffer within reach. Not measured, named in the spec: runs of minutes; eight lanes with a slider off its hold after xzii's lane change; a traced two-period run on the shared core at the new lane cost"
+title = "The period interrupt to a deck thread running, measured on the unit (audio spec, The wake from the device) at the release build's 128 frames, four periods and two, with idle decks and with one, four and eight lanes a deck playing, on a shared core and with a core a deck: about 55 to 60 us at the median whatever plays; the worst as shipped 687 us with decks playing and 945 us with a stick read; 207 us with the interrupt on core 3 above the deck threads and a core a deck. It decided the interrupt's core and priority (the supervisor sets them) and showed two periods a buffer within reach. Not measured, named in the spec: runs of minutes; eight lanes with a slider off its hold after the archived deck project's lane change; a traced two-period run on the shared core at the new lane cost"
 state = "done"
 phase = "bring-up"
 needs = ["audio.codec"]
@@ -43,7 +43,7 @@ estimate = 3
 
 [[task]]
 id = "audio.clock-stopped"
-title = "A link whose clock has stopped is told to the program (audio spec, A link whose clock has stopped; why it is this signal: notes/clock-stopped.md, agreed with xzii's Audio/Deck): the codec driver watches each running stream's pointer, makes the stream SUSPENDED after eight periods without a period interrupt, its caller is told ESTRPIPE and PREPARE brings it back. In the emulator (2026-11-20, key 69cd70ed3166): both decks' playback and the record capture, the retries, the way back, one log line an event, an underrun still EPIPE. xzii's program takes the signal since its main 7b2724ff (kernel key 781726468ef7) and no longer infers a stopped clock. On the unit (2026-11-22, key 781726468ef7, xzii's main 883a6465): each deck's link stopped by an audio mux write and given back, the kernel's line and the program's, its retries and its return, a blocked capture reader told ESTRPIPE, no underrun"
+title = "A link whose clock has stopped is told to the program (audio spec, A link whose clock has stopped; why it is this signal: notes/clock-stopped.md, agreed with the archived deck project's Audio/Deck): the codec driver watches each running stream's pointer, makes the stream SUSPENDED after eight periods without a period interrupt, its caller is told ESTRPIPE and PREPARE brings it back. In the emulator (2026-11-20, key 69cd70ed3166): both decks' playback and the record capture, the retries, the way back, one log line an event, an underrun still EPIPE. the archived deck project's program takes the signal since its main 7b2724ff (kernel key 781726468ef7) and no longer infers a stopped clock. On the unit (2026-11-22, key 781726468ef7, the archived deck project's main 883a6465): each deck's link stopped by an audio mux write and given back, the kernel's line and the program's, its retries and its return, a blocked capture reader told ESTRPIPE, no underrun"
 state = "done"
 phase = "instrument"
 needs = ["audio.ssi-model"]
@@ -51,7 +51,7 @@ estimate = 3
 
 [[task]]
 id = "audio.ssi-model"
-title = "The real card in the emulator: xz-emu's machine models the SSIs, the audio mux and SDMA (from notes/ssi-model.md), this tree's emulator tree turns the card on and the loopback card has left the utility kernel (key c64586d01592). xzii's check reads the far end's capture in its place: one whole emulator check on that key, xzii audio-ssi-capture at 472ec498, 2026-11-21: 321 passed, none failed, exit 0. Handed over to xzii's Orchestrator"
+title = "The real card in the emulator: xz-emu's machine models the SSIs, the audio mux and SDMA (from notes/ssi-model.md), this tree's emulator tree turns the card on and the loopback card has left the utility kernel (key c64586d01592). the archived deck project's check reads the far end's capture in its place: one whole emulator check on that key, the archived deck project's audio-ssi-capture at 472ec498, 2026-11-21: 321 passed, none failed, exit 0. Handed over to the archived deck project's Orchestrator"
 state = "done"
 phase = "instrument"
 needs = ["audio.codec"]

@@ -263,14 +263,14 @@ estimate = 2
 
 [[task]]
 id = "kernel.display-handoff"
-title = "The display from loader B to Linux without a dark interval (kernel spec, The display from loader B): written with xz-uboot and xzii's Display/GPU. Shown on the unit: 2026-11-20 (the picture held by eye; the takeover's reset 9,110 us) and 2026-12-05, a restart through the installed loader 386283b6 into key 488803d9aad8's utility: the PLL kept, simpledrm on the loader's framebuffer at 0.294 s, the IPU's display kept at 0.296 s, the takeover at the program's mode set at 1.768 s with a reset of 8,419 us, and by the owner's eye no dark interval and no change of brightness"
+title = "The display from loader B to Linux without a dark interval (kernel spec, The display from loader B): written with xz-uboot and the archived deck project's Display/GPU. Shown on the unit: 2026-11-20 (the picture held by eye; the takeover's reset 9,110 us) and 2026-12-05, a restart through the installed loader 386283b6 into key 488803d9aad8's utility: the PLL kept, simpledrm on the loader's framebuffer at 0.294 s, the IPU's display kept at 0.296 s, the takeover at the program's mode set at 1.768 s with a reset of 8,419 us, and by the owner's eye no dark interval and no change of brightness"
 state = "done"
 phase = "bring-up"
 estimate = 3
 
 [[task]]
 id = "kernel.stock-loader-removal"
-title = "What was kept for stock loader A went together: xz-stock-loader.config (tags, the appended tree) out of release and deleted, the recovery-stock variant, MTD_CMDLINE_PARTS=n's old reason and the duplicate isolcpus warning. Both loader copies on the unit are the modern loader since 2026-11-22 (xz-uboot ebf48928: FIT only, tree in r2, no tags); xzii stopped building legacy packages and recovery-stock first (xzii 80dd9195). Store entries keep their recovery-stock files (key af718bc9's for uboot's emulator bootstrap until it moves)"
+title = "What was kept for stock loader A went together: xz-stock-loader.config (tags, the appended tree) out of release and deleted, the recovery-stock variant, MTD_CMDLINE_PARTS=n's old reason and the duplicate isolcpus warning. Both loader copies on the unit are the modern loader since 2026-11-22 (xz-uboot ebf48928: FIT only, tree in r2, no tags); the archived deck project stopped building legacy packages and recovery-stock first (its `80dd9195`). Store entries keep their recovery-stock files (key af718bc9's for uboot's emulator bootstrap until it moves)"
 state = "done"
 phase = "instrument"
 estimate = 1
@@ -284,7 +284,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.console-lag"
-title = "A record in the kernel's log reaching the serial console late: seen once in the emulator (xzii's Runtime/Supervisor, 2026-11-20), the last of eight lines written to /dev/kmsg in 50 ms printed 90 s after the other seven, when the next console activity came, while the deck program ran its real-time threads on cores 2 and 3. Find whether the console's printing thread misses a wake or is kept off a processor, on this fully pre-emptible kernel with core 3 isolated and without a tick; a kernel warning before a reset would be lost the same way"
+title = "A record in the kernel's log reaching the serial console late: seen once in the emulator (the archived deck project's Runtime/Supervisor, 2026-11-20), the last of eight lines written to /dev/kmsg in 50 ms printed 90 s after the other seven, when the next console activity came, while the deck program ran its real-time threads on cores 2 and 3. Find whether the console's printing thread misses a wake or is kept off a processor, on this fully pre-emptible kernel with core 3 isolated and without a tick; a kernel warning before a reset would be lost the same way"
 state = "todo"
 phase = "bring-up"
 estimate = 2
@@ -305,7 +305,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.usb-midi"
-title = "USB MIDI exercised, never yet run on this kernel: the gadget's MIDI function (configfs, which nothing in zlktr-xz configures yet; xzii's supervisor.gadget was to) and a class-compliant device on a host port, each giving a raw MIDI node; the raw MIDI framing mode verified on both (each read carrying the driver's stamp on the monotonic clock); and USB_DUMMY_HCD in the utility variant so the emulator's check sees the gadget through a host controller inside the kernel (a seam with the emulator check that drives it and emu, agreed before it lands). Wanted when zlktr-xz builds its MIDI clock (its board, Not built)"
+title = "USB MIDI exercised, never yet run on this kernel: the gadget's MIDI function (configfs, which nothing in zlktr-xz configures yet; the archived deck project's supervisor.gadget was to) and a class-compliant device on a host port, each giving a raw MIDI node; the raw MIDI framing mode verified on both (each read carrying the driver's stamp on the monotonic clock); and USB_DUMMY_HCD in the utility variant so the emulator's check sees the gadget through a host controller inside the kernel (a seam with the emulator check that drives it and emu, agreed before it lands). Wanted when zlktr-xz builds its MIDI clock (its board, Not built)"
 state = "todo"
 phase = "bring-up"
 estimate = 3
@@ -341,7 +341,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.register-reader"
-title = "The register reader for the hand-over comparison (kernel.loader-handoff, notes/stock-image.md step 6): xzii's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; tried under our kernel first, then put on zlktr-services' sitting list to run under stock and under ours started by the loader"
+title = "The register reader for the hand-over comparison (kernel.loader-handoff, notes/stock-image.md step 6): the archived deck project's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; tried under our kernel first, then put on zlktr-services' sitting list to run under stock and under ours started by the loader"
 state = "todo"
 session = "linux"
 phase = "instrument"

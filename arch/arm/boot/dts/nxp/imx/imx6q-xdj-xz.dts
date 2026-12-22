@@ -868,7 +868,7 @@
  * TSC2007 (stock kernel: "tsc2007 2-0048" bound, ti_tsc=1), not the AKM AK4187 the
  * manual's LCDB board shows. Plate resistance, largest accepted touch resistance and
  * sampling period are the stock driver's:
- * xzii's docs/boards/xdj-xz/stock-software.md#the-stock-touch-driver (the record).
+ * the archived deck project's docs/boards/xdj-xz/stock-software.md#the-stock-touch-driver (the record).
  * manual (MAIN 1/15, 6/15): TCP_SCL and TCP_SDA cross to the display board on CN103, "fast
  * mode, 345 kHz", pulled up there and not on the main board; TCP_xINT (gpio4_14) has a 2.2k
  * pull-up on the main board.
