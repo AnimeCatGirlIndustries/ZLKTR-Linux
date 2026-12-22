@@ -56,6 +56,20 @@ comes back to the loader.
 
 Every variant has kexec, for starting the next kernel from a running one (zlktr-services' `xs load`: [packaging.md](../../../../../zlktr-services/docs/packaging.md#clean-handoff)). A kexec is not a power-on: the boot ROM and the loader do not run, and the devices are handed over as the previous kernel left them. On an SMP ARM kernel Kconfig allows kexec only with suspend support (`SUSPEND`, which brings `PM_SLEEP_SMP` and `HOTPLUG_CPU`), so every variant builds with it only as kexec's dependency (`xz-common.config`). A release image on the flash therefore takes a trial image over SSH, with no use of the network's boot path. Nothing uses suspend: the deck does not suspend (zlktr-xz's [supervisor, How a run ends](../../../../../zlktr-xz/docs/components/supervisor/spec/README.md#how-a-run-ends): with the power switch off the power controller takes the supply).
 
+What kexec brought into the release variant, by its configuration compared whole against the
+build before it (store keys `2f0e990a…` and `5673a1b1…`): thirteen symbols added, none removed
+or changed (`KEXEC`, `KEXEC_CORE`, `ARCH_SUPPORTS_KEXEC`, `HOTPLUG_CPU`, `HOTPLUG_CORE_SYNC`,
+`HOTPLUG_CORE_SYNC_DEAD`, `GENERIC_IRQ_MIGRATION`, `SUSPEND`, `SUSPEND_FREEZER`, `PM_SLEEP`,
+`PM_SLEEP_SMP`, `PM_GENERIC_DOMAINS_SLEEP`, `CPU_PM`). No idle, frequency, tick, RCU, isolation
+or scheduler symbol differs. The utility variant has had all thirteen throughout, and every
+timing figure in these documents, on the emulator and on the unit, was taken on a utility
+image. Two things follow for the release variant:
+
+| | |
+|---|---|
+| Not measured | the audio period's wake on the isolated core on the unit under a release kernel with these symbols. It is read when that kernel is first in a unit's slot, as the audio spec measures it |
+| Present and unguarded | `/sys/power/state` and each CPU's `online` file. Nothing in the deck's root writes them; a write by hand suspends the SoC or takes a core offline, and neither the kernel nor the supervisor refuses it |
+
 The two cannot drift apart: the utility image is the release image plus the utility fragment,
 and the utility fragment adds drivers and inspection only.
 
