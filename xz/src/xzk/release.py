@@ -91,7 +91,7 @@ def fetch(build_key, store_dir=None):
             shutil.rmtree(work, ignore_errors=True)
 
 
-def publish(name, remote='zlktr', source=None):
+def publish(name, remote='origin', source=None):
     """The store build `name` (key or commit) as a GitHub release; returns the tag. Every variant is
     checked against its manifest first. The tag is pushed to `remote`; `gh` makes the release."""
     entry = store.resolve(name)
