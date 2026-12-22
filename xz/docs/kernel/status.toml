@@ -227,7 +227,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.tree-cmdline"
-title = "Each tree owns its whole command line in /chosen/bootargs and relies on no word a loader adds but xzii.source; stdout-path, /memory and fec's fixed-link stay; no reset-gpios on GPIO4_IO31 (the LAN hub's reset) unless Linux also makes the hub's two Ext0 MDIO writes, which loader B does after a reset"
+title = "Each tree owns its whole command line in /chosen/bootargs and relies on no word a loader adds but zlktr.source; stdout-path, /memory and fec's fixed-link stay; no reset-gpios on GPIO4_IO31 (the LAN hub's reset) unless Linux also makes the hub's two Ext0 MDIO writes, which loader B does after a reset"
 state = "done"
 phase = "bring-up"
 needs = ["kernel.stock-loader-fragment"]
@@ -256,7 +256,7 @@ estimate = 1
 
 [[task]]
 id = "kernel.loader-handoff"
-title = "What loader B hands over, held to xz-uboot's commit: the watchdog and the ramoops range once committed there, xz-uboot's specs naming a store key, the utility and release variants started through B as a FIT on the unit. The Ethernet address: settled (2026-12-06, with xz-uboot): one owner, the tree's local-mac-address on &fec, which B writes from the CRC-checked ethaddr in env on every start through it (shown on the unit: present in the release's tree from nand-a). Done since: xzii-services writes local-mac-address into every tree its kexec hands over (352f524) and zlktr-xz's supervisor no longer sets the address (22ee467); on the emulator, kernel b895ea0c, two kexec loads (utility d9d2fd12, then recovery 142f668e, then recovery) each kept the property and eth0's addr_assign_type 0 (xzii-services, 2026-12-11); on the unit, the release from flash shows addr_assign_type 0 (2026-12-11). Left: on the unit, the owner's word and the level down first, one kexec into utility root d9d2fd12 and a second load: no 'Invalid MAC address' line and addr_assign_type 0 after each"
+title = "What loader B hands over, held to xz-uboot's commit: the watchdog and the ramoops range once committed there, xz-uboot's specs naming a store key, the utility and release variants started through B as a FIT on the unit. The Ethernet address: settled (2026-12-06, with xz-uboot): one owner, the tree's local-mac-address on &fec, which B writes from the CRC-checked ethaddr in env on every start through it (shown on the unit: present in the release's tree from nand-a). Done since: zlktr-services writes local-mac-address into every tree its kexec hands over (352f524) and zlktr-xz's supervisor no longer sets the address (22ee467); on the emulator, kernel b895ea0c, two kexec loads (utility d9d2fd12, then recovery 142f668e, then recovery) each kept the property and eth0's addr_assign_type 0 (zlktr-services, 2026-12-11); on the unit, the release from flash shows addr_assign_type 0 (2026-12-11). Left: on the unit, the owner's word and the level down first, one kexec into utility root d9d2fd12 and a second load: no 'Invalid MAC address' line and addr_assign_type 0 after each"
 state = "todo"
 phase = "bring-up"
 estimate = 2
@@ -312,7 +312,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.stock-image"
-title = "The stock 3.0.101 kernel started by the modern loader's FIT at power-on or reset and by kexec from recovery or utility, behind a shim that turns the tree it is handed into the tags a 3.0 kernel needs (notes/stock-image.md; the build is xzii-services' stock/, nothing of the store or a key changes). Start sequences by a power cycle into it: cold for the microcontrollers, through our loader for the SoC. What the kernel position reads under it: kernel.unit-controller-registers, kernel.key-led-levels, kernel.lan-switch, the USB-A hub's six other registers, the touch controller's reports around a release, and for mculink the power controller's first exchange, the second key and stock's switch-off"
+title = "The stock 3.0.101 kernel started by the modern loader's FIT at power-on or reset and by kexec from recovery or utility, behind a shim that turns the tree it is handed into the tags a 3.0 kernel needs (notes/stock-image.md; the build is zlktr-services' stock/, nothing of the store or a key changes). Start sequences by a power cycle into it: cold for the microcontrollers, through our loader for the SoC. What the kernel position reads under it: kernel.unit-controller-registers, kernel.key-led-levels, kernel.lan-switch, the USB-A hub's six other registers, the touch controller's reports around a release, and for mculink the power controller's first exchange, the second key and stock's switch-off"
 state = "todo"
 phase = "instrument"
 estimate = 3
@@ -341,7 +341,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.register-reader"
-title = "The register reader for the hand-over comparison (kernel.loader-handoff, notes/stock-image.md step 6): xzii's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; tried under our kernel first, then put on xzii-services' sitting list to run under stock and under ours started by the loader"
+title = "The register reader for the hand-over comparison (kernel.loader-handoff, notes/stock-image.md step 6): xzii's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; tried under our kernel first, then put on zlktr-services' sitting list to run under stock and under ours started by the loader"
 state = "todo"
 session = "linux"
 phase = "instrument"
@@ -364,7 +364,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.flash-root"
-title = "The root on the deck's own NAND (notes/flash-root.md): one ubi partition from 25 to 255 MiB, volumes system (read-only root), config and data; the release kernel mounting ubi0:system and running the supervisor. Done: the layout agreed and built (UBI and UBIFS in every variant), the emulator, and on the unit the partition laid out and the volumes mounted (rollout stages 1 to 3, 2026-12-05, the owner's word; the flash read whole before and after: only `ubi` changed, notes/flash-root.md). Left: the release kernel started from kernel_a on the unit, which is the rollout's slot stage, on the owner's word in uboot's session; system updates by xs flashroot update (xzii-services 75d3ea0), which keeps config and data"
+title = "The root on the deck's own NAND (notes/flash-root.md): one ubi partition from 25 to 255 MiB, volumes system (read-only root), config and data; the release kernel mounting ubi0:system and running the supervisor. Done: the layout agreed and built (UBI and UBIFS in every variant), the emulator, and on the unit the partition laid out and the volumes mounted (rollout stages 1 to 3, 2026-12-05, the owner's word; the flash read whole before and after: only `ubi` changed, notes/flash-root.md). Left: the release kernel started from kernel_a on the unit, which is the rollout's slot stage, on the owner's word in uboot's session; system updates by xs flashroot update (zlktr-services 75d3ea0), which keeps config and data"
 state = "todo"
 session = "linux"
 phase = "before-unit"

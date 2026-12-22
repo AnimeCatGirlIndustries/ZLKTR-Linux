@@ -113,7 +113,7 @@ What the loader adds is set out in the kernel spec's [What loader B hands
 over](kernel/spec/README.md#what-loader-b-hands-over). In short: the root image's range, when
 there is a RAM root; the Ethernet address; the same `/memory` the tree states; a running
 watchdog; the framebuffer node when its picture is on the panel (its hand-over build only); its
-boot-stage records; and one command-line word, `xzii.source=` (where the image came from).
+boot-stage records; and one command-line word, `zlktr.source=` (where the image came from).
 
 The recovery trees are the deck's tree or the emulator's with `xz-recovery.dtsi`. It turns off
 every microcontroller but the power controller: ECSPI2, 3 and 5, and the panel's node on ECSPI4.
@@ -288,7 +288,7 @@ scans the partition. The variants differ in what they attach at boot:
 
 The volumes proposed, and laid out on the emulator, are `system` (64 MiB, the read-only root),
 `config` (8 MiB, the system's configuration) and `data` (the rest). The kernel does not create
-them. Laying out a unit's partition is a verb of xzii-services (`xs flashroot`), which starts by
+them. Laying out a unit's partition is a verb of zlktr-services (`xs flashroot`), which starts by
 erasing the whole partition, because stock's data is in it. The supervisor, which zlktr-xz owns,
 mounts `config` and `data`. The utility image's boot attach over the unit's stock flash,
 measured on the emulator, was refused by UBI and left the chip unchanged.
@@ -315,7 +315,7 @@ uv run --project xz xzk path KEY|COMMIT VARIANT # the variant's directory, after
 the SHA-256 of three things known before anything is built. They are the commit's file listing
 (each file with its content hash) without the tooling, the container image's ID, and the sorted
 list of variants. If the key is already in the store, nothing is built. Otherwise it runs
-`build.sh` under xzii-services' `kernel-build` lease, with the source mounted read-only, into a
+`build.sh` under zlktr-services' `kernel-build` lease, with the source mounted read-only, into a
 temporary directory in the store. That directory becomes `<key>` once the manifest is written,
 and an entry is never changed afterwards.
 
@@ -341,7 +341,7 @@ kernel's own `dtc`, and runs `xz/drivers.py`. That tool checks that every device
 tree enables has a driver in the image, without booting it, and writes `drivers.json`. Last,
 the compiler must be the same in every variant.
 
-The same inputs give the same bytes. `build.sh` fixes the build user and host (`xzii`), the
+The same inputs give the same bytes. `build.sh` fixes the build user and host (`zlktr`), the
 build count (1) and the timestamp (the epoch), and sets `LOCALVERSION` empty so the release
 stays `7.3.4`. The common fragment turns off `LOCALVERSION_AUTO`. No build path reaches the
 image.
@@ -351,7 +351,7 @@ image.
 | Variant | Fragments | Trees built | Started by |
 |---|---|---|---|
 | release | `xz-common`, `xz` | the deck's and the emulator's | the loader, from a FIT |
-| utility | `xz-common`, `xz`, `xz-utility` | the same with `XZ_UTILITY`, and the two diagnostic trees | the loader, or by kexec from a running kernel (xzii-services' `xs load`) |
+| utility | `xz-common`, `xz`, `xz-utility` | the same with `XZ_UTILITY`, and the two diagnostic trees | the loader, or by kexec from a running kernel (zlktr-services' `xs load`) |
 | recovery | `xz-common`, `xz-recovery`, `xz-recovery-fit` | the two recovery trees, under the same output names, and the two recovery diagnostic trees | loader B |
 
 `xz-common` is what every variant has. It covers the SoC and its timers, the watchdog kept

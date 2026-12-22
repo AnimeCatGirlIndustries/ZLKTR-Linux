@@ -42,7 +42,7 @@ EMU_STORE = store.build_directory() / "emulator"
 def emulator():
     """xz-emu's command and a phrase saying which build it is: tag EMU_TAG of the emulator's
     store, or the build of the checkout or worktree $ZLKTR_EMU_DIR names. xz-emu takes its lease
-    through xzii-services, which it finds by $ZLKTR_SERVICES_DIR: set here, if it is not, to the
+    through zlktr-services, which it finds by $ZLKTR_SERVICES_DIR: set here, if it is not, to the
     checkout xzk uses."""
     os.environ.setdefault("ZLKTR_SERVICES_DIR", str(xs().parents[2]))
     named = os.environ.get("ZLKTR_EMU_DIR")

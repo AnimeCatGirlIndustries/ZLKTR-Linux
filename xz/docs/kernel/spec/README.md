@@ -8,7 +8,7 @@ fragments, and the microcontroller link driver ([mculink](../../mculink/README.m
 It produces, for each variant, the kernel image and the device tree blobs, kept by key in the
 kernel store ([xz/README.md](../../../README.md)). Its consumers are the deck's project
 (zlktr-xz: the supervisor, the deck program and their roots), which pins one build in its
-`kernel.lock`; the packager and delivery (xzii-services); the
+`kernel.lock`; the packager and delivery (zlktr-services); the
 loaders (xz-uboot); and the emulator (xz-emu). They take files from the store by key; nothing
 is imported.
 
@@ -54,7 +54,7 @@ opens it, for at most 30 s (`WATCHDOG_HANDLE_BOOT_ENABLED`, `WATCHDOG_OPEN_TIMEO
 starts it before it jumps, so a boot that hangs before the supervisor's open is reset and
 comes back to the loader.
 
-Every variant has kexec, for starting the next kernel from a running one (xzii-services' `xs load`: [packaging.md](../../../../../xzii-services/docs/packaging.md#clean-handoff)). A kexec is not a power-on: the boot ROM and the loader do not run, and the devices are handed over as the previous kernel left them. On an SMP ARM kernel Kconfig allows kexec only with suspend support (`SUSPEND`, which brings `PM_SLEEP_SMP` and `HOTPLUG_CPU`), so every variant builds with it only as kexec's dependency (`xz-common.config`). A release image on the flash therefore takes a trial image over SSH, with no use of the network's boot path. Nothing uses suspend: the deck does not suspend (zlktr-xz's [supervisor, How a run ends](../../../../../zlktr-xz/docs/components/supervisor/spec/README.md#how-a-run-ends): with the power switch off the power controller takes the supply).
+Every variant has kexec, for starting the next kernel from a running one (zlktr-services' `xs load`: [packaging.md](../../../../../zlktr-services/docs/packaging.md#clean-handoff)). A kexec is not a power-on: the boot ROM and the loader do not run, and the devices are handed over as the previous kernel left them. On an SMP ARM kernel Kconfig allows kexec only with suspend support (`SUSPEND`, which brings `PM_SLEEP_SMP` and `HOTPLUG_CPU`), so every variant builds with it only as kexec's dependency (`xz-common.config`). A release image on the flash therefore takes a trial image over SSH, with no use of the network's boot path. Nothing uses suspend: the deck does not suspend (zlktr-xz's [supervisor, How a run ends](../../../../../zlktr-xz/docs/components/supervisor/spec/README.md#how-a-run-ends): with the power switch off the power controller takes the supply).
 
 The two cannot drift apart: the utility image is the release image plus the utility fragment,
 and the utility fragment adds drivers and inspection only.
@@ -210,7 +210,7 @@ booted before the unit.
 
 ### Packages
 
-This project packs nothing. xzii-services' `xs package` makes both envelopes from a variant's
+This project packs nothing. zlktr-services' `xs package` makes both envelopes from a variant's
 files in the store and a root from zlktr-xz (its `zig build root-publish`), and its `docs/packaging.md` owns the formats, the
 memory layout and the identity rules: a FIT (the kernel, the tree and the root, each hashed).
 
@@ -221,17 +221,18 @@ power MCU remains enabled among the five controllers. The SRC is exposed as a
 syscon with a standard `syscon-reboot-mode` child. A named `secondary` RESTART2
 request masks GPR10 bit 30 at offset 0x44; it does not write NAND. Config and DT
 presence do not qualify the physical warm restart. A recovery arming command and
-a complete install/select/reset test are xzii-services' and xz-uboot's (`xs bootloader`,
+a complete install/select/reset test are zlktr-services' and xz-uboot's (`xs bootloader`,
 xz-uboot's `docs/secondary-trial.md`). Every tree reserves the ramoops region
 ([What loader B hands over](#what-loader-b-hands-over)).
 
 ### The command line
 
 Each tree's `/chosen/bootargs` is the whole command line, and the one place it is written:
-xzii-services' packager takes it from the packaged tree alone, refuses a spec that names a
+zlktr-services' packager takes it from the packaged tree alone, refuses a spec that names a
 command line of its own, and refuses a line with a bare word after `rdinit=` or `init=`. It
 passes the tree's words through unchanged and adds `zlktr.image=`; loader B adds only
-`xzii.source=` (its word until xz-uboot renames it), and xzii-services' kexec `zlktr.source=`.
+`zlktr.source=`, as zlktr-services' kexec does. The loader on the unit until its next write
+(build 97c90f7b) still adds the word under its old prefix.
 These words are the supervisor's.
 The words `dev`, `emu` and `recovery` are the supervisor's plan words, and `rdinit=/init` (a RAM
 root) or `init=/sbin/supervisor` (the release root on flash) name zlktr-xz's init: a change to
@@ -246,7 +247,7 @@ word discards those collected before it, so a bare word after it changes what in
 | `console=ttymxc0,115200 loglevel=7 isolcpus=3 nohz_full=3 irqaffinity=0-1 dev ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor` (`dev` while the deck is developed: the supervisor's development plan, SSH by key, the owner 2026-12-06) | the deck's tree, release variant | UBI attached to the `ubi` partition (no fastmap: every attach scans the partition), the `system` volume mounted read-only as the root, the supervisor run on it as init ([flash root](../notes/flash-root.md)) |
 | each of the two with `emu` before `rdinit=` or `ubi.mtd=` | the emulator's tree | the supervisor's plan word on the emulator; the machine is started with no `-append`, so it starts on these words |
 | `console=ttymxc0,115200 earlycon loglevel=7 recovery rdinit=/init`, with `emu` in the emulator's | the recovery trees | the supervisor's recovery plan and the early console; UBI is built in but not attached at boot: recovery formats, attaches by hand and lays out the `ubi` partition (`xs flashroot`) |
-| `xzii.source=tftp`, `nand-b` or `nand-a` (`zlktr.source=kexec` after a kexec) | the loader, after the tree's words (a kexec: xzii-services' `xs load`) | where the image came from, for the supervisor |
+| `zlktr.source=tftp`, `nand-b` or `nand-a` (`kexec` after a kexec) | the loader, after the tree's words (a kexec: zlktr-services' `xs load`) | where the image came from, for the supervisor |
 
 So nothing the deck needs depends on the unit's environment, and nothing has to be written
 to the unit's environment for our kernel to start. When the emulator places the kernel itself

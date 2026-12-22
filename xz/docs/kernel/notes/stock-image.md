@@ -1,6 +1,6 @@
 # The stock 3.0.101 kernel through the modern loader and by kexec: plan
 
-The stock kernel is the vendor's Linux 3.0.101; xzii-services builds it (`stock/`) with a RAM
+The stock kernel is the vendor's Linux 3.0.101; zlktr-services builds it (`stock/`) with a RAM
 root that carries SSH and the capture hooks. Since 2026-11-22 both loader copies on the unit
 are the modern loader (uboot, on the owner's word). Every power-on and every reset goes: ROM,
 the modern loader as primary, DHCP and TFTP of `xdj/boot.itb`, then kernel slot B (recovery),
@@ -9,16 +9,16 @@ Stock loader A is no longer on the unit and the modern loader takes no legacy im
 stock system as shipped is not bootable there without restoring the captured loader. A 3.0
 kernel reaches the unit two ways: the loader's FIT at power-on or reset, and kexec from a
 running kernel of ours. This plan is how, and what is still to measure under the stock program.
-Agreed in outline with linux, xzii - Orchestrator, uboot, xzii-services and emu on 2026-11-21;
+Agreed in outline with linux, xzii - Orchestrator, uboot, zlktr-services and emu on 2026-11-21;
 reworked for the new loader with uboot on 2026-11-22.
 
 ## What exists
 
 | Piece | Where | State |
 |---|---|---|
-| The capture kernel (ftrace, kprobes, usbmon, the `xz_bus`, `xz_config` and `xz_gpio` hooks, kexec, `/proc/atags`; no NAND driver) and one root, the capture root: SSH and the hooks' tracing before the factory application, the start drained to `/dev/shm/capture` until 120 s, read by `tools/stock_capture.py`. The base kernel and the shipped binary's root went with the multi-image (xzii-services branches `no-stock-a`, `one-stock-root`, landing after uboot's campaign) | xzii-services `stock/` | the capture kernel ran on the unit through stock loader A (2026-11-17); a whole build on xzii-services' main reproduces its kernel bit for bit |
-| The shim, the carrier tree, the `stock` profile in `xs package`, the root's watchdog step | xzii-services main `9e810f4` | built and packaged: a FIT of 33,098,536 bytes, its root ending 0x3a7d41 under the loader's 32 MiB window. Not yet started on the emulator or the unit |
-| `xs load` admitting a stock image on either device | xzii-services branch `stock-load` | written; lands after uboot's current campaign. Its wait stays 180 s until a start through the shim is timed |
+| The capture kernel (ftrace, kprobes, usbmon, the `xz_bus`, `xz_config` and `xz_gpio` hooks, kexec, `/proc/atags`; no NAND driver) and one root, the capture root: SSH and the hooks' tracing before the factory application, the start drained to `/dev/shm/capture` until 120 s, read by `tools/stock_capture.py`. The base kernel and the shipped binary's root went with the multi-image (zlktr-services branches `no-stock-a`, `one-stock-root`, landing after uboot's campaign) | zlktr-services `stock/` | the capture kernel ran on the unit through stock loader A (2026-11-17); a whole build on zlktr-services' main reproduces its kernel bit for bit |
+| The shim, the carrier tree, the `stock` profile in `xs package`, the root's watchdog step | zlktr-services main `9e810f4` | built and packaged: a FIT of 33,098,536 bytes, its root ending 0x3a7d41 under the loader's 32 MiB window. Not yet started on the emulator or the unit |
+| `xs load` admitting a stock image on either device | zlktr-services branch `stock-load` | written; lands after uboot's current campaign. Its wait stays 180 s until a start through the shim is timed |
 
 ## The design
 
@@ -32,12 +32,12 @@ the zImage, which is not changed.
 | `/memory` | MEM |
 | the revision word stock loader A computed for this board | REVISION. No serial tag: loader A passed none |
 | `/chosen/linux,initrd-start`, `-end`, as the loader wrote them (it may move the root) | INITRD2 |
-| `/chosen/bootargs`; the Ethernet address from the node the `ethernet0` alias names (the loader writes it) or from `xs load`'s `xzii.utility.mac=`, added as stock's `fec_mac=` | CMDLINE |
-| the watchdog's control register | `xzii.watchdog=1` on the command line while it runs |
+| `/chosen/bootargs`; the Ethernet address from the node the `ethernet0` alias names (the loader writes it) or from `xs load`'s `zlktr.utility.mac=`, added as stock's `fec_mac=` | CMDLINE |
+| the watchdog's control register | `zlktr.watchdog=1` on the command line while it runs |
 
 The shim has a zImage header of its own, so the whole is a zImage to kexec-tools and to
 `xs package`. The tree is a carrier, not a board description: the command line (the one the
-stock kernel ran with from NAND, less `fec_mac=` and `mtdparts=`, and `xzii.profile=stock`),
+stock kernel ran with from NAND, less `fec_mac=` and `mtdparts=`, and `zlktr.profile=stock`),
 `/memory`, the `ethernet0` alias and its node. Nothing of a unit is in it.
 
 | Route | How |
@@ -49,7 +49,7 @@ stock kernel ran with from NAND, less `fec_mac=` and `mtdparts=`, and `xzii.prof
 
 | Left by | What | Dealt with |
 |---|---|---|
-| The loader, and our kernel at a kexec | WDOG1 running and unstoppable: started 60 s before the loader's jump (after the transfer and the hash), or 128 s from our kernel's shutdown when it had the device open. The 3.0 driver services it only once its device is open; nothing in the stock software opens it | the shim reads the control register and says on the command line when it runs; on that word the root's first line starts BusyBox's `watchdog` on the device (the build refuses a root without the applet). The 60 s after the loader has to cover the kernel unpacking itself and a 30 MB root before `/init`: on the emulator (uboot, 2026-11-23, console stamped with host time, host load about 16) the feeder ran no later than 19.4 s after the loader started the watchdog, at least 40 s of the 60 left; on the unit's first start (xzii-services, 2026-11-24) no reset came, the interval itself not timed |
+| The loader, and our kernel at a kexec | WDOG1 running and unstoppable: started 60 s before the loader's jump (after the transfer and the hash), or 128 s from our kernel's shutdown when it had the device open. The 3.0 driver services it only once its device is open; nothing in the stock software opens it | the shim reads the control register and says on the command line when it runs; on that word the root's first line starts BusyBox's `watchdog` on the device (the build refuses a root without the applet). The 60 s after the loader has to cover the kernel unpacking itself and a 30 MB root before `/init`: on the emulator (uboot, 2026-11-23, console stamped with host time, host load about 16) the feeder ran no later than 19.4 s after the loader started the watchdog, at least 40 s of the 60 left; on the unit's first start (zlktr-services, 2026-11-24) no reset came, the interval itself not timed |
 | The loader | the panel lit and the IPU, LDB and PWM scanning out the loader's frame from RAM no tree reserves, the backlight on | harmless: the IPU only reads, so the panel shows what lands there until stock's driver takes the IPU. If a clean picture matters, the MEM tag is shortened by the frame's range |
 | The loader | the pads it sets (the console, NAND, display, Ethernet and its 50 MHz reference, the LAN hub's reset released) and those its device-tree pin control applies; the LAN hub's Ext0 forced to RMII 100/full. Stock loader A's are not these, and the stock pad table leaves 147 pads' electrical settings to whichever loader ran | the register comparison (step 6); a table of writes in the shim only for a difference that matters |
 | Our kernel at a kexec | the display scanning out, our clock gates and parents, both core rails at 1.375 V, SDMA on ROM scripts, the secondary cores taken down, the microcontrollers as our program left them | the 3.0 clock start sets parents and rates itself (read from its source; not run). The rest by the register comparison |
@@ -98,23 +98,23 @@ the watchdog, the shim finds it off, nothing resets the unit, and the way out is
 ### The sitting at the panel
 
 One kexec load with the owner at the panel. Its one list, how each row is taken and in what order,
-is xzii-services' `docs/stock-capture.md`, "The sitting" (on its branch `sitting`, landing right
+is zlktr-services' `docs/stock-capture.md`, "The sitting" (on its branch `sitting`, landing right
 after its stack): A, zlktr-xz's control map, each take twice; B, the stock program's states for
 the rows above (Timing's T6, the Mixer, the output map, Audio/Deck's jog modes and key lock, the
-audio reads); C, the Mixer's two loads that end the program or the run. xzii-services drives it
+audio reads); C, the Mixer's two loads that end the program or the run. zlktr-services drives it
 under the unit lease and schedules it with the owner.
 
 What comes first if a sitting is cut short is in that list too (zlktr-xz's coordinator's ranking,
 2026-11-22: the control map, then each link's cold-start frames, then the rest; Timing's T6 and
 the output map have no consumer in zlktr-xz yet). What goes to zlktr-xz is the finding (which byte, which bit, what value means what, how it was
-established and how sure), never the captured bytes: the records stay with xzii-services. Results
+established and how sure), never the captured bytes: the records stay with zlktr-services. Results
 go to zlktr-xz's coordinator, which hands them on.
 
 ## Steps
 
 | # | Step | Where | Done when |
 |---|---|---|---|
-| 1 | The shim, built freestanding in the stock container, its hash in the manifest; host tests of the tree-to-tags part and its header | xzii-services `stock/` | done: on main `9e810f4` |
+| 1 | The shim, built freestanding in the stock container, its hash in the manifest; host tests of the tree-to-tags part and its header | zlktr-services `stock/` | done: on main `9e810f4` |
 | 2 | The carrier tree and the `stock` profile in `xs package`; `xs load` admitting the one hardware form on either device, its wait from the profile once timed | the same | packaging done; `xs load` on branch `stock-load` |
 | 3 | The root: the watchdog step on the shim's word; the tools the measurements need | the same | the watchdog step done; the tools exist for the rows above |
 | 4 | On the emulator, the unit's own path: ROM reset, the modern loader as primary in both copies, its DHCP and TFTP of the stock FIT, no typed commands. A hardware breakpoint at 0x12002000 (the zImage's first instruction) for `r0` to `r2` and the list at 0x10000100; then the whole start, with the kernel time of the root's first step, the console, the machine's list of addresses it has no model for and the switch's counters; and the loader's `IOMUXC` read at its prompt. Then kexec on the machine, once `stock-load` is on main | uboot's harness (its stock case); emu corrects the machine | the registers and list as designed; the start reaches SSH or stops at a named lack of the machine |
@@ -123,17 +123,17 @@ go to zlktr-xz's coordinator, which hands them on.
 | 7 | The measurements above, each by its route | each position's documents | each row has a result or a reason |
 | 8 | The documents: services' stock README, this note removed, the kernel spec's line on who starts what, `kernel.stock-image` done | each project | |
 
-Where it stands (2026-11-24): steps 1 to 3 are on xzii-services' main. The image is built from it
+Where it stands (2026-11-24): steps 1 to 3 are on zlktr-services' main. The image is built from it
 (`stock.build` at `1d249e1`; the kernel, shim and carrier the same bytes as every build before) and
 published outside every repository, with the whole build: the FIT is 33,101,184 bytes (sha256 ca8a7c2d87d2...), its root 29,723,925 bytes (sha256 12b1340faac9..., root build 287d96896e64), the kernel 3.0.101-2790-gc248ed7-xz-observe behind the shim. Its root is the capture root with a DHCP rescue: the stock program asks DHCP
 once and falls to a link-local address for good, and the vendor FEC driver can lose the offers in a race
 at link-up (below), so the root then asks DHCP itself and adds the lease beside the stock program's
-address. It is in xzii-services' catalog as `stock-capture-9d49ec8dab9a`, its check the emulator run below, unselected.
+address. It is in zlktr-services' catalog as `stock-capture-9d49ec8dab9a`, its check the emulator run below, unselected.
 
 Step 4 ran once (uboot, 2026-11-23): the unit's path on the machine,
 the modern loader fetching the FIT by its own TFTP. At the zImage's first instruction `r0` was 0,
 `r1` 3980, `r2` 0x10000100, and the list there was loader A's: CORE, REVISION 0x63715, MEM 1 GiB at
-0x10000000, CMDLINE ending `fec_mac=` and `xzii.watchdog=1`. The 3.0 kernel unpacked and started,
+0x10000000, CMDLINE ending `fec_mac=` and `zlktr.watchdog=1`. The 3.0 kernel unpacked and started,
 the capture root's early step ran, the watchdog was fed (no reset in 150 s), and the stock program
 started. The network did not: the 3.0 FEC driver attaches a PHY when the interface is brought up,
 and the machine's switch model presents no PHY identity at MDIO address 0, where the unit under
@@ -154,19 +154,19 @@ frames that arrived before the driver enabled receive, where the part drops them
 
 Step 4 passed on 2026-11-24 with image `9d49ec8dab9a` (uboot's stock case, QEMU `9ca394e35345`, the modern loader as primary fetching by its own TFTP, no typed commands): the stock program's
 own DHCP got its lease (the rescue said it was not needed), SSH answered 26.5 s after the kernel's start in
-emulator time, and `mii-read` (xzii-services' `tools/mii_read`, staged to `/tmp`) read the switch PHY's
+emulator time, and `mii-read` (zlktr-services' `tools/mii_read`, staged to `/tmp`) read the switch PHY's
 registers 2, 3 and 1 at address 0 as the machine's stand-in gives them (0x001c, 0x0000, 0x7805), so the read
 the first sitting makes on the unit is rehearsed. No watchdog reset. Not yet run on the machine: the kexec
-route, which waits on xzii-services' `stock-load` change to `xs load`.
+route, which waits on zlktr-services' `stock-load` change to `xs load`.
 
-Step 5, first on the unit, 2026-11-24, 10:35 to 10:41 (xzii-services, on the owner's power cycle): image `9d49ec8dab9a` selected
+Step 5, first on the unit, 2026-11-24, 10:35 to 10:41 (zlktr-services, on the owner's power cycle): image `9d49ec8dab9a` selected
 for the loader's TFTP, 33,101,184 bytes in 248 s; the 3.0 kernel up, the stock program's own DHCP got
 its lease (the rescue not needed), SSH answering by 24.8 s of uptime, no watchdog reset. The cold start
 was captured whole (`take start --drained`: the hooks drained from the root's early step to 120 s of uptime, 64 MiB a core, no entry left undrained, 0 overruns on every core, about 110,270 SPI submissions on each of buses 1, 2 and 4):
 each link's first frames from a cold start of the microcontrollers, through the modern loader. `mii-read`
 gave the switch PHY's own identity, 0x001c and 0xc860, and BMSR 0x782d (sent to emu). The sitting's
 windows wait on the owner at the panel. Not yet run anywhere: the kexec route, which waits on
-xzii-services' `stock-load`. The way back
+zlktr-services' `stock-load`. The way back
 from the stock image onto ours is the selection changed and the watchdog feeder stopped: the stock
 root has no kexec binary.
 
@@ -183,7 +183,7 @@ captured root and the Ethernet address stay in ignored build directories or arri
 | Question | Whose |
 |---|---|
 | Whether the loader's device-tree pin control touches a microcontroller's pad before the kernel | uboot, read on the emulator in step 4 |
-| A smaller root, if four minutes of transfer at every power-on is too long for the sittings at the unit | xzii-services |
-| The capture tool's stream mode with the mixer's link beside the power link, for the shutdown, if SSH keeps up with both | xzii-services |
-| The kexec from a running supervisor: the watchdog it opened, and what `--stop-deck` leaves | zlktr-xz's supervisor, xzii-services |
+| A smaller root, if four minutes of transfer at every power-on is too long for the sittings at the unit | zlktr-services |
+| The capture tool's stream mode with the mixer's link beside the power link, for the shutdown, if SSH keeps up with both | zlktr-services |
+| The kexec from a running supervisor: the watchdog it opened, and what `--stop-deck` leaves | zlktr-xz's supervisor, zlktr-services |
 | The NAND controller's timing and control words: one read on the shipped kernel, or dropped | the owner |

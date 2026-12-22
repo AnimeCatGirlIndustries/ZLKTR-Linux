@@ -9,7 +9,7 @@
     xzk fetch KEY                           a published build into the store, every file checked
     xzk reproduce OUT                       build.sh's OUT against every published build of this commit's inputs
 
-A build runs xz/build.sh in the build image (xz/kbuild.Dockerfile), under xzii-services' kernel-build
+A build runs xz/build.sh in the build image (xz/kbuild.Dockerfile), under zlktr-services' kernel-build
 lease, into a temporary directory in the store, which becomes the entry once its manifest is written.
 xz/build.sh is given VARIANTS and OUT, and writes OUT/<variant>/... and OUT/toolchain.txt.
 """
@@ -33,16 +33,16 @@ def git(*args):
 
 
 def xs():
-    """xzii-services' xs, for the kernel-build lease: $ZLKTR_SERVICES_DIR; else, in the ZLKTR umbrella, its submodule
+    """zlktr-services' xs, for the kernel-build lease: $ZLKTR_SERVICES_DIR; else, in the ZLKTR umbrella, its submodule
     beside this one (the superproject git names); else the checkout beside this repository's main checkout (found
     through git's common directory, so a worktree finds it too)."""
     if os.environ.get('ZLKTR_SERVICES_DIR'):
         return Path(os.environ['ZLKTR_SERVICES_DIR']) / '.venv' / 'bin' / 'xs'
     umbrella = git('rev-parse', '--show-superproject-working-tree')
     if umbrella:
-        return Path(umbrella) / 'xzii-services' / '.venv' / 'bin' / 'xs'
+        return Path(umbrella) / 'zlktr-services' / '.venv' / 'bin' / 'xs'
     common = Path(git('rev-parse', '--path-format=absolute', '--git-common-dir'))
-    return common.parent.parent / 'xzii-services' / '.venv' / 'bin' / 'xs'
+    return common.parent.parent / 'zlktr-services' / '.venv' / 'bin' / 'xs'
 
 
 def image():

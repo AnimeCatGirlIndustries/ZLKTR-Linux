@@ -76,7 +76,7 @@ can be given by a prefix of at least 7 hex digits that fits exactly one build. T
 - each variant's release and its files, with kind, bytes and SHA-256.
 
 `xzk build` refuses a tree with changes and does nothing when the key is already in the store.
-Otherwise it runs `build.sh` in the container under xzii-services' `kernel-build` lease, into a
+Otherwise it runs `build.sh` in the container under zlktr-services' `kernel-build` lease, into a
 temporary directory in the store. That directory becomes `<key>` once the manifest is written; an
 entry is never changed afterwards. A consumer names a key or a commit. It is refused unless the
 manifest is that entry's, the source was not modified, and every file it uses has the manifest's

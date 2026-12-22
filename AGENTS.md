@@ -20,8 +20,8 @@ of commits. Retire superseded code, configuration and instructions together.
 
 ## Resources only one holder can have
 
-Leases are xzii-services' (the umbrella's `xzii-services/AGENTS.md`, "Resources only one
-holder can have"). `XS=../xzii-services/.venv/bin/xs` from this submodule's root, called directly, with
+Leases are zlktr-services' (the umbrella's `zlktr-services/AGENTS.md`, "Resources only one
+holder can have"). `XS=../zlktr-services/.venv/bin/xs` from this submodule's root, called directly, with
 `ZLKTR_HOLDER` set to the session's own name.
 
 | Resource | Lease | Covers |
@@ -48,7 +48,7 @@ anything lasting on a router.
 |---|---|
 | zlktr-xz (the deck's programs, the supervisor, roots; the requirements) | one build pinned by key and commit in its `kernel.lock`, read through `xzk path`; the command line's plan words `dev`, `emu`, `recovery` and `rdinit=/init`; the `/dev/mcu-*` record format and ioctls, the power switch's attribute and key (the mculink spec); `CONFIG_IO_URING` and `CONFIG_SIGNALFD` in every variant |
 | xz-uboot (the loader, U-Boot 2026.10, both copies on the unit) | what the loader hands over: the kernel spec's "What loader B hands over" |
-| xzii-services (packaging, delivery, leases, the store's `xzk`) | a variant's files by key; `xz/src/xzk/` is its code |
+| zlktr-services (packaging, delivery, leases, the store's `xzk`) | a variant's files by key; `xz/src/xzk/` is its code |
 | xz-emu (the machine) | the emulator trees and the devices they enable |
 
 ## Kernel changes

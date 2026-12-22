@@ -25,7 +25,7 @@ TREES=$SRC/arch/arm/boot/dts/nxp/imx
 # The same inputs give the same bytes whoever builds them and whenever: no build host, user,
 # time or count of ours in the version line or the modules. Past the v7.3.4 tag the kernel's
 # setlocalversion would add "+" to the release when LOCALVERSION is unset: it is set, empty.
-export KBUILD_BUILD_USER=xzii KBUILD_BUILD_HOST=xzii KBUILD_BUILD_VERSION=1
+export KBUILD_BUILD_USER=zlktr KBUILD_BUILD_HOST=zlktr KBUILD_BUILD_VERSION=1
 export KBUILD_BUILD_TIMESTAMP='Thu Jan  1 00:00:00 UTC 1970'
 export LOCALVERSION=
 cd "$SRC"

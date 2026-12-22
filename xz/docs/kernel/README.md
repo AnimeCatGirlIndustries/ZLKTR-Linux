@@ -10,7 +10,7 @@ the deck's device trees in `arch/arm/boot/dts/nxp/imx/`, the configuration fragm
 | Notes | [notes/](notes/) |
 | Tasks and state | [status.toml](status.toml) |
 
-Links to the other projects' documents (zlktr-xz, xz-emu, xz-uboot, xzii-services, and xzii's
+Links to the other projects' documents (zlktr-xz, xz-emu, xz-uboot, zlktr-services, and xzii's
 as the record) are relative to their checkouts beside this one.
 
 ## Tasks

@@ -48,7 +48,7 @@ environment's CRC good; both stock uImages passed their header and data CRCs; th
 passed its CRC; settings and gui carried UBI headers on every block; pdj and core unpacked
 whole; quickboot erased; one bad block, in quickboot. The boot partition holds the boot ROM's
 control blocks in the ROM's own ECC layout, so it is written back only with a loader-aware tool
-(xzii-services' `xs bootloader restore`), never with plain `nandwrite`. Against the stock backup
+(zlktr-services' `xs bootloader restore`), never with plain `nandwrite`. Against the stock backup
 of 2026-11-15, the chip then differed in boot (the modern loaders), env (their variables),
 kernel_b (the recovery image), and settings (17 of 80 blocks) and gui (27 of 320), the last two
 by stock's own running; kernel_a, rootfs, pdj, core and quickboot were unchanged.
@@ -111,7 +111,7 @@ Branch `trial/flash-root`, key `1149a99e…` (the table and the release line, st
 | The release image from that NAND | no RAM root (emu then needed an initrd: an archive holding one empty directory) | UBI attached by a scan, `system` mounted read-only, `/sbin/supervisor` run as init, which started the program |
 | Again, after QEMU was quit (a power cut, for the flash) | the same | the same; the read-only root needs no recovery |
 | Key `510055db…` (no fastmap), with no initrd at all (xz-emu `eb68899` made `direct --initrd` optional) | the release image and its tree, as the unit boots it | the same: attached by a scan, `system` mounted read-only, the supervisor run as init |
-| A unit's layout rehearsed: xzii-services' `xs flashroot` (main `ffed1ac8`) on the unit's stock flash turned into the emulator's cells (`nand-stock.cells`) | the utility image installs, then the release image boots | over stock's partition contents: the partition saved, ubiformat, the three volumes, the trial system image written and read back equal, in about 2 minutes; the release image then attached (1840 good blocks, 3 volumes), mounted `system` read-only and ran the supervisor, which read the identity from `env`; `restore` put stock's partition back and read it back equal (3 min 49 s). (xzii-services, 2026-11-30) |
+| A unit's layout rehearsed: zlktr-services' `xs flashroot` (main `ffed1ac8`) on the unit's stock flash turned into the emulator's cells (`nand-stock.cells`) | the utility image installs, then the release image boots | over stock's partition contents: the partition saved, ubiformat, the three volumes, the trial system image written and read back equal, in about 2 minutes; the release image then attached (1840 good blocks, 3 volumes), mounted `system` read-only and ran the supervisor, which read the identity from `env`; `restore` put stock's partition back and read it back equal (3 min 49 s). (zlktr-services, 2026-11-30) |
 | zlktr-xz's own system volume (root store `8d32ada5…`, kind `system-volume`, `zig build system-volume` at zlktr-xz `95a7313`), laid out by `ubi-lay` on a blank chip | the release image of key `66e1116b…` with no initrd | attached (1840 good blocks, 3 volumes), `system` mounted read-only, the supervisor run as init, the deck started; the trial image and its script are retired |
 | zlktr-xz's system volume with the supervisor's mounts (`f0ba99d5…`), release `66e1116b…`, then utility `66e1116b…` with root `8a1fda32…`, the switch stood over the power controller's socket | both images; a power cut with a writer holding `data` | release: `config` and `data` made by UBIFS at first mount and mounted, the switch off unmounting data then config before the last frame; utility: the same mounts (nosuid, nodev, noexec; /var/log tmpfs). A synced file kept whole across a cut (sha256 equal); a file being appended without sync kept what was committed and lost its tail (21.9 MB to 20.9 MB); UBIFS recovered each volume at mount, no error, 0.94 s for `data` on the emulator |
 | zlktr-xz's reproducible system volume (root store `f0eb4c54…`, `repro-images` at zlktr-xz `5ca3777`: inode times 0, the UUID from the image's hash), laid out by `ubi-lay` on a blank chip, 2026-12-10 | the release image of key `b895ea0c…` with no initrd, three boots, QEMU quit between (power cuts) | each: attached (1840 good blocks, 3 volumes), `system` mounted read-only with the image's UUID, the supervisor run as init, `config` and `data` made at the first mount and recovered by UBIFS at the next two, no UBI or UBIFS error; the deck started in the first and third (the second watched too briefly on a host at load 106) |
@@ -149,11 +149,11 @@ of the unit's own flash (its snapshot before the rollout, 2026-12-05):
 | Stage | What ran | Result |
 |---|---|---|
 | 1 | the recovery image of key `b430ae71…` (zlktr-xz's recovery root `4585c392…`) loaded by kexec, `xs load --stop-deck` | answered 7 s after the start; seven partitions, `ubi` mtd5, one bad block (eraseblock 1486), nothing attached; mtd-utils 2.2.1 |
-| 2 | `xs flashroot plan`, then `install` of zlktr-xz's system volume `5e3c5789…` (xzii-services `b13510e`) | about a minute: the partition saved first, read twice the same and equal to the pre-rollout snapshot; ubiformat, the three volumes (system 67,170,304, config 8,507,392, data 152,371,200 bytes), the system volume read back as the image. The snapshot after it shows only `ubi` changed |
+| 2 | `xs flashroot plan`, then `install` of zlktr-xz's system volume `5e3c5789…` (zlktr-services `b13510e`) | about a minute: the partition saved first, read twice the same and equal to the pre-rollout snapshot; ubiformat, the three volumes (system 67,170,304, config 8,507,392, data 152,371,200 bytes), the system volume read back as the image. The snapshot after it shows only `ubi` changed |
 | 3 | the utility image of `b430ae71…` (root `3dd6ca09…`) loaded by kexec | UBI attached (1839 good blocks, 1 bad, 3 volumes); config and data made by UBIFS at their first mount and mounted; five link nodes, both polled links with no bad check and no realignment; identity read; the deck running. A file and a 714 KB copy written to `data` read back equal after a restart by kexec, the volumes mounted with no recovery needed |
 
 Found on the way: `xs load --stop-deck` refused to leave an image with the two volumes mounted;
-fixed in xzii-services `1bcd1f0` (it unmounts them after stopping the deck, as the supervisor's
+fixed in zlktr-services `1bcd1f0` (it unmounts them after stopping the deck, as the supervisor's
 stop does). Still to come: the A-first loader, the recovery image in `kernel_b`, the release
 image in `kernel_a`, and the reset that boots it; on the unit's screen, the backlight's levels
 and the picture.
@@ -225,5 +225,5 @@ the FIT: today's release zImage is 2.4 MB.
 | the layout, the tree's table, the command line, the kernel's options | the kernel position |
 | the supervisor as init on a mounted root, what lives in which volume, the RAM mounts | zlktr-xz |
 | the system volume's image | zlktr-xz (its remediation session, after the supervisor's side is specified) |
-| laying the partition out on a unit (ubiformat of the whole partition, the volumes, the system image by volume update): an `xs` verb with a plan first, the before-state saved and a read-back | xzii-services (the owner's decision, 2026-11-30) |
+| laying the partition out on a unit (ubiformat of the whole partition, the volumes, the system image by volume update): an `xs` verb with a plan first, the before-state saved and a read-back | zlktr-services (the owner's decision, 2026-11-30) |
 | booting it through the loader | uboot |

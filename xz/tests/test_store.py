@@ -164,7 +164,7 @@ def test_a_worktree_finds_xs_beside_the_main_checkout(source, monkeypatch):
     worktree = repo / '.claude' / 'worktrees' / 'audio'
     subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-q', '-b', 'audio', str(worktree)], check=True)
     monkeypatch.setattr(cli, 'SOURCE', worktree)
-    assert cli.xs() == repo.parent / 'xzii-services' / '.venv' / 'bin' / 'xs'
+    assert cli.xs() == repo.parent / 'zlktr-services' / '.venv' / 'bin' / 'xs'
     monkeypatch.setenv('ZLKTR_SERVICES_DIR', '/elsewhere')
     assert cli.xs() == Path('/elsewhere/.venv/bin/xs')
 

@@ -3,7 +3,7 @@
  * ubi-lay: lay the deck's UBI partition out from inside a running kernel, for the emulator's
  * flash-root cases (xz/docs/kernel/notes/flash-root.md). Attaches the MTD partition named
  * MTD-NAME, unless the command line's ubi.mtd= has (UBI formats its blank blocks on attach),
- * makes each volume, and writes an image into those given one. The deck's own layout script is xzii-services'; this is the kernel's
+ * makes each volume, and writes an image into those given one. The deck's own layout script is zlktr-services'; this is the kernel's
  * test of the same steps, with nothing but the kernel's UBI ioctls.
  *
  *   ubi-lay MTD-NAME NAME=SIZE[:IMAGE]...    SIZE in MiB, or "rest" (the last volume only)
