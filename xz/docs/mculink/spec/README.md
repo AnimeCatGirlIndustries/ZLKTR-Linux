@@ -161,73 +161,85 @@ to the next start was seen as short as 7 to 13 us.
 ### The gated links' pacing: the firmware, stock's host, and two changes proposed
 
 What the mixer's and the jogs' firmware and stock's host do about when a transfer starts, read
-for two changes to the driver proposed on 2026-12-24 and not built: (a) the line's release no
-longer queues the device's work; (b) a gated device starts a transfer no sooner than 1 ms
-after its last one started, the line still the trigger. The rows above and the driver are as
-they were: one transfer per assertion, no least gap. Sources: FW, each microcontroller's
-firmware read statically (the mixer's and the RT jog's link tasks, 2026-12-05, read again
-2026-12-24); FW-X, firmware executed in a harness; HOST, stock's kernel driver source and its
+for two changes to the driver proposed on 2026-12-24 and not built: (a) the ready line
+interrupts on its assertion only; (b) the gated links paced on a 1 ms grid as stock's, the
+line still the trigger. The rows above and the driver are as they were: one transfer per
+assertion, no least gap. Sources: FW, each microcontroller's firmware read statically (the
+mixer's and the RT jog's link tasks, 2026-12-05; read again for this by the kernel audit on
+2026-12-24, which kept no record of its own); HOST, stock's kernel driver source and its
 program, read; TR, measured on the unit; INF, inferred.
 
 Based on that analysis, the protocol is this.
 
 | Topic | What is so | From |
 |---|---|---|
-| Who sets the rate | the host. Neither firmware holds a period for the link, a least interval or a time-out on its line. 1 ms is stock's program's setting of its driver's timer (the driver's own default is 3 ms) | FW; HOST; TR |
-| Stock's host and the line | a timer wakes a real-time thread (priority 98), which reads the line as a level (100 us busy waits, a 1 ms sleep every tenth), restarts the timer and transfers. It uses no edge of the line and does nothing at its release | HOST |
-| Stock's 1 ms | start to start, on the timer's grid, not a least interval: after a late transfer the next tick has often passed, and the next transfer starts as soon as the line is ready (7 to 13 us after the last one's end, above). So the rate holds at 998 a second | HOST; TR; the grid's catching up INF |
+| Who sets the rate | the host. Neither firmware holds a period for the link, a least interval or a time-out on its line. 1 ms is stock's program's setting of its driver's interval (the driver's own default is 3 ms) | FW; HOST; TR |
+| Stock's host and the line | a one-shot timer wakes a real-time thread (priority 98), which reads the line as a level (100 us busy waits, a 1 ms sleep every tenth), arms the timer again one kernel tick ahead and transfers. It uses no edge of the line and does nothing at its release | HOST |
+| Stock's 1 ms | the kernel's tick, not a least interval: the timer armed at a start fires at the next tick, 0 to 1 ms later, and a tick that falls during a transfer leaves the thread's flag set, so the next transfer follows as soon as the line is ready (7 to 13 us after the last one's end, above). A late transfer is caught up, and the rate holds at 998 a second | HOST; TR |
+| Stock's processors | the transfer threads and every SPI interrupt on CPU 0; the display's and the GPU's interrupts on CPU 1; the network's and USB's on CPU 2; the audio DMA on CPU 3, isolated | the standby position's reading of stock, 2026-12-24; not read again here |
 | What stock's program sends | the mixer's frame content fresh every 2 ms, a jog's status about every 10 ms; the driver repeats the standing frame between | HOST; TR |
-| The mixer's line | low once the reply is built, its check stamped and both DMA channels armed; high at the 96th received byte, for the check, the frame's use and the next reply (13 to 81 us); high 2 ms after a bad check, a receive error or frame byte 0 bit 6 rising | FW; the 13 to 81 us TR |
-| A jog's line | low once the newest reply is stamped and the 148-byte transfer armed; high at the 148th byte, for the check and the frame's hand-over (not measured: at most about 170 us by the unit's rate of 1,548 a second and 474 us on the wire); high 2 ms after a bad check or bit 6; high about 6 s after its reset | FW; the bound TR and INF |
-| A host that comes late | nothing. The firmware waits with no limit, the armed reply as built before the line went low and not built again while it waits. Nothing overruns, no light or setting changes. This is the state stock leaves it in for most of every millisecond | FW |
+| The mixer's line | low once the reply is built, its check stamped and both DMA channels armed; high at the 96th received byte and kept high for the check, the frame's use and the next reply (13 to 81 us); kept high 2 ms after a bad check, a receive error or frame byte 0 bit 6 rising | FW; the 13 to 81 us TR |
+| A jog's line | low once the newest reply is stamped and the 148-byte transfer armed; high at the 148th byte and kept high for the check and the frame's hand-over; kept high 2 of its ticks after a bad check or bit 6, and 6,000 after its reset. How long it stays high after a good frame is not measured: back low no later than 0.6 ms after a transfer's start, by the unit's 1,672 transfers a second (a period of 598 us, the driver's lateness in it). The frame's time on the wire is 474 us computed, and more as measured if it is as the mixer's (370 us against 307 computed), which leaves the hold some tens of microseconds | FW; the tick (1 ms) INF; the bound TR and INF |
+| A host that comes late | nothing. The firmware waits with no limit, the armed reply as built before the line went low and not built again while it waits. Nothing overruns, no light or setting changes. Under stock the mixer waited so for more than half of every millisecond and a jog for about 0.4 ms of it | FW |
 | The release | no path in either firmware needs the host to act on it or see it. Every recovery (the 2 ms, the jog's 6 s) ends in a new assertion | FW |
 | Nothing counts transfers | a jog's count is absolute and its period its own timer's; keys and touch are debounced levels (1.7 to 19.8 ms); the mixer's keys are levels, its selector a count, its meters its own 1 ms cycle's. Slower than stock only ages the reply; faster than 1,000 a second repeats the mixer's | FW |
-| Faster than stock, a jog | a frame is dropped when its frame pool is empty and no reply built when its reply pool is, counted where the host cannot read it. The pools' sizes are not read. No bad check on the unit at 1,548 to 1,672 a second | FW; TR |
+| Faster than stock, a jog | a frame is dropped when its frame pool is empty, counted where the host cannot read it; no reply is built when its reply pool is empty, counted nowhere. The pools' sizes are not read. No bad check on the unit at 1,548 to 1,672 a second | FW; TR |
 | Clocked while the line is high | the bytes are not received; if they run into the next armed transfer its frame is out of step, fails its check and costs the 2 ms | INF: not executed |
-| `power` | has no line; neither change touches it. Its re-arm (0.37 to 0.85 ms after the select goes high) is the rule above | FW-X |
+| `power` | has no line; neither change touches it. Its re-arm (0.4 to 0.85 ms after the select goes high) is the rule above | FW, executed |
 
-On the unit today (release key `5673a1b11964`'s driver, 10.09 s, the deck's program running,
-2026-12-24): 2,231 transfers a second on the mixer, 1,547 and 1,549 on the jogs, 489 on
-`power`, every error counter 0; one ECSPI interrupt a transfer and two of the ready line's (its
-assertion and its release), about 16,300 interrupts a second in all, all on CPU 0; the
-kernel's system time 25 % of the four processors.
+On the unit (2026-12-24, taken by the standby position over the unit's shell and reported by
+message, no record kept; the kernel the unit ran that day, its key not read with the reading;
+10.09 s, the deck's program running): 2,231 transfers a second on the mixer, 1,547 and 1,549
+on the jogs, 489 on `power`, every error counter 0. Interrupts, all on CPU 0: one of the
+ECSPI's a transfer (5,816 a second) and 4,462, 3,007 and 2,996 a second of the three ready
+lines (1.96 a transfer: the assertion and the release), about 16,300 a second in all. The
+kernel's system time 25 % of the four processors, and 43 % read as I/O wait, which nothing on
+the transfer's path explains and neither change is expected to move (open, below).
 
 | Change | By the analysis | In the driver | What it costs |
 |---|---|---|---|
-| (a) The release queues no work | allowed on all three: the firmware needs nothing at the release and stock never looked at an edge | the handler already counts each assertion, and that count alone lets the next transfer go (`asserted_anew` in `Pace.decide`); the work it queues at a release decides nothing. Kept: the decision after each transfer, which sets the 500 ms stall timer for a line that never left; the decision at binding, for a line already low | nothing. The line's interrupts are still two a transfer (both edges must be seen to tell an assertion); the work queue runs half as often |
-| (b) No start within 1 ms of the last | allowed on all three, and stock's own rate: the line comes back 0.35 to 0.45 ms after a mixer transfer's start and 0.5 to 0.65 ms after a jog's, and waits low for the rest. One number for the mixer and the jogs: stock has one | `Pace` gains a least start-to-start time for a gated kind (`mculink_kind`); an asserted line that waits for its mark is spaced, not stalled, and a line that comes after the mark transfers at once (the 2 ms after a bad check adds nothing) | the reply's age as stock had it: a jog's about 2.0 ms when the program has it, against about 1.3 ms now (the answer to frame N in transfer N+2, as now); the mixer's about 0.5 ms more. Written frames (a waveform, artwork) go at 1,000 a second at most, stock's ceiling. A strict least interval never catches up after a late start, so the rate sits under stock's 998 by the driver's own lateness; a grid (the next due 1 ms after the last due, never before the line) holds it |
+| (a) The line interrupts on its assertion only | allowed on all three: the firmware needs nothing at the release and stock never looked at an edge | today the interrupt is asked for on both edges and the handler tells them apart by the level; at an assertion it stamps the time and counts (`asserts`), and that count alone lets the next transfer go (`asserted_anew` in `Pace.decide`). At a release it only queues the work, which decides nothing. Asked for on the asserting edge alone, the release costs neither an interrupt nor a run of the work. Kept: the decision after each transfer, which reads the level and sets the 500 ms stall timer for a line that never left; the decision at binding, for a line already low. The lesser form, the release still an interrupt but queuing no work, has no check that tells it from today's | nothing found. To show on the unit: an assertion 13 us after a release is never missed (the lines' interrupts equal to the transfers) |
+| (b) A 1 ms grid | allowed on all three, and what the firmware has run under: the line comes back 0.38 to 0.45 ms after a mixer transfer's start and by 0.6 ms after a jog's, and waits low for the mark. One period for the mixer and the jogs: stock has one | `Pace` gains a period for a gated kind (`mculink_kind`). A mark falls every 1 ms; each mark allows one transfer, started when the line is asserted: at the mark if the line is already low, at the assertion if it comes later, the next mark where it was. So a late start is caught up, and two starts may be under 1 ms apart, as stock's. A line away for more than a period (the 2 ms, the 6 s) allows one transfer when it comes, not one for each mark missed. An asserted line that waits for its mark is spaced, not stalled | the reply's age as stock had it: a jog's about 2.0 ms when the program has it, against about 1.3 ms now (the answer to frame N in transfer N+2, as now); the mixer's about 0.5 ms more. Written frames (a waveform, artwork) go at 1,000 a second at most, stock's ceiling; the deck's program writes at most 400 a second to a jog |
 
-What disagrees with this spec, and what it adds:
+The grid, not a least interval from the last start, is the deck's line's choice (2026-12-24)
+and this section's: a least interval never catches up after a late start, so its rate sits
+under stock's by the driver's own lateness. What the deck's program needs of the jogs is no
+long tail: two replies 3 ms or more apart with the platter moving is its failure. The owner
+has not yet said which, nor who makes the change.
+
+What disagrees, and what this adds:
 
 | Where | Is | By the analysis |
 |---|---|---|
 | "the microcontroller paces the link by its line" (Behaviour, the gated row) | the reason given for one transfer per assertion | the line says only that a transfer is armed. The firmware sets no pace: stock's host did, at 1 ms. The owner's rule (act on the signal) holds under (b): the line still starts every transfer |
-| [jog.md](jog.md), what the program must do | "the driver's 500 ms not answering" | retired (What can go wrong): corrected there |
-| The emulator's jog model | the line high 50 us after a frame, taken from the mixer's | not measured; up to about 170 us by the unit's rate. A run sets it (`hold-us`) |
+| The cost of one transfer per assertion "to see on the unit" (Behaviour; What the microcontrollers require) | open | seen: the reading above. No bad check; a quarter of the four processors |
+| The emulator's jog model | the line high 50 us after a frame, taken from the mixer's | not measured; some tens of microseconds by the bound above, so 50 us stands. A run sets it (`hold-us`) |
 | The emulator's mixer model | builds the reply at the exchange's first byte | the firmware builds it before the line goes low. The difference shows only in a case that reads how old a reply is |
+| `link.gated-pace`'s description (`xz/tests/emu/xzemu/cases/links.py`) | names the 500 ms after which a line that stayed away would be "not answering" | retired ([What can go wrong](#what-can-go-wrong-and-the-one-answer-to-each)); the case's check is unaffected |
 
 What shows each change, to be written failing first:
 
 | Check | (a) | (b) |
 |---|---|---|
-| Host tests (`link.zig`) | a release needs no decision; a line asserted at binding gets its transfer; a stall is counted only with no assertion since the transfer, at 500 ms and not sooner | an assertion before the mark waits to the mark and is no stall; one after the mark transfers at once; the jog's standby answer still two transfers after the request |
-| Emulator, `link.gated-pace` (which asserts no rate today) | transfers equal to the far ends' accepted, `lost`, refused and `stalled` 0 | no two starts on a gated link under 1.000 ms apart; 990 to 1,000 a second; `lost`, refused, `stalled` 0; the same with the line's hold at 13, 81, 170 and 900 us; with the 2 ms hold after a bad check the transfer at the assertion, nothing added |
-| The unit: the three ready lines in `/proc/interrupts` | two a transfer, as now | about 2,000 a second each |
-| The unit: `stats` of `mixer`, `jog-l`, `jog-r` | the rates as now (2,231; 1,548); bad checks and stalls 0 | 990 to 1,000 a second; bad checks and stalls 0 |
+| Host tests (`link.zig`) | none: `Pace` already lets a transfer go on the assertion's count alone, a line asserted at binding gets its transfer and a stall is counted only with no assertion since. The change is in `dev.c` | an assertion before the mark waits to the mark and is no stall; one after the mark transfers at once and the next mark is not moved; a line away over three marks gets one transfer; the jog's standby answer still two transfers after the request |
+| Emulator, beside `link.gated-pace` (which asserts no rate) | the guest's count of each ready line's interrupts over two seconds no more than its transfers and a few (two a transfer today); the far ends accepting at least the driver's count, `lost`, refused and `stalled` 0 | 990 to 1,000 transfers a second on each gated link; in any 10 ms no more than 11 starts; `lost`, refused, `stalled` 0; the same with the line's hold at 13, 81 and 170 us. With the hold at 900 us (the line back after the mark) and with the 2 ms after a bad check: a transfer at each assertion, nothing added, the rate the line's |
+| The unit: the three ready lines in `/proc/interrupts` | equal to the transfers: 2,231, 1,548 and 1,548 a second (about 5,100 a second fewer in all) | about 1,000 a second each with (a) |
+| The unit: `stats` of `mixer`, `jog-l`, `jog-r` | the rates as now; bad checks and stalls 0 | 990 to 1,000 a second; bad checks and stalls 0 |
+| The unit: starts on a jog link, each one's time | as now | the median 1 ms apart, the 99th percentile under 2 ms (the deck's line's figure) |
 | The unit: `power`'s `stats` | 489 a second or a little more | towards 500; bad checks no more |
-| The unit: the kernel's system time | lower than 25 % | near the 14 % measured at about 700 and 614 a second (key `c011bf6b`) |
+| The unit: the kernel's system time | lower than 25 % | about 17 % by the count of transfers (3,490 a second against 5,816 at 25 %; 14 % was read at 2,640 on key `c011bf6b00b6`: mixer 692, jogs 614, polled 361) |
 | The unit: a jog turned and stopped by hand | as now | the deck's speed and its decay as now, the reply about 0.7 ms older |
 
 Not settled by the analysis, and what would settle each:
 
 | Open | Settled by |
 |---|---|
-| How long a jog holds its line high after a frame | its first-transfers record (`jog-l.first`), or an instrument on the line |
-| The firmware's tick (taken as 1 ms: the 2 ms, the 6 s); nothing of the mixer's or the RT jog's was executed | a harness run of each, as the power controller's; on the unit the gap after a bad check |
-| Stock's jitter and its catching up after a late transfer | a histogram of start-to-start times from stock's cold-start trace (2026-11-24) |
+| How long a jog holds its line high after a frame | an instrument on the line. The first-transfers record stamps ends, so it gives only the bound the rate gives |
+| A jog's tick (taken as 1 ms: the 2 ms, the 6 s; the mixer's is 1 ms by its timer's set-up in one of its two readings). Nothing of the mixer's or the RT jog's was executed | a harness run of each, as the power controller's; on the unit the gap after a bad check |
+| Stock's jitter: how often and how far its starts fall off the tick | a histogram of start-to-start times from stock's cold-start trace (2026-11-24) |
 | The jog's pool sizes: the rate at which it drops frames | the firmware, read |
-| How late the driver's own start is after the line (its interrupt thread and work queue), which sets how far under 998 a strict least interval lands | the unit's `stats` after (b); `mculink.rt-path` |
-| What is in the wait that reads as 43 % I/O wait on the unit: nothing on the transfer's path sleeps as I/O | a function trace of `io_schedule_prepare` with stacks, on the utility kernel |
+| How late the driver's own start is after the line or the mark (its interrupt thread and work queue): the tail of the starts' spacing under (b) | the unit's starts after (b); `mculink.rt-path` |
+| What reads as 43 % I/O wait on the unit: nothing on the transfer's path sleeps as I/O | a function trace of `io_schedule_prepare` with stacks, on the utility kernel |
 
 ### The table of kinds
 
@@ -486,5 +498,5 @@ mixer's and the jogs' last as long as 16,384 assertions of their lines take.
 | `CONT` on `power` and `panel-update` is not driven. The panel's is read by its firmware only in a factory test mode and in its update, and its request line is held low as stock runs ([panel.md](panel.md)): nothing to drive. The power controller's: [power-controller.md](power-controller.md), sent byte 108 | `mculink.frame-layouts-rest` |
 | The transfer path shares a mutex with readers and runs on a work queue, not a real-time thread; jitter on the jog path is **to measure** | `mculink.rt-path` |
 | The gated links at one transfer per assertion of the line run faster than stock: their bad checks and CPU cost on the unit, with stock's 1 ms start-to-start pacing as the fallback | `mculink.unit-rest` |
-| Two changes to the gated links are proposed and not built: the line's release queuing no work, and no start within 1 ms of the last, stock's rate. What the firmware and stock's host say of each, the checks and what stays open: [the gated links' pacing](#the-gated-links-pacing-the-firmware-stocks-host-and-two-changes-proposed) | `mculink.gated-pace` |
+| Two changes to the gated links are proposed and not built: the ready line interrupting on its assertion only, and a 1 ms grid as stock's. What the firmware and stock's host say of each, the checks and what stays open: [the gated links' pacing](#the-gated-links-pacing-the-firmware-stocks-host-and-two-changes-proposed) | `mculink.gated-pace` |
 | The jogs' standby request at the power-off and the mute's state are built and host-tested, their emulator cases written (`power.off`, `power.off-switch-on`, `power.mute-open`, `power.mute-warm`) and not yet run on a key; neither is shown on the unit | `mculink.jog-standby`, `mculink.mute-state` |
