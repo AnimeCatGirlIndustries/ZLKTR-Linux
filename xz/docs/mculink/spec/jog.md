@@ -299,7 +299,7 @@ a period in 1.92 us ticks for two counts, `ffff` when the last edge is 55.6 ms o
 | Records of kinds `2d`, `30` and `3f` are lists with a layout, to be sent on a change; zeros of them clear the lists. `3f` is the current hot cues, not the track's length: its first four bytes are the whole time, which is why a length written there looked right | the kinds |
 | The status's BPM is 12 bits and a tenths digit (33 to 34); 46 to 49 is the slip time; 31 the track's number; bytes the firmware never reads need not be sent | the status record |
 | The reply's speed is the period with the direction, and the count is the place | the reply |
-| After the jog's start nothing comes for about 6 s: a jog not ready then is not a fault. The driver's 500 ms "not answering" applies only to a frame that waits | the states |
+| After the jog's start nothing comes for about 6 s: a jog not ready then is not a fault. A frame written then waits for the line, however long, with no time-out | the states |
 | The driver's resending of an unchanged frame is harmless | the sequences |
 
 ## Where the sources disagree

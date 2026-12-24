@@ -183,3 +183,11 @@ title = "Settled (2026-12-06): the panel's port on the SoC's bus is its microcon
 state = "done"
 phase = "bring-up"
 estimate = 1
+
+[[task]]
+id = "mculink.gated-pace"
+title = "The gated links paced at stock's rate, proposed 2026-12-24 after the unit's reading (2,231 transfers a second on the mixer, 1,548 on each jog, about 16,300 interrupts a second on CPU 0, system time 25 %): the ready line's release queues no work; no start within 1 ms of the last, the line still the trigger. The firmware and stock's host allow both (spec README, the gated links' pacing). To do: the owner's word on who takes it; host tests and the emulator case failing first, the driver, then the unit's readings the spec lists"
+state = "todo"
+phase = "bring-up"
+needs = ["mculink.unit-rest"]
+estimate = 2
