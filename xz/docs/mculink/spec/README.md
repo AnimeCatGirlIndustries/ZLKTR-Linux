@@ -228,6 +228,7 @@ What shows each change, to be written failing first:
 | The unit: the spacing of a jog link's transfers, from the ends its first-transfers record stamps (`jog-l.first`) | as now | the median 1 ms, the 99th percentile under 2 ms, none 3 ms or more (the deck's line's acceptance) |
 | The unit: `power`'s `stats` | 489 a second or a little more | towards 500; bad checks no more |
 | The unit: the kernel's system time | lower than 25 % | about 17 % by the count of transfers (3,490 a second against 5,816 at 25 %; 14 % was read at 2,640 on key `c011bf6b00b6`: mixer 692, jogs 614, polled 361) |
+| The unit: the deck's trace of a fast turn (zlktr-xz, `deck.trace.ring`: 2,048 lines between beats, one for each jog reply and each audio block, 345 a second) | may lose lines: the ring is full at about 1,700 replies a second, and a jog gives 1,548 to 1,672 now. A trace taken before (b) is read knowing it may have gaps | none lost: about 1,345 lines a second (the deck's line's figure, 2026-12-24) |
 | The unit: a jog turned and stopped by hand | as now | the deck's speed and its decay as now, the reply about 0.7 ms older |
 
 Not settled by the analysis, and what would settle each:
