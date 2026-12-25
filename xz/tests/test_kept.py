@@ -147,3 +147,63 @@ def test_a_name_that_is_a_directory_and_then_a_link_in_one_archive_is_not_writte
                 tar.addfile(member, io.BytesIO(b'1'))
     kept.bring(tmp_path / 'a.tar', source)
     assert not list(outside.iterdir()) and (source / 'a/y').read_bytes() == b'1'
+
+
+A, B = 'a' * 40, 'b' * 40
+
+
+def test_a_part_archive_is_taken_only_by_the_commit_it_was_made_from(tmp_path):
+    source = tmp_path / 'src'
+    whole = archive(tmp_path / 'a.tar', {'Makefile': b'one\n', 'drivers/gone/only.c': b'gone\n', 'kernel/core.c': b'core\n'})
+    assert kept.source(whole, source, A) == {'written': 3, 'removed': 0, 'same': 0}
+    assert (source / kept.COMMIT).read_text().strip() == A
+    age(source)
+    # what differs between the two commits, and the names the second no longer has
+    part = archive(tmp_path / 'b.tar', {'Makefile': b'two\n', 'lib/new.c': b'new\n'})
+    assert kept.source(part, source, B, base=A, removed=['drivers/gone/only.c']) == {'written': 2, 'removed': 1, 'same': 0}
+    assert (source / 'Makefile').read_bytes() == b'two\n' and (source / 'lib/new.c').is_file()
+    assert not (source / 'drivers').exists()                         # the directory left empty goes too
+    assert (source / 'kernel/core.c').stat().st_mtime == OLD         # untouched: its objects stand
+    assert (source / kept.COMMIT).read_text().strip() == B
+    # made from another commit than the directory holds: refused, and nothing is touched
+    other = archive(tmp_path / 'c.tar', {'Makefile': b'three\n'})
+    assert kept.source(other, source, 'c' * 40, base=A, removed=['kernel/core.c']) is None
+    assert (source / 'Makefile').read_bytes() == b'two\n' and (source / 'kernel/core.c').is_file()
+    assert (source / kept.COMMIT).read_text().strip() == B
+    # a whole archive takes any directory, and its commit's name is not taken for a file to remove
+    assert kept.source(whole, source, A) == {'written': 2, 'removed': 1, 'same': 1}
+    assert (source / kept.COMMIT).read_text().strip() == A
+
+
+def test_a_part_archive_is_refused_after_a_bringing_that_died_and_by_a_directory_never_brought(tmp_path):
+    source = tmp_path / 'src'
+    part = archive(tmp_path / 'b.tar', {'Makefile': b'two\n'})
+    assert kept.source(part, source, B, base=A, removed=[]) is None and not (source / 'Makefile').exists()
+    whole = archive(tmp_path / 'a.tar', {'Makefile': b'one\n', 'README': 'ü'.encode()})
+    kept.source(whole, source, A)
+    cut = archive(tmp_path / 'cut.tar', {'Makefile': b'x' * 2000})
+    (tmp_path / 'cut.tar').write_bytes(cut.read_bytes()[:700])       # the archive ends inside a member
+    try:
+        kept.source(cut, source, B, base=A, removed=[])
+    except Exception:
+        pass
+    assert not (source / kept.COMMIT).exists()                       # no commit is claimed for what is half brought
+    assert kept.source(part, source, B, base=A, removed=[]) is None
+    assert kept.source(whole, source, A)['same'] >= 1
+
+
+def test_a_part_archive_trades_a_file_and_a_directory_and_names_nothing_outside(tmp_path):
+    source = tmp_path / 'src'
+    kept.source(archive(tmp_path / 'a.tar', {'tools': b'a file\n', 'docs/a.txt': b'a\n', 'docs/b.txt': b'b\n'}), source, A)
+    part = archive(tmp_path / 'b.tar', {'tools/build.sh': b'#!/bin/sh\n', 'docs': b'now a file\n'})
+    assert kept.source(part, source, B, base=A, removed=['tools', 'docs/a.txt', 'docs/b.txt'])['written'] == 2
+    assert (source / 'tools/build.sh').is_file() and (source / 'docs').read_bytes() == b'now a file\n'
+    (tmp_path / 'beside').write_text('not the tree\'s')
+    for name in ('../beside', '/etc/hosts', 'docs/../../beside', kept.COMMIT):
+        try:
+            kept.source(archive(tmp_path / 'c.tar', {}), source, A, base=B, removed=[name])
+        except SystemExit as refusal:
+            assert 'kept:' in str(refusal)
+        else:
+            raise AssertionError(f'{name} was taken')
+    assert (tmp_path / 'beside').is_file()

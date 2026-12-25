@@ -102,12 +102,16 @@ def staged():
 
 
 @contextmanager
-def build_mounts(commit, digest, *, virtualized, fresh=False):
+def build_mounts(commit, digest, *, virtualized, fresh=False, part=True):
     """The container's mounts and command for a build of commit in the image digest: the
     store's archive of the commit, the kept source directory brought to that archive by
     content and the kept objects, emptied unless that image made them (xzk/kept.py). Nothing
     of the checkout's source is mounted: the build's source is the commit; kept.py is this
-    xzk's own, tooling outside the key. `fresh` empties both kept directories first."""
+    xzk's own, tooling outside the key. `fresh` empties both kept directories first.
+
+    With `part`, and a commit the store remembers the kept source was last sent, the archive is
+    only what differs from that commit; kept.py takes it only if the directory itself says that
+    commit, and otherwise ends with kept.NOT_AT_BASE, at which run_build sends the whole."""
     source.hold(commit, SOURCE)
     work = store.kernel().with_name('kernel-work')
     work.mkdir(exist_ok=True)
@@ -118,7 +122,6 @@ def build_mounts(commit, digest, *, virtualized, fresh=False):
         for directory in (kept_source, kept_objects):
             directory.mkdir(exist_ok=True)
     steps = ['find /src /kobj -mindepth 1 -delete'] if fresh else []
-    steps += [f'python3 /kept.py /source.tar /src /kobj {digest}', 'exec sh /src/xz/build.sh']
     # an archive left by an xzk that was killed is the whole kernel, and nothing else removes it
     # (not while a build's container exists: one whose xzk alone was killed still reads its archive)
     staging = staged()
@@ -129,9 +132,19 @@ def build_mounts(commit, digest, *, virtualized, fresh=False):
             shutil.rmtree(left, ignore_errors=True)      # its own name too: left by an earlier process of this number
     staging.mkdir()
     try:
-        archive = staging / 'source.tar'
-        source.archive(commit, archive)
-        yield [f'{archive}:/source.tar:ro', f'{Path(kept.__file__).resolve()}:/kept.py:ro',
+        archive, removed = staging / 'source.tar', staging / 'removed'
+        base = source.kept() if part and not fresh else None
+        gone = source.part(base, commit, archive) if base else None
+        mounts, bring = [f'{archive}:/source.tar:ro'], f'python3 /kept.py /source.tar /src /kobj {digest} {commit}'
+        if gone is None:
+            source.archive(commit, archive)
+        else:
+            removed.write_bytes(b''.join(os.fsencode(name) + b'\0' for name in gone))
+            mounts.append(f'{removed}:/removed:ro')
+            bring += f' {base} /removed'
+        source.kept(commit)
+        steps += [bring, 'exec sh /src/xz/build.sh']
+        yield [*mounts, f'{Path(kept.__file__).resolve()}:/kept.py:ro',
                f'{kept_source}:/src', f'{kept_objects}:/kobj'], ['sh', '-ec', ' && '.join(steps)]
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -177,15 +190,20 @@ def build_line(out, variants, build_key, digest, mounts, command, has=None):
 
 def run_build(out, variants, build_key, digest, commit, fresh=False):
     """xz/build.sh in the build image, writing into out under the kernel-build lease."""
-    with build_mounts(commit, digest, virtualized=sys.platform == 'darwin', fresh=fresh) as (mounts, command):
-        try:
-            done = subprocess.run(build_line(out, variants, build_key, digest, mounts, command, dockers_processors()))
-        except BaseException:
-            # interrupted: the lease is gone with its process, so the container, by its own id, goes too
-            cid = staged() / 'cid'
-            if cid.is_file() and cid.read_text().strip():
-                subprocess.run(['docker', 'rm', '-f', cid.read_text().strip()], capture_output=True)
-            raise
+    for part in (True, False):
+        with build_mounts(commit, digest, virtualized=sys.platform == 'darwin', fresh=fresh, part=part) as (mounts, command):
+            try:
+                done = subprocess.run(build_line(out, variants, build_key, digest, mounts, command, dockers_processors()))
+            except BaseException:
+                # interrupted: the lease is gone with its process, so the container, by its own id, goes too
+                cid = staged() / 'cid'
+                if cid.is_file() and cid.read_text().strip():
+                    subprocess.run(['docker', 'rm', '-f', cid.read_text().strip()], capture_output=True)
+                raise
+            sent_part = any(mount.endswith(':/removed:ro') for mount in mounts)
+        # the kept source was not at the commit the part was made from: the same build, the whole archive
+        if not (sent_part and done.returncode == kept.NOT_AT_BASE):
+            break
     if done.returncode == 75:
         raise store.Refused('another holder has the kernel-build lease: xs lease status says who')
     if done.returncode == 125:

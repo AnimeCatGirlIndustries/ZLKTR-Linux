@@ -44,7 +44,12 @@ The build keeps one source directory and its object directories for the next bui
 build compiles what changed and not the whole kernel. Inside the container, before
 `build.sh`, `xzk/kept.py` brings the kept source to the archive by content: a file whose
 bytes are unchanged keeps its time, a changed or new one is written with the present time,
-and what the archive does not hold is removed. On macOS the two are the Docker volumes
+and what the archive does not hold is removed. The kept source says which commit it was last
+brought to (`.xzk-commit`), and the store remembers which it was last sent (`refs/xzk/kept`):
+the next build sends only what differs from that commit and the names no longer there, which
+`kept.py` takes only if the directory says that same commit. Otherwise (another host's
+directory, a bringing that died, a volume removed, more than 2,000 files changed) the build is
+run again at once with the whole archive, as with `--fresh`. On macOS the two are the Docker volumes
 `xz-kbuild-src` and `xz-kbuild-obj`, where the compiler's file traffic stays inside the
 virtual machine; on Linux they are `kernel-work/src` and `kernel-work/kobj` in the build
 directory, written by the container's user: with a Docker that runs as root they are

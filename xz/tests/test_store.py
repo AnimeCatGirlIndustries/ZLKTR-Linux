@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,8 @@ def fake_build(out, variants, build_key, digest):
         (base / 'config').write_text(f'CONFIG_ARM=y\nCONFIG_CC_VERSION_TEXT="{COMPILER}"\n')
         (base / 'version.txt').write_text('7.3.4\n')
     (Path(out) / 'toolchain.txt').write_text(COMPILER + '\n')
+
+RUN_BUILD = cli.run_build          # the fixture below puts a stand-in in its place
 
 
 @pytest.fixture
@@ -289,10 +292,10 @@ def test_a_build_keeps_its_source_and_objects_for_the_next(source, tmp_path):
     with cli.build_mounts(commit, 'sha256:image', virtualized=True) as (mounts, command):
         assert mounts[1:] == [f'{Path(cli.kept.__file__).resolve()}:/kept.py:ro', 'xz-kbuild-src:/src', 'xz-kbuild-obj:/kobj']
         # the kept objects are tied to the image: kept.py is told which made this build
-        assert command == ['sh', '-ec', 'python3 /kept.py /source.tar /src /kobj sha256:image && exec sh /src/xz/build.sh']
+        assert command == ['sh', '-ec', f'python3 /kept.py /source.tar /src /kobj sha256:image {commit} && exec sh /src/xz/build.sh']
     # elsewhere: directories of the build directory, beside the store, never the checkout's
     with cli.build_mounts(commit, 'sha256:image', virtualized=False) as (mounts, command):
-        assert mounts[2:] == [f'{work}/src:/src', f'{work}/kobj:/kobj']
+        assert mounts[-2:] == [f'{work}/src:/src', f'{work}/kobj:/kobj']
         assert (work / 'src').is_dir() and (work / 'kobj').is_dir()
     assert not (repo / 'build').exists() and sorted(p.name for p in work.iterdir()) == ['kobj', 'src']
     with cli.build_mounts(commit, 'sha256:image', virtualized=False, fresh=True) as (_, command):
@@ -357,3 +360,41 @@ def test_a_job_cap_in_the_environment_bounds_the_containers_processors(monkeypat
                 cli.processors()
         else:
             assert cli.processors() == []
+
+
+def test_the_next_build_sends_what_differs_from_the_last_and_falls_back_to_the_whole(source, tmp_path, monkeypatch):
+    import tarfile
+
+    repo, _ = source
+    first = cli.git('rev-parse', 'HEAD')
+    with cli.build_mounts(first, 'sha256:image', virtualized=True) as (mounts, command):
+        # nothing is known of the kept source yet: the whole commit
+        assert command[-1] == f'python3 /kept.py /source.tar /src /kobj sha256:image {first} && exec sh /src/xz/build.sh'
+        assert [m.split(':')[1] for m in mounts] == ['/source.tar', '/kept.py', '/src', '/kobj']
+    (repo / 'Makefile').write_text('VERSION = 7\nPATCHLEVEL = 3\nSUBLEVEL = 4\nEXTRAVERSION =\n# more\n')
+    subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'more'], check=True)
+    second = cli.git('rev-parse', 'HEAD')
+    with cli.build_mounts(second, 'sha256:image', virtualized=True) as (mounts, command):
+        assert command[-1] == f'python3 /kept.py /source.tar /src /kobj sha256:image {second} {first} /removed && exec sh /src/xz/build.sh'
+        assert [m.split(':')[1] for m in mounts] == ['/source.tar', '/removed', '/kept.py', '/src', '/kobj']
+        with tarfile.open(mounts[0].removesuffix(':/source.tar:ro')) as data:
+            assert data.getnames() == ['Makefile']
+    # asked for whole, or fresh: the whole commit whatever is remembered
+    for said in ({'part': False}, {'fresh': True}):
+        with cli.build_mounts(second, 'sha256:image', virtualized=True, **said) as (mounts, command):
+            assert '/removed' not in command[-1] and len(mounts) == 4
+    # the container says the kept source is not at that commit: the same build again with the whole archive
+    ran = []
+
+    def line(out, variants, key, digest, mounts, command, has=None):
+        ran.append(command[-1])
+        return [sys.executable, '-c', f'raise SystemExit({cli.kept.NOT_AT_BASE if len(ran) == 1 else 0})']
+    monkeypatch.setattr(cli, 'build_line', line)
+    monkeypatch.setattr(cli, 'dockers_processors', lambda: None)
+    RUN_BUILD(tmp_path / 'out', ['release'], 'k' * 64, 'sha256:image', second)
+    assert len(ran) == 2 and '/removed' in ran[0] and '/removed' not in ran[1]
+    # a build that fails with that status and was sent the whole archive is a failed build, not run again
+    ran.clear()
+    with pytest.raises(store.Refused):
+        RUN_BUILD(tmp_path / 'out', ['release'], 'k' * 64, 'sha256:image', second, fresh=True)
+    assert len(ran) == 1

@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 from contextlib import contextmanager
 
@@ -128,6 +129,45 @@ def archive(commit, out):
     done = git('archive', '--format=tar', '-o', str(out), commit, check=False)
     if done.returncode:
         raise store.Refused(f'no archive of {commit} from the store of kernel commits: {done.stderr.strip()[-300:]}')
+
+
+PART_MOST = 2000   # changed files a part archive names on git's command line; past it the whole archive is quicker to trust
+KEPT = 'refs/xzk/kept'
+
+
+def part(base, commit, out, most=PART_MOST):
+    """What differs between two held commits as a tar file: the files commit has new or
+    changed. Returns the names it no longer has; None when no part can be made (base is not
+    held, or too much changed), and the whole archive is the one to use."""
+    if not (COMMIT.fullmatch(base) and held(base)):
+        return None
+    done = git('diff', '--name-status', '--no-renames', '-z', base, commit, check=False)
+    if done.returncode:
+        return None
+    fields = done.stdout.split('\0')
+    states = list(zip(fields[0::2], fields[1::2], strict=False))        # the last field is empty, after the last NUL
+    changed = [name for state, name in states if state != 'D']
+    removed = [name for state, name in states if state == 'D']
+    if len(changed) > most:
+        return None
+    if not changed:
+        tarfile.open(out, 'w').close()           # git archive with no path named would give the whole tree
+    elif git('archive', '--format=tar', '-o', str(out), commit, '--', *changed, check=False).returncode:
+        return None
+    return removed
+
+
+def kept(commit=None):
+    """The commit the kept source directory was last sent, as the store remembers it; given
+    one, remember it. A guess for which part to send, never trusted: the directory itself says
+    what it holds (xzk/kept.py), and the name also keeps that commit in the store."""
+    if commit is not None:
+        git('update-ref', KEPT, commit)
+        return commit
+    if not path().is_dir():
+        return None
+    said = git('rev-parse', '--verify', '-q', KEPT, check=False)
+    return said.stdout.strip() if said.returncode == 0 else None
 
 
 def show(commit, name):

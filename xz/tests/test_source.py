@@ -224,3 +224,36 @@ def test_a_lock_removed_under_its_writer_is_said_not_raised(published, capsys):
         (lock / 'pid').unlink()
         lock.rmdir()
     assert 'was removed while' in capsys.readouterr().err
+
+
+def test_what_differs_between_two_held_commits_is_archived_alone(published, tmp_path):
+    base = git(published, 'rev-parse', 'HEAD')
+    source.hold(base, published)
+    checkout = clone(published, tmp_path / 'task')
+    edit(checkout, '/* built */\n')
+    git(checkout, 'rm', '-q', 'kernel/big.c')
+    (checkout / 'lib').mkdir(exist_ok=True)
+    (checkout / 'lib/new file.c').write_text('new\n')
+    git(checkout, 'add', '-A')
+    git(checkout, 'commit', '-qm', 'more')
+    commit = git(checkout, 'rev-parse', 'HEAD')
+    source.hold(commit, checkout)
+    assert source.part(base, commit, tmp_path / 'part.tar') == ['kernel/big.c']
+    with tarfile.open(tmp_path / 'part.tar') as data:
+        assert sorted(m.name for m in data if m.isfile()) == ['drivers/misc/mculink/dev.c', 'lib/new file.c']
+    # the same commit: an archive of nothing, never the whole tree
+    assert source.part(commit, commit, tmp_path / 'none.tar') == []
+    with tarfile.open(tmp_path / 'none.tar') as data:
+        assert data.getnames() == []
+    # a commit the store does not hold, or more names than one command line takes: no part, the whole archive is used
+    assert source.part('0' * 40, commit, tmp_path / 'no.tar') is None
+    assert source.part(base, commit, tmp_path / 'no.tar', most=1) is None
+
+
+def test_the_store_remembers_which_commit_the_kept_source_was_brought_to(published, tmp_path):
+    base = git(published, 'rev-parse', 'HEAD')
+    assert source.kept() is None
+    source.hold(base, published)
+    assert source.kept() is None
+    source.kept(base)
+    assert source.kept() == base

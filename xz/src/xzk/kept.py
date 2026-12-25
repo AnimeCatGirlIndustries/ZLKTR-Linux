@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """The kept source directory of the kernel build, brought to a commit's archive by content.
 
-    python3 kept.py ARCHIVE SOURCE OBJECTS IMAGE
+    python3 kept.py ARCHIVE SOURCE OBJECTS IMAGE COMMIT [BASE REMOVED]
 
 Run in the build's container before xz/build.sh, under the kernel-build lease, so it has one
 user at a time. A file whose bytes are those of the archive is left as it is, with its time:
@@ -9,6 +9,13 @@ the objects kept beside it were built against that time, and make compiles again
 newer. A file that is new or changed is written with the present time, never the commit's,
 which may be older than the objects. What the archive does not hold is removed. The result is
 the archive's tree whatever the directory held, so a run that died is finished by the next.
+
+The directory says which commit it was last brought to (`.xzk-commit`, taken away before a
+bringing and written after it). With BASE, the archive is only what differs between the commit
+BASE and COMMIT, and REMOVED the names COMMIT no longer has, separated by NUL: taken only by a
+directory that says BASE; any other is left as it is and the exit status is 90, at which xzk
+sends the whole archive. Reading every file of the kernel to find the few that changed was a
+third of a build that compiled next to nothing (6 to 18 s, measured 2026-12-25).
 
 The kept objects are another build's work only while two things hold, and are emptied when
 either does not: they were made by this build image (make does not see a changed compiler,
@@ -26,6 +33,8 @@ import time
 
 NEW = '.xzk-new'          # a file being written, renamed over its name when whole
 IMAGE = '.xzk-image'      # in the kept objects: the build image that made them
+COMMIT = '.xzk-commit'    # in the kept source: the commit it was last brought to, whole
+NOT_AT_BASE = 90          # the exit status when a part archive's base is not what the kept source holds
 
 
 def clear(path):
@@ -56,9 +65,18 @@ def same(member, source, path):
                 return True
 
 
-def bring(archive, directory):
+def inside(name, given):
+    """A name of the tree, normalized; one that leads out of it, or is the directory's own record, is refused."""
+    name = os.path.normpath(name)
+    if name in ('.', '..', COMMIT) or name.startswith(('../', '/')):
+        raise SystemExit(f'kept: {given} is no path of the tree')
+    return name
+
+
+def bring(archive, directory, removed=None):
     """Make directory the tree of the tar file archive; returns how many files were written,
-    removed and left the same."""
+    removed and left the same. With `removed`, the archive is a part: its members are written
+    over what the directory holds, the names in `removed` are taken away, and all else stays."""
     directory = os.fspath(directory)
     os.makedirs(directory, exist_ok=True)
     held, counts = set(), {'written': 0, 'removed': 0, 'same': 0}
@@ -78,6 +96,20 @@ def bring(archive, directory):
             if not os.path.isdir(path):
                 os.mkdir(path)
             directories.add(walk)
+    for given in removed or ():
+        name = inside(given, given)
+        parts = name.split(os.sep)
+        if any(os.path.islink(os.path.join(directory, *parts[:depth])) for depth in range(1, len(parts))):
+            continue                             # below a link nothing is the tree's
+        path = os.path.join(directory, name)
+        if os.path.lexists(path):
+            clear(path)
+            counts['removed'] += 1
+        for depth in range(len(parts) - 1, 0, -1):               # the directories it leaves empty
+            folder = os.path.join(directory, *parts[:depth])
+            if os.path.islink(folder) or not os.path.isdir(folder) or os.listdir(folder):
+                break
+            os.rmdir(folder)
     with tarfile.open(archive) as tar:
         for member in tar:
             name = os.path.normpath(member.name)
@@ -109,11 +141,13 @@ def bring(archive, directory):
                 source.seek(0)
                 with open(path + NEW, 'wb') as out:
                     shutil.copyfileobj(source, out, 1 << 20)
+                    if out.tell() != member.size:
+                        raise SystemExit(f'kept: the archive ends inside {member.name}')
                 os.chmod(path + NEW, member.mode & 0o777)
                 os.replace(path + NEW, path)                 # written now: newer than any object
             counts['written'] += 1
-    # what the archive does not hold: files first, then the directories left empty
-    for folder, folders, names in os.walk(directory, topdown=False):
+    # what a whole archive does not hold: files first, then the directories left empty
+    for folder, folders, names in os.walk(directory, topdown=False) if removed is None else ():
         for name in names + [f for f in folders if os.path.islink(os.path.join(folder, f))]:
             path = os.path.join(folder, name)
             if os.path.relpath(path, directory) not in held:
@@ -121,6 +155,27 @@ def bring(archive, directory):
                 counts['removed'] += 1
         if folder != directory and not os.listdir(folder):
             os.rmdir(folder)
+    return counts
+
+
+def source(archive, directory, commit, base=None, removed=None):
+    """Bring directory to commit and have it say so. With `base`, archive is the part that
+    differs from that commit: None, and nothing touched, unless the directory says it is at base."""
+    marker = os.path.join(os.fspath(directory), COMMIT)
+    if base is not None:
+        try:
+            with open(marker) as file:
+                at = file.read().strip()
+        except OSError:
+            at = None
+        if at != base:
+            return None
+        removed = [inside(name, name) for name in removed or ()]     # refused before anything is touched
+    if os.path.lexists(marker):
+        clear(marker)                            # first: a bringing that dies leaves a directory that claims no commit
+    counts = bring(archive, directory, removed if base is not None else None)
+    with open(marker, 'w') as file:
+        file.write(commit + '\n')
     return counts
 
 
@@ -156,10 +211,19 @@ def objects(directory, image):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 5:
+    if len(sys.argv) not in (6, 8):
         raise SystemExit(__doc__)
     emptied = objects(sys.argv[3], sys.argv[4])
     if emptied:
         print(f'kept: {emptied}: every object is built')
-    done = bring(sys.argv[1], sys.argv[2])
-    print(f"kept: source brought to the archive: {done['written']} written, {done['removed']} removed, {done['same']} the same")
+    if len(sys.argv) == 8:
+        with open(sys.argv[7], 'rb') as file:
+            gone = [os.fsdecode(name) for name in file.read().split(b'\0') if name]
+        done = source(sys.argv[1], sys.argv[2], sys.argv[5], sys.argv[6], gone)
+        if done is None:
+            print(f'kept: the kept source is not at {sys.argv[6][:12]}, which this part archive was made from: the whole archive is needed')
+            sys.exit(NOT_AT_BASE)
+        print(f"kept: source brought from {sys.argv[6][:12]} to {sys.argv[5][:12]}: {done['written']} written, {done['removed']} removed")
+    else:
+        done = source(sys.argv[1], sys.argv[2], sys.argv[5])
+        print(f"kept: source brought to the whole archive: {done['written']} written, {done['removed']} removed, {done['same']} the same")
