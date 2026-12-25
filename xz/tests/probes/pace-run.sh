@@ -11,7 +11,8 @@
 # with the run and holds paced transfers only, waits SECONDS, and leaves in OUT the kernel's
 # processor times, interrupts and each link's counts before and after, the period each link
 # says it has, and the records. Read a record on the host with
-# `python -m xzemu.pace OUT/LABEL.first READ_LENGTH`. The period stays as set when the run ends.
+# `python -m xzemu.pace OUT/LABEL.first READ_LENGTH`. The period stays as set when the run ends,
+# until the next boot.
 #
 # The period file, /sys/kernel/debug/mculink/LABEL.period in microseconds, is the interface the
 # pacing change is proposed to give (mculink.gated-pace); it does not exist yet. Without it a

@@ -220,7 +220,7 @@ controller keeps the supply while its switch is on. So if the supply is still th
 wait, the driver logs `power-off: the supply is still on after 3000 ms: the power controller has not
 taken the last frame; it is still being sent` and stays there, the last frame still going out.
 
-With debugfs (the utility variant), the driver also keeps each link's first 16,384
+With debugfs (all three variants enable it today), the driver also keeps each link's first 16,384
 transfers from binding in `/sys/kernel/debug/mculink/<label>.first`, to show how a
 microcontroller starts.
 
