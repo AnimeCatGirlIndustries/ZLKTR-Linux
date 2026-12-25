@@ -44,9 +44,10 @@ objects in `build/kobj/`. All use the same container, input key, lease and manif
 
 A worktree's checkout is made from that store by the umbrella's `tools/kernel-checkout`:
 sparse, without blobs, fetching from the store and pushing to the published repository. The
-store has one writer at a time (a lock directory beside it; the others wait) and is removed
-only under the `kernel-build` lease. The emulator cases read a built commit's driver source
-there. Search the whole tree there too (`git --git-dir <build directory>/kernel-source.git grep
+store has one writer at a time (a lock directory beside it, naming its holder's process; the
+others wait). It is published, not cache: nothing removes it, and whoever does holds the
+`kernel-build` lease and that lock. An emulator run puts its built commit there before it
+starts a machine, and its cases read the driver's source there. Search the whole tree there too (`git --git-dir <build directory>/kernel-source.git grep
 PATTERN <commit>`): in a checkout without blobs the same search takes them one at a time.
 
 ## The store and `xzk`

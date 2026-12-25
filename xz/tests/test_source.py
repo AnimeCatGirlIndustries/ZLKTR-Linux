@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """The machine's store of kernel commits, on generated repositories: no network, no kernel."""
 import hashlib
+import os
 import subprocess
 import tarfile
 import threading
@@ -51,6 +52,7 @@ def sparse(published, path, commit):
     git(path, 'sparse-checkout', 'set', '--no-cone', '/*', '!/*/', '/xz/', '/drivers/misc/mculink/')
     git(path, 'fetch', '-q', '--depth', '1', '--filter=blob:none', 'origin', commit)
     git(path, 'checkout', '-q', '--detach', commit)
+    assert any(line.startswith('?') for line in git(path, 'rev-list', '--objects', '--missing=print', 'HEAD').splitlines())
     return path
 
 
@@ -76,6 +78,7 @@ def test_two_checkouts_commits_are_held_unpushed_and_archived_as_a_full_clone_wo
     assert packed(source.path()) - after_first < len(FILES['kernel/big.c']) // 4
     for commit, checkout in ((first, tmp_path / 'one'), (second, tmp_path / 'two')):
         assert git(source.path(), 'rev-parse', f'refs/commits/{commit}') == commit
+        assert commit in (source.path() / 'shallow').read_text().split()      # at depth 1
         archive = tmp_path / f'{commit}.tar'
         source.archive(commit, archive)
         want = subprocess.run(['git', '-C', str(checkout), 'archive', '--format=tar', commit], capture_output=True, check=True).stdout
@@ -158,6 +161,65 @@ def test_a_sparse_checkout_is_never_mounted_as_the_source(published, tmp_path, m
     base = git(published, 'rev-parse', 'HEAD')
     source.hold(base, published)
     checkout = sparse(published, tmp_path / 'task', base)
+    monkeypatch.setattr(cli, 'SOURCE', checkout)
+    with cli.build_mounts(base, virtualized=False) as (mounts, _):
+        assert mounts[0].endswith(':/source.tar:ro')
+
+
+def test_a_lock_left_by_a_process_that_is_gone_is_named_with_the_remedy(published, tmp_path):
+    lock = source.path().with_name(source.path().name + '.lock')
+    lock.mkdir()
+    gone = subprocess.Popen(['true'])
+    gone.wait()
+    (lock / 'pid').write_text(f'{gone.pid}\n')
+    with pytest.raises(store.Refused, match=f'process {gone.pid}.*rm -r'):
+        source.hold(git(published, 'rev-parse', 'HEAD'), published)
+    assert lock.exists()
+
+
+def test_a_writer_names_itself_while_it_holds_the_store(published):
+    with source.writing():
+        lock = source.path().with_name(source.path().name + '.lock')
+        assert int((lock / 'pid').read_text()) == os.getpid()
+    assert not lock.exists()
+
+
+@pytest.mark.parametrize('name', ['HEAD', 'abc1234', 'xdj-xz/7.3'])
+def test_only_a_whole_commit_id_is_held(published, name):
+    with pytest.raises(store.Refused, match='whole commit id'):
+        source.hold(name, published)
+    assert not source.path().exists()
+
+
+def test_nothing_is_made_where_the_build_directory_is_not(published, tmp_path, monkeypatch):
+    monkeypatch.setattr(store, 'STORE', tmp_path / 'absent' / 'kernel')
+    with pytest.raises(store.Refused, match='absent'):
+        source.hold(git(published, 'rev-parse', 'HEAD'), published)
+    assert not (tmp_path / 'absent').exists()
+
+
+def test_a_directory_there_that_is_not_the_store_is_refused(published):
+    source.path().mkdir()
+    with pytest.raises(store.Refused, match='not the store'):
+        source.hold(git(published, 'rev-parse', 'HEAD'), published)
+    with pytest.raises(store.Refused, match='not in the store'):
+        source.show(git(published, 'rev-parse', 'HEAD'), 'Makefile')
+
+
+def test_a_full_checkouts_build_also_puts_its_commit_in_the_store(published, tmp_path, monkeypatch):
+    checkout = clone(published, tmp_path / 'full')
+    commit = edit(checkout, '/* native */\n')
+    monkeypatch.setattr(cli, 'SOURCE', checkout)
+    with cli.build_mounts(commit, virtualized=False) as (mounts, _):
+        assert mounts[0] == f'{checkout}:/src:ro'
+    assert source.show(commit, 'drivers/misc/mculink/dev.c') == b'/* native */\n'
+
+
+def test_sparse_is_read_as_git_reads_it(published, tmp_path, monkeypatch):
+    base = git(published, 'rev-parse', 'HEAD')
+    source.hold(base, published)
+    checkout = sparse(published, tmp_path / 'task', base)
+    git(checkout, 'config', 'core.sparseCheckout', 'yes')
     monkeypatch.setattr(cli, 'SOURCE', checkout)
     with cli.build_mounts(base, virtualized=False) as (mounts, _):
         assert mounts[0].endswith(':/source.tar:ro')

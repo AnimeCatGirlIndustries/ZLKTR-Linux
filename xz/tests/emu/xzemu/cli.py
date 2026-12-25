@@ -16,7 +16,7 @@ import time
 import traceback
 from pathlib import Path
 
-from xzk import store
+from xzk import source, store
 from xzk.cli import xs
 
 from . import guest, nand
@@ -184,6 +184,9 @@ def main(argv=None):
         for v in VARIANTS:
             entry, record = store.require(a.key, v)
             variants[v] = entry / v
+        # the cases read the built commit's files in the store of commits: have it there now,
+        # not while a machine is up
+        source.hold(record["source"]["commit"], REPO)
     except store.Refused as refusal:
         sys.exit(f"xzemu: {refusal}")
     ctx = Context(key=entry.name, record=record, variants=variants, repo=REPO, cache=CACHE)
