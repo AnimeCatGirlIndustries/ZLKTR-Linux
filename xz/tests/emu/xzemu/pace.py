@@ -3,9 +3,13 @@
 
 The record (`/sys/kernel/debug/mculink/<label>.first`, the mculink spec) holds, for each of the
 first 16,384 transfers after a binding, when it ended. This reads one and says how far apart
-the transfers were: the pacing run's and the emulator cases' one reading of it.
+the transfers were, for the pacing run (the emulator's cases read the record themselves, in
+cases/links.py).
 
     python -m xzemu.pace FILE READ_LENGTH [LIMIT_US]
+
+LIMIT_US is 2,900 when not given, one audio block of the deck's program: the bound for a jog
+link. The mixer has no such bound; give its own.
 
 Exit 0: no spacing at or over the limit. 1: one or more. 2: the record cannot be read so (the
 arguments, the file, a read length that is not the record's, no transfer with a program's

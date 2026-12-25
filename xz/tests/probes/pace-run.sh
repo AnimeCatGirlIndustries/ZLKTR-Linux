@@ -6,8 +6,9 @@
 #   pace-run.sh OUT SECONDS LABEL=PERIOD_US ...       LABEL: mixer, jog-l or jog-r
 #   e.g.  pace-run.sh /tmp/pace-1000 60 mixer=1000 jog-l=1000 jog-r=1000
 #
-# Binds each named link again so that its first-transfers record begins with the run, sets its
-# period (0: none, as the driver runs today), waits SECONDS, and leaves in OUT the kernel's
+# Sets each named link's period (0: none, as the driver runs today; a period stands for its
+# label through a binding), binds the link again so that its first-transfers record begins
+# with the run and holds paced transfers only, waits SECONDS, and leaves in OUT the kernel's
 # processor times, interrupts and each link's counts before and after, the period each link
 # says it has, and the records. Read a record on the host with
 # `python -m xzemu.pace OUT/LABEL.first READ_LENGTH`. The period stays as set when the run ends.
@@ -23,6 +24,7 @@ set -eu
 [ $# -ge 3 ] || { echo "usage: pace-run.sh OUT SECONDS LABEL=PERIOD_US ..." >&2; exit 2; }
 out=$1 seconds=$2
 shift 2
+case "$seconds" in ''|*[!0-9]*|0*) echo "SECONDS is a whole number of seconds, 1 or more" >&2; exit 2 ;; esac
 dbg=/sys/kernel/debug/mculink
 drv=/sys/bus/spi/drivers/mculink
 
@@ -43,9 +45,13 @@ snapshot() {  # $1: before or after
     done
 }
 
-# everything that can refuse is asked before anything is touched
+# the arguments are refused before anything is touched, and what the unit can refuse before a
+# link is unbound
+named=
 for arg in "$@"; do
     label=${arg%%=*} period=${arg#*=}
+    case " $named " in *" $label "*) echo "$label is named twice" >&2; exit 2 ;; esac
+    named="$named $label"
     case "$label" in
         mixer|jog-l|jog-r) ;;
         *) echo "$label is not a gated link (mixer, jog-l, jog-r)" >&2; exit 2 ;;
@@ -76,7 +82,12 @@ bind_all() {
     done
 }
 trap bind_all EXIT
+trap 'exit 1' INT TERM HUP         # so that a signal leaves by the line above
 
+# the period first: it stands through the binding, so the record holds no transfer without it
+for label in $labels; do
+    [ ! -e "$dbg/$label.period" ] || cat "$out/$label.period.asked" > "$dbg/$label.period"
+done
 # bound again with the program running: it opens its nodes again within a second
 for d in $devs; do echo "$d" > "$drv/unbind"; done
 bind_all
@@ -89,10 +100,9 @@ for label in $labels; do
     done
 done
 
-# the period after the binding, which makes the link afresh, and read back: what the link says
+# read back after the binding: what the link itself says it runs at
 for label in $labels; do
     if [ -e "$dbg/$label.period" ]; then
-        cat "$out/$label.period.asked" > "$dbg/$label.period"
         cat "$dbg/$label.period" > "$out/$label.period"
     else
         echo 0 > "$out/$label.period"
