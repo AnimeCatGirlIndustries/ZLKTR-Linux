@@ -225,8 +225,12 @@ controls spec, as its project gave them on 2026-12-24 for this.
 | The jog's keys and touch | debounced by the jog (1.7 to 19.8 ms), so no state it reports is shorter than 1.7 ms and none is missed at these periods; a change reaches the program at the most about two periods after it, as the wheel | FW |
 | A transfer's cost | an ECSPI interrupt, one or two of the line's and a run of the work, on CPU 0. The kernel's whole system time was 25 % of the four processors at 5,816 transfers a second and 14 % at 2,642 (key `c011bf6b00b6`); that the difference is the transfers' is INF | TR; INF |
 
-The measurement, on the unit, on a kernel that takes a period for each gated link for the run
-(how is the change's to say; not built), with (a) in it throughout:
+The measurement, on the unit, on a kernel that takes a period for each gated link for the run,
+with (a) in it throughout. Proposed, not built: a file for each gated link beside its
+first-transfers record, `/sys/kernel/debug/mculink/<label>.period`, the period in microseconds,
+0 for none, read and written, taken from the next transfer. One run is
+`xz/tests/probes/pace-run.sh` (written against that file, not yet run), and the spacing is
+read from the record by `python -m xzemu.pace` (`xz/tests/emu/xzemu/pace.py`, with host tests):
 
 | | |
 |---|---|

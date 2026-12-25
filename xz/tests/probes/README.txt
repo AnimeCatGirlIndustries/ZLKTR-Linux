@@ -13,3 +13,15 @@ outputs 0|1|state [HOLD_SECONDS]
     The link driver's outputs call on /dev/mcu-power: 1 up (stock's running frame), 0 down (the wound-down
     frame), state = what was last asked (-1 nothing since binding). The frame asked for stays on the link
     after the tool exits. /dev/mcu-power must be free: the deck program held.
+
+pace-run.sh OUT SECONDS LABEL=PERIOD_US ...
+    One run of the gated links' pacing measurement (the mculink spec, "The jogs' rate is ours to choose"),
+    in the unit's shell with the deck program running: sets each named link's period, binds those links
+    again so that their first-transfers records begin with the run, waits, and leaves in OUT the processor
+    times, the interrupts and each link's counts before and after, and the records; prints the kernel's
+    share of the processors and each link's transfers a second. The spacing is read from a record on the
+    host: uv run --project xz python -m xzemu.pace OUT/jog-l.first 24  (the read length: mixer 56, a jog 24).
+    The period file it writes (/sys/kernel/debug/mculink/LABEL.period, microseconds) is the interface the
+    pacing change is proposed to give and does not exist yet: until it does only a period of 0 is taken,
+    which measures the driver as it is. Written 2026-12-25; its syntax and its two reports were checked on
+    made-up inputs, and it has not been run on a machine.
