@@ -230,6 +230,157 @@ def usb_midi_host(ctx):
     return ok, f"node {node or 'none'}; written on the guest, at the device: {heard.hex() or 'nothing'}; sent by the device, read on the guest: {got.strip() or 'nothing'}"
 
 
+EV_REL, KEY_A, KEY_B, BTN_LEFT, REL_X, REL_Y, REL_WHEEL = 2, 30, 48, 272, 0, 1, 8
+
+
+def bits(words):
+    """A sysfs capability line (hex words, the highest first, a long each) as one number."""
+    n = 0
+    for w in words.split():
+        n = (n << 32) | int(w, 16)
+    return n
+
+
+def input_nodes(ctx):
+    """Each input event node by what it can report: name -> (its key bits, its relative bits,
+    the USB device it is of, or "")."""
+    out = ctx.m.out("for d in /sys/class/input/event*; do echo \"${d##*/}|$(cat $d/device/capabilities/key)|$(cat $d/device/capabilities/rel)|"
+                    "$(readlink -f $d/device/device 2>/dev/null | grep -o '1-1\\.[0-9]*' | head -1)\"; done")
+    nodes = {}
+    for line in out.splitlines():
+        f = line.split("|")
+        if len(f) == 4 and f[0].startswith("event"):
+            nodes[f[0]] = (bits(f[1]), bits(f[2]), f[3])
+    return nodes
+
+
+def is_keyboard(caps):
+    return bool(caps[0] >> KEY_A & 1)
+
+
+def is_pointer(caps):
+    return bool(caps[1] >> REL_X & 1 and caps[1] >> REL_Y & 1)
+
+
+def wait_node(ctx, what, present=True, seconds=20):
+    """The event node that `what` says yes to (a node found by what it can do, as a program
+    with no udev finds it), once there; or, with `present` false, None once none is."""
+    deadline = time.time() + seconds
+    while True:
+        found = next((n for n, caps in input_nodes(ctx).items() if what(caps)), None)
+        if (found is not None) == present or time.time() >= deadline:
+            return found
+        time.sleep(0.5)
+
+
+def send(ctx, *events):
+    ctx.m.qmp.cmd("input-send-event", events=list(events))
+
+
+def key(code, down):
+    return {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": code}}}
+
+
+def button(name, down):
+    return {"type": "btn", "data": {"down": down, "button": name}}
+
+
+def rel(axis, value):
+    return {"type": "rel", "data": {"axis": axis, "value": value}}
+
+
+def presses(out):
+    """A node's key events without the kernel's repeats (value 2), which come for as long as a
+    key is held on the machine's clock, however short the case's wait was on the host's."""
+    return [e for e in events(out) if e[0] == EV_KEY and e[2] != 2]
+
+
+def unplug(ctx, *ids):
+    for i in ids:
+        try:
+            ctx.m.qmp.cmd("device_del", id=i)
+        except RuntimeError:
+            pass
+
+
+@case("usb.keyboard")
+def usb_keyboard(ctx):
+    """A keyboard plugged behind the hub is an event node with letter keys; a key pressed and
+    released on it is read there, the kernel's repeats aside; pulled with a key held, the key is released to the reader and
+    the node goes."""
+    m = ctx.m
+    before = wait_node(ctx, is_keyboard, seconds=0)
+    m.qmp.cmd("device_add", driver="usb-kbd", bus="usb-bus.1", id="xzkbd")
+    try:
+        node = wait_node(ctx, is_keyboard)
+        at = input_nodes(ctx).get(node, (0, 0, ""))[2] if node else ""
+        typed = held = []
+        gone = None
+        if node:
+            bg = Background(ctx, f"xzt input /dev/input/{node} 2500")
+            time.sleep(1)
+            send(ctx, key("a", True))
+            time.sleep(0.2)
+            send(ctx, key("a", False))
+            typed = presses(bg.join()[1])
+            bg = Background(ctx, f"xzt input /dev/input/{node} 3500")
+            time.sleep(1)
+            send(ctx, key("b", True))
+            time.sleep(0.5)
+            m.qmp.cmd("device_del", id="xzkbd")
+            held = presses(bg.join()[1])
+            gone = wait_node(ctx, is_keyboard, present=False) is None
+    finally:
+        unplug(ctx, "xzkbd")
+    ok = (before is None and bool(node) and at.startswith("1-1.") and typed == [(EV_KEY, KEY_A, 1), (EV_KEY, KEY_A, 0)]
+          and held == [(EV_KEY, KEY_B, 1), (EV_KEY, KEY_B, 0)] and gone is True)
+    return ok, (f"a keyboard's node before the plug: {before or 'none'}; after: {node or 'none'} at {at or 'no USB port'}; A pressed and released, "
+                f"read: {typed}; B held at the pull, read: {held}; the node gone after: {gone}")
+
+
+@case("usb.pointer")
+def usb_pointer(ctx):
+    """A relative pointer plugged behind the hub beside a keyboard is an event node of its own
+    with X and Y; motion, a button and the wheel sent to it are read there and nothing of them
+    on the keyboard's node; pulled, its node goes and the keyboard's stays."""
+    m = ctx.m
+    before = wait_node(ctx, is_pointer, seconds=0)
+    m.qmp.cmd("device_add", driver="usb-kbd", bus="usb-bus.1", id="xzkbd")
+    m.qmp.cmd("device_add", driver="usb-mouse", bus="usb-bus.1", id="xzptr")
+    try:
+        node = wait_node(ctx, is_pointer)
+        keys = wait_node(ctx, is_keyboard)
+        ports = {n: caps[2] for n, caps in input_nodes(ctx).items()}
+        read = other = []
+        gone = stays = None
+        if node and keys:
+            bg = Background(ctx, f"xzt input /dev/input/{node} 4000")
+            bk = Background(ctx, f"xzt input /dev/input/{keys} 4000")
+            time.sleep(1)
+            send(ctx, rel("x", 7), rel("y", -3))
+            time.sleep(0.3)
+            send(ctx, button("left", True))
+            time.sleep(0.3)
+            send(ctx, button("left", False))
+            time.sleep(0.3)
+            send(ctx, button("wheel-up", True))
+            send(ctx, button("wheel-up", False))
+            read = [e for e in events(bg.join()[1]) if e[0] in (EV_KEY, EV_REL) and e[1] in (BTN_LEFT, REL_X, REL_Y, REL_WHEEL)]
+            other = [e for e in events(bk.join()[1]) if e[0] in (EV_KEY, EV_REL)]
+            m.qmp.cmd("device_del", id="xzptr")
+            gone = wait_node(ctx, is_pointer, present=False) is None
+            stays = wait_node(ctx, is_keyboard, seconds=0) == keys
+    finally:
+        unplug(ctx, "xzptr", "xzkbd")
+        wait_node(ctx, is_keyboard, present=False)
+    want = [(EV_REL, REL_X, 7), (EV_REL, REL_Y, -3), (EV_KEY, BTN_LEFT, 1), (EV_KEY, BTN_LEFT, 0), (EV_REL, REL_WHEEL, 1)]
+    two = bool(node and keys) and ports.get(node, "") != ports.get(keys, "") and ports.get(node, "").startswith("1-1.")
+    ok = before is None and two and read == want and other == [] and gone is True and stays is True
+    return ok, (f"a pointer's node before the plug: {before or 'none'}; after: {node or 'none'} at {ports.get(node) or 'no USB port'}, the keyboard's "
+                f"{keys or 'none'} at {ports.get(keys) or 'no USB port'}; motion 7 and -3, the left button and one wheel step up, read on the pointer: {read}; "
+                f"on the keyboard: {other}; the pointer pulled, its node gone: {gone}, the keyboard's still there: {stays}")
+
+
 @case("net.fec")
 def net_fec(ctx):
     """The FEC comes up on its fixed link and passes packets: up at 100 Mb/s full duplex, and a

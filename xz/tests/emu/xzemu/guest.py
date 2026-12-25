@@ -20,6 +20,8 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
+from xzk import store
+
 HERE = Path(__file__).resolve().parent
 GUEST = HERE.parent / "guest"
 BUSYBOX_URL = "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/armv7/busybox-static-1.38.0-r9.apk"
@@ -38,12 +40,20 @@ def sha256(data):
 def busybox(cache):
     """The pinned BusyBox binary, fetched once into the cache and checked every time."""
     apk = cache / "downloads" / f"{BUSYBOX_SHA256}.apk"
+    kept = store.build_directory() / "apk" / apk.name
     if not apk.exists():
         apk.parent.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(BUSYBOX_URL, timeout=60) as r:
-            data = r.read()
+        if kept.exists():
+            # the build store's copy, by its hash: the mirror drops a revision once a newer one is out
+            data = kept.read_bytes()
+        else:
+            try:
+                with urllib.request.urlopen(BUSYBOX_URL, timeout=60) as r:
+                    data = r.read()
+            except OSError as e:
+                raise RuntimeError(f"{BUSYBOX_URL}: {e}; and no copy at {kept}") from e
         if sha256(data) != BUSYBOX_SHA256:
-            raise RuntimeError(f"{BUSYBOX_URL}: SHA-256 {sha256(data)}, pinned {BUSYBOX_SHA256}")
+            raise RuntimeError(f"{kept if kept.exists() else BUSYBOX_URL}: SHA-256 {sha256(data)}, pinned {BUSYBOX_SHA256}")
         apk.write_bytes(data)
     data = apk.read_bytes()
     if sha256(data) != BUSYBOX_SHA256:
