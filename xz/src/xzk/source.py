@@ -50,7 +50,7 @@ def writing():
     remedy at once, a live one waited for."""
     lock = path().with_name(path().name + '.lock')
     if not lock.parent.is_dir():
-        raise store.Refused(f'the build directory {lock.parent} does not exist')
+        raise store.Refused(f'the build directory {lock.parent} does not exist: name the machine\'s (git config zlktr.build in the umbrella)')
     deadline, told = time.monotonic() + LOCK_WAIT, False
     while True:
         try:

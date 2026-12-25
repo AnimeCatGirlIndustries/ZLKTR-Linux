@@ -68,7 +68,7 @@ def fetch(build_key, store_dir=None):
         raise store.Refused(f'no release of {build_key[:12]} at {base}: {failure}') from None
     if record.get('schema') != 1 or record.get('kind') != 'kernel' or record.get('key') != build_key:
         raise store.Refused(f'the release {tag(build_key)} holds another build\'s manifest')
-    root.mkdir(parents=True, exist_ok=True)
+    root.mkdir(exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f'.{build_key[:12]}-fetch-', dir=root))
     try:
         for variant, each in sorted(record['variants'].items()):

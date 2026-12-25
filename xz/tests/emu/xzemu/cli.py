@@ -17,7 +17,7 @@ import traceback
 from pathlib import Path
 
 from xzk import source, store
-from xzk.cli import xs
+from xzk.cli import services
 
 from . import guest, nand
 from .cases import BOOTS, CASES, Context
@@ -44,7 +44,7 @@ def emulator():
     store, or the build of the checkout or worktree $ZLKTR_EMU_DIR names. xz-emu takes its lease
     through zlktr-services, which it finds by $ZLKTR_SERVICES_DIR: set here, if it is not, to the
     checkout xzk uses."""
-    os.environ.setdefault("ZLKTR_SERVICES_DIR", str(xs().parents[2]))
+    os.environ.setdefault("ZLKTR_SERVICES_DIR", str(services()))
     named = os.environ.get("ZLKTR_EMU_DIR")
     if named:
         path = Path(named) / ".venv" / "bin" / "zlktr-emu"

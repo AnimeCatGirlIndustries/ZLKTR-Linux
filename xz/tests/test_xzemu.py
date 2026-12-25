@@ -85,6 +85,16 @@ def test_the_emulator_is_the_stores_tag_or_what_xz_emu_names(tmp_path, monkeypat
         cli.emulator()
 
 
+def test_the_emulator_has_no_store_of_the_checkouts_own(monkeypatch):
+    monkeypatch.setenv("ZLKTR_SERVICES_DIR", "/somewhere/zlktr-services")
+    monkeypatch.delenv("ZLKTR_EMU_DIR", raising=False)
+    monkeypatch.delenv("ZLKTR_BUILD_DIR", raising=False)
+    monkeypatch.setattr(cli, "EMU_STORE", None)
+    with pytest.raises(SystemExit) as refusal:
+        cli.emulator()
+    assert "xzemu:" in str(refusal.value) and "zlktr.build" in str(refusal.value)
+
+
 def test_cpio_entries_are_newc_and_aligned():
     c = guest.Cpio()
     c.dir("bin")

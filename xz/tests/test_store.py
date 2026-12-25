@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from xzk import cli, store
+from xzk import cli, release, store
+from xzk import source as commits
 
 COMPILER = 'arm-linux-gnueabihf-gcc (Debian 14.2.0-19) 14.2.0'
 
@@ -164,9 +165,9 @@ def test_a_worktree_finds_xs_beside_the_main_checkout(source, monkeypatch):
     worktree = repo / '.claude' / 'worktrees' / 'audio'
     subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-q', '-b', 'audio', str(worktree)], check=True)
     monkeypatch.setattr(cli, 'SOURCE', worktree)
-    assert cli.xs() == repo.parent / 'zlktr-services' / '.venv' / 'bin' / 'xs'
+    assert cli.services() == repo.parent / 'zlktr-services'
     monkeypatch.setenv('ZLKTR_SERVICES_DIR', '/elsewhere')
-    assert cli.xs() == Path('/elsewhere/.venv/bin/xs')
+    assert cli.services() == Path('/elsewhere')
 
 
 def test_the_recovery_variant_alone_has_its_diagnostic_trees(source, capsys):
@@ -191,13 +192,46 @@ def test_the_build_directory_is_the_environments_and_never_defaulted(monkeypatch
             monkeypatch.setenv('ZLKTR_BUILD_DIR', value)
         with pytest.raises(store.Refused, match=said):
             store.build_directory()
-    # a verb that needs the store refuses and makes nothing; one that does not runs
+    # a verb that needs the store refuses; one that does not runs
     monkeypatch.delenv('ZLKTR_BUILD_DIR')
-    monkeypatch.chdir(tmp_path)
     assert cli.main(['path', '0' * 64, 'utility']) == 1
     said = capsys.readouterr().err
     assert 'tools/env' in said and 'zlktr.build' in said
-    assert not (tmp_path / 'build').exists() and not (tmp_path / 'absent').exists()
+
+
+def test_every_verb_that_writes_the_store_refuses_without_a_build_directory(monkeypatch, capsys):
+    monkeypatch.setattr(store, 'STORE', None)
+    monkeypatch.delenv('ZLKTR_BUILD_DIR', raising=False)
+    # the build refuses before it makes its image
+    with monkeypatch.context() as clean:
+        clean.setattr(cli, 'git', lambda *args: '' if args[0] == 'status' else 'c' * 40)
+        clean.setattr(cli, 'image', lambda: pytest.fail('the image was made before the refusal'))
+        assert cli.main(['build']) == 1
+    assert cli.main(['fetch', '0' * 64]) == 1
+    assert capsys.readouterr().err.count('zlktr.build') == 2
+    for reads in (commits.path, lambda: release.fetch('0' * 64)):
+        with pytest.raises(store.Refused, match='zlktr.build'):
+            reads()
+    # comparing a build's output with the published ones reads no store
+    monkeypatch.setattr(release, 'reproduce', lambda out, inputs: [])
+    assert cli.main(['reproduce', 'out']) == 0
+
+
+def test_a_services_checkout_that_is_not_synced_is_refused_with_its_command(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv('ZLKTR_SERVICES_DIR', str(tmp_path / 'zlktr-services'))
+    with pytest.raises(store.Refused, match=r'\(cd .*/zlktr-services && uv sync --locked\)'):
+        cli.xs()
+    (tmp_path / 'zlktr-services/.venv/bin').mkdir(parents=True)
+    (tmp_path / 'zlktr-services/.venv/bin/xs').write_text('')
+    assert cli.xs() == tmp_path / 'zlktr-services/.venv/bin/xs'
+
+
+def test_a_fetch_makes_its_store_and_none_of_its_parents(monkeypatch, tmp_path):
+    record = {'schema': 1, 'kind': 'kernel', 'key': '0' * 64, 'variants': {}}
+    monkeypatch.setattr(release, 'read', lambda address: json.dumps(record).encode())
+    with pytest.raises(FileNotFoundError):
+        release.fetch('0' * 64, tmp_path / 'absent' / 'kernel')
+    assert not (tmp_path / 'absent').exists()
 
 
 def test_a_key_needs_no_build_directory(source, monkeypatch, capsys):

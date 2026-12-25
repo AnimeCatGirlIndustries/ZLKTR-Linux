@@ -32,17 +32,26 @@ def git(*args):
     return subprocess.run(['git', '-C', str(SOURCE), *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
-def xs():
-    """zlktr-services' xs, for the kernel-build lease: $ZLKTR_SERVICES_DIR; else, in the ZLKTR umbrella, its submodule
-    beside this one (the superproject git names); else the checkout beside this repository's main checkout (found
-    through git's common directory, so a worktree finds it too)."""
+def services():
+    """The zlktr-services checkout: $ZLKTR_SERVICES_DIR; else, in the ZLKTR umbrella, its submodule beside this one
+    (the superproject git names); else the checkout beside this repository's main checkout (found through git's
+    common directory, so a worktree finds it too)."""
     if os.environ.get('ZLKTR_SERVICES_DIR'):
-        return Path(os.environ['ZLKTR_SERVICES_DIR']) / '.venv' / 'bin' / 'xs'
+        return Path(os.environ['ZLKTR_SERVICES_DIR'])
     umbrella = git('rev-parse', '--show-superproject-working-tree')
     if umbrella:
-        return Path(umbrella) / 'zlktr-services' / '.venv' / 'bin' / 'xs'
-    common = Path(git('rev-parse', '--path-format=absolute', '--git-common-dir'))
-    return common.parent.parent / 'zlktr-services' / '.venv' / 'bin' / 'xs'
+        return Path(umbrella) / 'zlktr-services'
+    return Path(git('rev-parse', '--path-format=absolute', '--git-common-dir')).parent.parent / 'zlktr-services'
+
+
+def xs():
+    """zlktr-services' xs, for the kernel-build lease. A checkout whose environment is not synced is refused with
+    the command that syncs it, which touches nothing else."""
+    command = services() / '.venv' / 'bin' / 'xs'
+    if not command.is_file():
+        raise store.Refused(f'{services()} has no synced environment, and its xs takes the lease: '
+                            f'(cd {services()} && uv sync --locked)')
+    return command
 
 
 def image():
@@ -103,10 +112,10 @@ def upstream_version(commit):
 def build(variants):
     if git('status', '--porcelain'):
         raise store.Refused('the checkout has changes: only a clean tree is built into the store')
+    kernels = store.kernel()                 # refused here, before the image is made, when nothing names it
     commit, digest = git('rev-parse', 'HEAD'), image()
     tree = store.inputs(git('ls-tree', '-r', '--full-tree', commit))
     build_key = store.key(tree, digest, variants)
-    kernels = store.kernel()
     if (kernels / build_key / 'manifest.json').is_file():
         store.link(commit, build_key)        # the same inputs at another commit: that commit names the build too
         return build_key, False

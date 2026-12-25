@@ -42,8 +42,8 @@ def sha256(data):
 def busybox(cache):
     """The pinned BusyBox binary, fetched once into the cache and checked every time."""
     apk = cache / "downloads" / f"{BUSYBOX_SHA256}.apk"
-    kept = store.build_directory() / "apk" / apk.name
     if not apk.exists():
+        kept = store.build_directory() / "apk" / apk.name
         apk.parent.mkdir(parents=True, exist_ok=True)
         # the build store's copy, by its hash, before the address: the mirror keeps only a
         # package's newest revision. A copy there that is not the pinned one is said and the
