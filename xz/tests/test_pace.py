@@ -42,11 +42,36 @@ def test_a_spacing_of_a_block_is_counted_and_one_just_under_is_not():
     assert (s.longest_us, s.over) == (2900, 1)
 
 
-def test_no_program_frame_gives_nothing(tmp_path, capsys):
+def test_no_program_frame_cannot_be_read_and_is_not_a_long_spacing(tmp_path, capsys):
     f = tmp_path / "jog-l.first"
     f.write_bytes(blob([0, 1000, 2000], sent_from=99))
-    assert pace.main([str(f), str(JOG)]) == 1
-    assert "fewer than two" in capsys.readouterr().out
+    assert pace.main([str(f), str(JOG)]) == 2
+    assert "3 records, fewer than two" in capsys.readouterr().err
+
+
+def test_a_record_of_another_kind_of_link_is_refused(tmp_path, capsys):
+    f = tmp_path / "mixer.first"
+    f.write_bytes(blob(range(0, 40_000, 1000), read_length=56))
+    assert pace.main([str(f), str(JOG)]) == 2
+    assert "not a record read 24 bytes at a time" in capsys.readouterr().err
+    assert pace.main([str(f), "56"]) == 0
+
+
+def test_an_empty_file_a_missing_one_and_bad_arguments_exit_2(tmp_path, capsys):
+    f = tmp_path / "jog-l.first"
+    f.write_bytes(b"")
+    assert pace.main([str(f), str(JOG)]) == 2
+    assert pace.main([str(tmp_path / "none"), str(JOG)]) == 2
+    assert pace.main([str(f), "twenty-four"]) == 2
+    assert pace.main([str(f)]) == 2
+    assert "python -m xzemu.pace FILE READ_LENGTH" in capsys.readouterr().err
+
+
+def test_a_full_record_is_said(tmp_path, capsys):
+    f = tmp_path / "jog-l.first"
+    f.write_bytes(blob(range(0, pace.KEPT * 1000, 1000)))
+    assert pace.main([str(f), str(JOG)]) == 0
+    assert capsys.readouterr().out.strip().endswith("at-or-over-2900-us 0 record-full")
 
 
 def test_the_command_says_the_spacing_and_fails_on_a_long_one(tmp_path, capsys):
