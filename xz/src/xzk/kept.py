@@ -68,7 +68,7 @@ def same(member, source, path):
 def inside(name, given):
     """A name of the tree, normalized; one that leads out of it, or is the directory's own record, is refused."""
     name = os.path.normpath(name)
-    if name in ('.', '..', COMMIT) or name.startswith(('../', '/')):
+    if name in ('.', '..', COMMIT) or name.startswith(('../', '/')) or name.endswith(NEW):
         raise SystemExit(f'kept: {given} is no path of the tree')
     return name
 
@@ -120,8 +120,9 @@ def bring(archive, directory, removed=None):
             path = os.path.join(directory, name)
             if member.isdir():
                 continue
-            if name == COMMIT:
-                raise SystemExit(f'kept: the archive holds {COMMIT}, the name of the directory\'s own record')
+            if name == COMMIT or name.endswith(NEW):
+                # a tree with such a name cannot be kept: the name is this tool's, for its record or a file being written
+                raise SystemExit(f'kept: the archive holds {member.name}, a name the kept directory uses for its own record')
             if not (member.isreg() or member.issym()):
                 # git archive writes files, links and directories; anything else would be silently missing
                 raise SystemExit(f'kept: the archive holds {member.name}, which is neither a file, a link nor a directory')
@@ -164,6 +165,7 @@ def source(archive, directory, commit, base=None, removed=None):
     differs from that commit: None, and nothing touched, unless the directory says it is at base."""
     marker = os.path.join(os.fspath(directory), COMMIT)
     if base is not None:
+        removed = [inside(name, name) for name in removed or ()]     # refused before anything is looked at or touched
         try:
             with open(marker) as file:
                 at = file.read().strip()
@@ -171,7 +173,6 @@ def source(archive, directory, commit, base=None, removed=None):
             at = None
         if at != base:
             return None
-        removed = [inside(name, name) for name in removed or ()]     # refused before anything is touched
     if os.path.lexists(marker):
         clear(marker)                            # first: a bringing that dies leaves a directory that claims no commit
     counts = bring(archive, directory, removed if base is not None else None)

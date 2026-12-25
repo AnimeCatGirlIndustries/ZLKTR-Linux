@@ -222,11 +222,17 @@ def test_nothing_is_written_through_a_link_by_a_part_the_record_or_a_file_being_
     kept.source(archive(tmp_path / 'b.tar', {}), source, B, base=A, removed=['old/theirs.c'])
     assert (beside / 'theirs.c').is_file()
     # the archive may not hold the record's name, and a link with the name of a file being written is replaced, not followed
-    with pytest.raises(SystemExit, match='own record'):
-        kept.source(archive(tmp_path / 'c.tar', {}, links={kept.COMMIT: str(beside / 'record')}), source, A)
-    kept.source(archive(tmp_path / 'd.tar', {'Makefile': b'two\n'}, links={'Makefile.xzk-new': str(beside / 'written')}), source, A)
-    os.symlink(beside / 'record', source / (kept.COMMIT + kept.NEW))
-    kept.source(archive(tmp_path / 'e.tar', {'Makefile': b'three\n'}), source, B)
+    for links in ({kept.COMMIT: str(beside / 'record')}, {'Makefile.xzk-new': str(beside / 'written')}):
+        with pytest.raises(SystemExit, match='own record'):
+            kept.source(archive(tmp_path / 'c.tar', {'Makefile': b'two\n'}, links=links), source, A)
+    with pytest.raises(SystemExit, match='no path of the tree'):
+        kept.source(archive(tmp_path / 'c.tar', {}), source, A, base=A, removed=['Makefile.xzk-new'])
+    # links left under the tool's own names, by whatever means, are replaced and never followed: a part, then a whole archive
+    kept.source(archive(tmp_path / 'd.tar', {'Makefile': b'one\n'}), source, A)
+    for name in ('Makefile' + kept.NEW, kept.COMMIT + kept.NEW):
+        os.symlink(beside / 'written', source / name)
+    kept.source(archive(tmp_path / 'e.tar', {'Makefile': b'three\n'}), source, B, base=A, removed=[])
+    assert (source / 'Makefile').read_bytes() == b'three\n' and not (source / (kept.COMMIT + kept.NEW)).is_symlink()
     assert sorted(p.name for p in beside.iterdir()) == ['theirs.c'] and (source / kept.COMMIT).read_text().strip() == B
 
 

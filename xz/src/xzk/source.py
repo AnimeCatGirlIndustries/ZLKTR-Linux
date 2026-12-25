@@ -143,8 +143,10 @@ def part(base, commit, out, most=PART_MOST):
     if not (COMMIT.fullmatch(base) and held(base)):
         return None
     # git archive leaves out or rewrites files by these attributes, which a difference of two trees knows nothing of
-    if git('grep', '-q', '-E', 'export-(ignore|subst)', commit, '--', '*.gitattributes', check=False).returncode != 1:
-        return None
+    # (in either commit: a file one of them left out or rewrote is not as its tree has it)
+    for tree in (base, commit):
+        if git('grep', '-q', '-E', 'export-(ignore|subst)', tree, '--', '*.gitattributes', check=False).returncode != 1:
+            return None
     done = subprocess.run(['git', '--git-dir', str(path()), 'diff', '--name-status', '--no-renames', '-z', base, commit],
                           capture_output=True)
     if done.returncode:

@@ -259,7 +259,7 @@ def test_the_store_remembers_which_commit_the_kept_source_was_brought_to(publish
     assert source.kept() == base
 
 
-def test_a_part_names_files_as_they_are_and_is_not_made_where_git_archive_would_differ(published, tmp_path):
+def test_a_part_names_files_as_they_are_and_is_not_made_where_git_archive_would_differ(published, tmp_path, monkeypatch):
     base = git(published, 'rev-parse', 'HEAD')
     source.hold(base, published)
     checkout = clone(published, tmp_path / 'task')
@@ -290,4 +290,17 @@ def test_a_part_names_files_as_they_are_and_is_not_made_where_git_archive_would_
     third = git(checkout, 'rev-parse', 'HEAD')
     source.hold(third, checkout)
     assert source.part(second, third, tmp_path / 'no.tar') is None
+    assert source.part(third, second, tmp_path / 'no.tar') is None      # nor from such a commit: its file was left out
     assert source.part(first, second, tmp_path / 'no.tar', most=0) is None
+    # more bytes of names than one command line is given, or a command the host refuses to start: the whole archive
+    monkeypatch.setattr(source, 'PART_BYTES', 3)
+    assert source.part(first, second, tmp_path / 'no.tar') is None
+    monkeypatch.undo()
+    real = subprocess.run
+
+    def too_long(line, **said):
+        if 'archive' in line:
+            raise OSError(7, 'Argument list too long')
+        return real(line, **said)
+    monkeypatch.setattr(source.subprocess, 'run', too_long)
+    assert source.part(first, second, tmp_path / 'no.tar') is None

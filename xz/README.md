@@ -49,7 +49,8 @@ brought to (`.xzk-commit`), and the store remembers which it was last sent (`ref
 the next build sends only what differs from that commit and the names no longer there, which
 `kept.py` takes only if the directory says that same commit. Otherwise (another host's
 directory, a bringing that died, a volume removed, more than 2,000 files changed) the build is
-run again at once with the whole archive, as with `--fresh`. A part takes away only the
+run again at once with the whole archive, as with `--fresh`. A tree that held a name ending `.xzk-new`, or `.xzk-commit`
+at its top, would be refused: those names are the tool's. A part takes away only the
 names the commit dropped: a file that is not the tree's, should anything ever write one into
 the kept source (`build.sh` writes none), stays until the next whole archive. A checkout from
 before 2026-12-25 runs its own older `kept.py`, which does not take the record away first: if
