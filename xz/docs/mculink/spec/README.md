@@ -292,7 +292,7 @@ Not settled by the analysis, and what would settle each:
 | Open | Settled by |
 |---|---|
 | How long a jog holds its line high after a frame | an instrument on the line. The first-transfers record stamps ends, so it gives only the bound the rate gives |
-| A jog's tick (taken as 1 ms: the 2 ms, the 6 s; the mixer's is 1 ms by its timer's set-up in one of its two readings). Nothing of the mixer's or the RT jog's was executed | a harness run of each, as the power controller's; on the unit the gap after a bad check |
+| A jog's tick (taken as 1 ms: the 2 ms, the 6 s; the mixer's is 1 ms by its timer's set-up in one of its two readings). Nothing of the mixer's was executed. Of the RT jog's, only the encoder sampler, under emulation on made-up register pairs against a reconstruction (zlktr-periphery's docs/jog.md, read at its pin c931ac3 on 2026-12-25): it shows how the count and the direction are derived (the count drops bit 0 and is 16 bits; the direction is kept on equality) and restates the reply's fields. It settles nothing of the pacing: the serializer, the capture timer and any interrupt deadline are untested there, and the ready line is not modelled | a harness run of each, as the power controller's; on the unit the gap after a bad check |
 | The jogs' period and the mixer's | the measurement above |
 | The period of the mixer's own link to the panel, which brings it the switch positions; where its keys and the XPAD's touches come from | its firmware, read; the mixer's runs above bound it |
 | The jog's pool sizes: the rate at which it drops frames | the firmware, read |
@@ -541,6 +541,38 @@ comes up against the kernel's clock, is seen nowhere else.
 
 The power controller's 16,384, polled every 2 ms, are about 33 seconds; the panel's port's are its written frames; the
 mixer's and the jogs' last as long as 16,384 assertions of their lines take.
+
+## Changes proposed to the driver, and who agrees
+
+Any session may make a change to the driver once it is specified here and every consumer of
+what it changes has agreed (the owner's rule, 2026-12-25); the kernel worktree contract in the
+umbrella's development guide is the same rule for the build. The principle the changes are
+judged by is the owner's, first-hand on 2026-12-25: we use the capabilities of the hardware,
+not stock's settings. So a row's ground is what the chips, the firmware and the unit's
+measurements allow and the deck needs; stock's value is a comparison and never the reason.
+
+The consumers of the driver's seams: zlktr-xz (the deck's program and supervisor: the nodes,
+the record format, the calls, the switch's attribute), xz-emu (the far ends its cases drive and
+the names in its machine), xz-uboot (the board tree it imports), the kernel's own cases
+(`xz/tests/emu`). Services has none of these names.
+
+No row is built. Each lands with its host test and emulator case failing first, and all of
+them that change the kernel's inputs are meant to share key changes: rows 1 to 3 one key, the
+measurement between them and row 3's periods; row 6 its own, with the consumers' renames
+landed against it in one sitting.
+
+| # | Change | What a consumer sees change | Who must agree | Agreed | Task |
+|---|---|---|---|---|---|
+| 1 | The queue is emptied at an open: a reader starts with the state record and then the present reply, whatever was queued while no reader held the node or an earlier reader left unread; the sequence number says how many were passed over | zlktr-xz: no old replies after an open (today up to 64, told only by their stamps). The record format and the counts of dropped frames do not change | zlktr-xz; the kernel's cases | asked 2026-12-25 | `mculink.open-queue` |
+| 2 | The ready line of a gated link interrupts on its assertion only (today on both edges) | nothing in the interface; about half the line's interrupts on CPU 0. xz-emu: its far ends must not depend on the release edge being seen | xz-emu; the kernel's cases | asked 2026-12-25 | `mculink.gated-pace` |
+| 3 | A period for each gated link: a transfer at the line's assertion, never sooner than the period after the one before. For the measurement the period is a debugfs file for each link (`<label>.period`, microseconds, 0 for none); after it, a property of the link's node in the board tree with the values the unit's readings choose (candidates none, 0.75, 1, 1.5 and 2 ms for the jogs; the mixer's as measured). Open, the owner's: a grid (marks at multiples of the period) or a strict least interval | zlktr-xz: replies arrive at the period, not at every assertion (today about 2,231 a second on the mixer and 1,548 on each jog); a written frame waits up to a period; the mute's and the standby's timing in transfers moves with it. xz-emu: cases that count transfers in a time | zlktr-xz (it has accepted both forms with a grid, 2026-12-24); xz-emu; the kernel's cases; the owner for grid or interval | asked 2026-12-25 | `mculink.gated-pace` |
+| 4 | A level for the decks' lights in the power controller's state call: frame byte 105 bits 7 and 6, values 0 to 3, the default today's fixed 0x80. What each value lights is to be read on the unit before the call is documented as more than the two bits | zlktr-xz: one more field in the state call, additive; a program that does not set it sees today's light | zlktr-xz (it asked, the surface spec, 2026-12-24) | asked 2026-12-25 | `mculink.light-level` |
+| 5 | A writer may ask, for its open file, that the last frame written stands: a write replaces a frame of that node not yet sent. The default stays as it is, each frame once and in order, a write refused or waiting while one waits. Proposed form: a call on the open file, since a mode of the node would change it for every writer | zlktr-xz: lights written at the display's rate never wait behind an older frame; a paced sender (artwork, a waveform) keeps the default. With row 3 a frame waits up to a period either way | zlktr-xz (it asked, and is to say that a call per open file suits both of its writers) | asked 2026-12-25 | `mculink.write-replace` |
+| 6 | The power controller is named erp, the schematic's name (the owner, first-hand, 2026-12-25: neutral, and it does not hide that the controller is also the two decks' keys and lights). One landing, one key, no second name kept: the tree's compatible and label (so `/dev/mcu-erp`, the worker, the debugfs record, the switch's attribute's path), the driver's kind and its calls' names (the outputs calls named for the mute's release) | every consumer, by name: zlktr-xz's `src/board/links.zig`, `src/supervisor/plan.zig`, `src/os/uevent.zig`, its tests and specs (and `docs/foundation-plan.md`); xz-emu's `machine/board.c`, `machine/mcu.c`, `src/zlktr_emu/launch.py` and `docs/interface.md`; xz-uboot's imported tree; the kernel's cases, probes and `notes/emu-cases.md`; the calls `MCULINK_IOC_POWER_SET` and `_GET` with the outputs calls | zlktr-xz; xz-emu; xz-uboot; the kernel's cases | asked 2026-12-25 | `mculink.node-names` |
+
+Not in the table because nothing a consumer sees changes, and not yet proposed in a form to
+agree: the transfer path on a real-time thread of its own (`mculink.rt-path`), which waits
+for the jitter measured after rows 2 and 3.
 
 ## Gaps
 
