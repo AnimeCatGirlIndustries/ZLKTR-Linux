@@ -45,7 +45,7 @@ def sparse(published, path, commit):
     """A checkout as tools/kernel-checkout makes it: from the store, sparse, without blobs."""
     path.mkdir()
     git(path, 'init', '-q')
-    git(path, 'remote', 'add', 'origin', f'file://{source.path()}')
+    git(path, 'remote', 'add', 'origin', str(source.path()))
     git(path, 'remote', 'set-url', '--push', 'origin', str(published))
     git(path, 'config', 'remote.origin.promisor', 'true')
     git(path, 'config', 'remote.origin.partialclonefilter', 'blob:none')
@@ -223,3 +223,23 @@ def test_sparse_is_read_as_git_reads_it(published, tmp_path, monkeypatch):
     monkeypatch.setattr(cli, 'SOURCE', checkout)
     with cli.build_mounts(base, virtualized=False) as (mounts, _):
         assert mounts[0].endswith(':/source.tar:ro')
+
+
+def test_a_checkout_without_blobs_whose_base_the_store_lacks_is_refused_and_nothing_kept(published, tmp_path):
+    base = git(published, 'rev-parse', 'HEAD')
+    source.hold(base, published)
+    checkout = sparse(published, tmp_path / 'task', base)
+    commit = edit(checkout, '/* task */\n')
+    git(source.path(), 'update-ref', '-d', f'refs/commits/{base}')
+    git(source.path(), 'gc', '-q', '--prune=now')
+    with pytest.raises(store.Refused, match='push the commit'):
+        source.hold(commit, checkout)
+    assert not source.held(commit)
+
+
+def test_a_lock_removed_under_its_writer_is_said_not_raised(published, capsys):
+    with source.writing():
+        lock = source.path().with_name(source.path().name + '.lock')
+        (lock / 'pid').unlink()
+        lock.rmdir()
+    assert 'was removed while' in capsys.readouterr().err

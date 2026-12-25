@@ -64,7 +64,7 @@ def writing():
                 holder = None
             if holder is not None and not alive(holder):
                 raise store.Refused(f'the lock of the store of kernel commits, {lock}, was left by process {holder}, which is gone. '
-                                    f"Check no kernel-checkout or xzk build is running, then: rm -r '{lock}'") from None
+                                    f"Check no kernel-checkout, xzk build or git fetch into the store is running, then: rm -r '{lock}'") from None
             if time.monotonic() >= deadline:
                 raise store.Refused(f'the store of kernel commits is still being written after {LOCK_WAIT} s'
                                     f'{f" by process {holder}" if holder else ""}. If nothing is writing it: rm -r \'{lock}\'') from None
@@ -77,7 +77,10 @@ def writing():
         yield
     finally:
         (lock / 'pid').unlink(missing_ok=True)
-        lock.rmdir()
+        try:
+            lock.rmdir()
+        except FileNotFoundError:
+            print(f'xzk: {lock} was removed while this process held it', file=sys.stderr)
 
 
 def hold(commit, checkout):
@@ -97,9 +100,12 @@ def hold(commit, checkout):
         if not path().exists():
             new = path().with_name(path().name + '.new')
             shutil.rmtree(new, ignore_errors=True)
-            subprocess.run(['git', 'init', '-q', '--bare', str(new)], check=True)
+            made = [subprocess.run(['git', 'init', '-q', '--bare', str(new)], capture_output=True, text=True)]
             for name in ('uploadpack.allowFilter', 'uploadpack.allowAnySHA1InWant'):
-                subprocess.run(['git', '--git-dir', str(new), 'config', name, 'true'], check=True)
+                made.append(subprocess.run(['git', '--git-dir', str(new), 'config', name, 'true'], capture_output=True, text=True))
+            if any(step.returncode for step in made):
+                raise store.Refused(f'the store of kernel commits could not be made at {path()}: '
+                                    f'{" ".join(step.stderr.strip() for step in made)[-300:]}')
             os.rename(new, path())
         directory = subprocess.run(['git', '-C', str(checkout), 'rev-parse', '--absolute-git-dir'], capture_output=True, text=True)
         if directory.returncode:
@@ -112,10 +118,10 @@ def hold(commit, checkout):
             done = git('fetch', '-q', '--depth', '1', place, f'+{commit}:refs/commits/{commit}', check=False)
             if done.returncode == 0:
                 return
-            said.append(f'{place}: {done.stderr.strip()[-200:]}')
+            said.append(f'{place}: {done.stderr.strip()[-400:]}')
         raise store.Refused(f'the store of kernel commits does not hold {commit} and could not take it ({"; ".join(said)}). A checkout '
-                            f'without blobs gives a commit only when the store holds the one it was made from: run the umbrella\'s '
-                            f'tools/kernel-checkout')
+                            f'without blobs gives a commit only when the store holds the commit it was made from; if that one is '
+                            f'gone from the store, push the commit and build again')
 
 
 def archive(commit, out):
