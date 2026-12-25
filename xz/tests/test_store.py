@@ -178,14 +178,42 @@ def test_the_recovery_variant_alone_has_its_diagnostic_trees(source, capsys):
     assert wanted <= names['recovery'] and not wanted & names['release']
 
 
-@pytest.mark.parametrize('value', [None, '', 'outputs with spaces', '/custom/store'])
-def test_build_directory_is_relative_to_workspace(value, monkeypatch, tmp_path):
+def test_the_build_directory_is_the_environments_and_never_defaulted(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(store, 'STORE', None)
+    (tmp_path / 'outputs with spaces').mkdir()
+    monkeypatch.setenv('ZLKTR_BUILD_DIR', str(tmp_path / 'outputs with spaces'))
+    assert store.build_directory() == tmp_path / 'outputs with spaces'
+    assert store.kernel() == tmp_path / 'outputs with spaces' / 'kernel'
+    for value, said in ((None, 'tools/env'), ('', 'tools/env'), ('build', 'absolute'), (str(tmp_path / 'absent'), 'not a directory')):
+        if value is None:
+            monkeypatch.delenv('ZLKTR_BUILD_DIR')
+        else:
+            monkeypatch.setenv('ZLKTR_BUILD_DIR', value)
+        with pytest.raises(store.Refused, match=said):
+            store.build_directory()
+    # a verb that needs the store refuses and makes nothing; one that does not runs
+    monkeypatch.delenv('ZLKTR_BUILD_DIR')
     monkeypatch.chdir(tmp_path)
-    if value is None:
-        monkeypatch.delenv('ZLKTR_BUILD_DIR', raising=False)
-    else:
-        monkeypatch.setenv('ZLKTR_BUILD_DIR', value)
-    assert store.build_directory() == Path(__file__).resolve().parents[3] / (value or 'build')
+    assert cli.main(['path', '0' * 64, 'utility']) == 1
+    said = capsys.readouterr().err
+    assert 'tools/env' in said and 'zlktr.build' in said
+    assert not (tmp_path / 'build').exists() and not (tmp_path / 'absent').exists()
+
+
+def test_a_key_needs_no_build_directory(source, monkeypatch, capsys):
+    monkeypatch.setattr(store, 'STORE', None)
+    monkeypatch.delenv('ZLKTR_BUILD_DIR', raising=False)
+    assert cli.main(['key']) == 0 and store.KEY.fullmatch(capsys.readouterr().out.strip())
+
+
+def test_importing_the_emulator_cases_needs_no_build_directory(monkeypatch):
+    import importlib
+    import sys
+    monkeypatch.delenv('ZLKTR_BUILD_DIR', raising=False)
+    monkeypatch.syspath_prepend(str(Path(__file__).parent / 'emu'))
+    for name in [n for n in sys.modules if n == 'xzemu' or n.startswith('xzemu.')]:
+        monkeypatch.delitem(sys.modules, name)
+    importlib.import_module('xzemu.cli')
 
 
 def test_vm_build_uses_committed_source_and_discards_temporary_archive(source, tmp_path):

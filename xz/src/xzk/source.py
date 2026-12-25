@@ -14,7 +14,6 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
-from pathlib import Path
 
 from . import store
 
@@ -23,7 +22,7 @@ COMMIT = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')
 
 
 def path():
-    return Path(store.STORE).parent / 'kernel-source.git'
+    return store.kernel().parent / 'kernel-source.git'
 
 
 def git(*args, check=True):
@@ -51,7 +50,7 @@ def writing():
     remedy at once, a live one waited for."""
     lock = path().with_name(path().name + '.lock')
     if not lock.parent.is_dir():
-        raise store.Refused(f'the build directory {lock.parent} does not exist: name it with ZLKTR_BUILD_DIR (tools/env does)')
+        raise store.Refused(f'the build directory {lock.parent} does not exist')
     deadline, told = time.monotonic() + LOCK_WAIT, False
     while True:
         try:

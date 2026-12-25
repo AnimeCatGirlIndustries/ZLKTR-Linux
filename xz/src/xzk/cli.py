@@ -106,12 +106,13 @@ def build(variants):
     commit, digest = git('rev-parse', 'HEAD'), image()
     tree = store.inputs(git('ls-tree', '-r', '--full-tree', commit))
     build_key = store.key(tree, digest, variants)
-    if (store.STORE / build_key / 'manifest.json').is_file():
+    kernels = store.kernel()
+    if (kernels / build_key / 'manifest.json').is_file():
         store.link(commit, build_key)        # the same inputs at another commit: that commit names the build too
         return build_key, False
     upstream = upstream_version(commit)
-    store.STORE.mkdir(parents=True, exist_ok=True)
-    out = Path(tempfile.mkdtemp(prefix=f'.{build_key[:12]}-', dir=store.STORE))
+    kernels.mkdir(exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix=f'.{build_key[:12]}-', dir=kernels))
     try:
         run_build(out, variants, build_key, digest, commit)
         record = store.manifest(out, build_key=build_key, commit=commit, tree=tree, branch=git('rev-parse', '--abbrev-ref', 'HEAD'),

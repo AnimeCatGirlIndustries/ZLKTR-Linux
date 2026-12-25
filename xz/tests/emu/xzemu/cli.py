@@ -36,7 +36,7 @@ BOOT_S = 240
 # cases that it moves.
 EMU_TAG = "v20261210-1"
 EMU_COMMIT = "5f32fc3"
-EMU_STORE = store.build_directory() / "emulator"
+EMU_STORE = None     # the emulator's store, when a test names one: else emulator/ in the build directory
 
 
 def emulator():
@@ -51,7 +51,10 @@ def emulator():
         if not path.exists():
             sys.exit(f"xzemu: no zlktr-emu command at {path}: `uv sync` there, or unset ZLKTR_EMU_DIR for the store's {EMU_TAG}")
         return path, f"xz-emu of ZLKTR_EMU_DIR={named}, not the store's {EMU_TAG} ({EMU_COMMIT}) the cases are written against"
-    home = EMU_STORE / EMU_TAG
+    try:
+        home = (EMU_STORE or store.build_directory() / "emulator") / EMU_TAG
+    except store.Refused as refusal:
+        sys.exit(f"xzemu: {refusal}")
     path = home / ".venv" / "bin" / "zlktr-emu"
     try:
         manifest = json.loads((home / "manifest.json").read_text())

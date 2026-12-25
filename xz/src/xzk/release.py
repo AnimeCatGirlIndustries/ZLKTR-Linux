@@ -58,7 +58,7 @@ def fetch(build_key, store_dir=None):
     """The release of `build_key` into the store, checked; returns the entry. A key already there is kept."""
     if not store.KEY.fullmatch(build_key):
         raise store.Refused(f'fetch takes a whole key (64 hex digits): {build_key}')
-    root = Path(store_dir or store.STORE)
+    root = Path(store_dir or store.kernel())
     if (root / build_key / 'manifest.json').is_file():
         return root / build_key
     base = f'{BASE.rstrip("/")}/{tag(build_key)}'

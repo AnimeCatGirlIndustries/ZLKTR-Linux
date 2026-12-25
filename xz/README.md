@@ -70,7 +70,7 @@ and one `<variant>.tar.gz` a variant, on a tag `kernel-<first 12 hex digits of t
 build's commit. `xzk fetch` reads them by plain HTTPS, needing no login, so a machine that never
 built a kernel (a CI runner) gets the same checked store entry and `xzk path` works there too.
 
-The store defaults to `build/kernel` beside the components. Set `ZLKTR_BUILD_DIR` to share a different build root. The kernel version comes from the committed Makefile even in shallow clones. Store layout
+The store is `kernel/` in the machine's build directory, `ZLKTR_BUILD_DIR`: an absolute directory that is there, never defaulted. The umbrella's `tools/env` names it from the machine's setting (`git config zlktr.build`); `xzk` reads the environment only and refuses without it. `xzk key`, `xzk reproduce` and the host tests need none. The kernel version comes from the committed Makefile even in shallow clones. Store layout
 
 - `<key>/manifest.json` and `<key>/<variant>/...`, with the files `build.sh` leaves: the seven every variant has
   (`store.KINDS`), and the further trees of utility (two) and recovery (two) (`store.VARIANT_KINDS`);

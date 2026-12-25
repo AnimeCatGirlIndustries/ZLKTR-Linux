@@ -53,9 +53,9 @@ anything lasting on a router.
 
 ## Kernel changes
 
-Build a clean commit with `uv run --project xz xzk build`. The store defaults
-to `build/kernel` beside the components. Use the same ZLKTR_BUILD_DIR and
-shared XS_STORE as the other resource users. Tooling and docs alone do not
+Build a clean commit with `uv run --project xz xzk build`, through the
+umbrella's `tools/env`: the store is `kernel/` in the machine's build
+directory (ZLKTR_BUILD_DIR, never defaulted), beside the shared XS_STORE. Tooling and docs alone do not
 change the kernel key. For new inputs, run the relevant [machine cases](xz/docs/kernel/notes/emu-cases.md)
 during development and all cases before qualifying a key. Record failed and
 uncovered properties. Publish a qualified key with `xzk publish KEY` after
