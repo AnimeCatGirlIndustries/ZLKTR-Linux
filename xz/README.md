@@ -33,11 +33,21 @@ variants, and is kept once in the store; `xzk build` runs `build.sh` under the `
 lease. The same inputs give the same bytes: no host, user, time or build count goes into the
 image, and `LOCALVERSION` is set, empty, so the release stays `7.3.4` past the tag.
 
-On macOS the build stages a tar of the exact commit under the checkout’s
-ignored `build/`. Docker unpacks it and compiles inside the disposable
-container. Only the requested artifacts cross back. Linux keeps incremental
-objects in `build/kobj/` and mounts the source read-only. Both use the same
-container, input key, lease and manifest checks.
+The build's source is the commit, never the working files. `xzk build` first has the commit
+in the machine's store of kernel commits (`kernel-source.git` in the build directory, beside
+the builds; each held commit under `refs/commits/<commit>`, at depth 1), taking it from this
+checkout, so a commit need not be pushed. On macOS, and from a sparse checkout on any host,
+it stages a tar of that commit from the store under the checkout's ignored `build/`; Docker
+unpacks it and compiles inside the disposable container, and only the requested artifacts
+cross back. A full checkout on Linux is mounted read-only instead and keeps incremental
+objects in `build/kobj/`. All use the same container, input key, lease and manifest checks.
+
+A worktree's checkout is made from that store by the umbrella's `tools/kernel-checkout`:
+sparse, without blobs, fetching from the store and pushing to the published repository. The
+store has one writer at a time (a lock directory beside it; the others wait) and is removed
+only under the `kernel-build` lease. The emulator cases read a built commit's driver source
+there. Search the whole tree there too (`git --git-dir <build directory>/kernel-source.git grep
+PATTERN <commit>`): in a checkout without blobs the same search takes them one at a time.
 
 ## The store and `xzk`
 

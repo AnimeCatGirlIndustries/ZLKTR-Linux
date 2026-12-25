@@ -4,9 +4,10 @@
 "none" (read from the store, no machine), "utility" (the utility variant's machine, cases run in
 the order registered on one boot) or "recovery" (the recovery variant's machine, after). A case
 leaves the machine as it found it, or says in its docstring what it changes."""
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from xzk import source
 
 BOOTS = ("utility", "recovery")
 CASES = {}
@@ -59,8 +60,9 @@ class Context:
 
     def source(self, path):
         """A file of this repository as the key's commit has it."""
-        return subprocess.run(["git", "-C", str(self.repo), "show", f"{self.record['source']['commit']}:{path}"],
-                              capture_output=True, check=True).stdout
+        commit = self.record["source"]["commit"]
+        source.hold(commit, self.repo)      # the store of commits has the whole tree; a checkout may be sparse
+        return source.show(commit, path)
 
     def tree(self, variant="utility", name="imx6q-xdj-xz-emu.dtb"):
         """The flattened tree's nodes, as (path, {property: bytes}), by xz/drivers.py's reader."""

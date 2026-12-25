@@ -22,7 +22,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from xzk import release, store
+from xzk import release, source, store
 
 SOURCE = Path(os.environ.get("XZK_SOURCE", Path(__file__).resolve().parents[3]))
 IMAGE_TAG = 'xz-kbuild'
@@ -58,7 +58,8 @@ def image():
 def build_mounts(commit, *, virtualized):
     """Keep compiler metadata traffic on the same filesystem as the compiler."""
     work = SOURCE / 'build'
-    if not virtualized:
+    # A sparse checkout has no tree to mount: its build reads the store's archive on any host.
+    if not virtualized and git('config', '--default', 'false', '--get', 'core.sparseCheckout') != 'true':
         objects = work / 'kobj'
         objects.mkdir(parents=True, exist_ok=True)
         yield [f'{SOURCE}:/src:ro', f'{objects}:/kobj'], ['sh', '/src/xz/build.sh']
@@ -67,7 +68,8 @@ def build_mounts(commit, *, virtualized):
     work.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as staging:
         archive = Path(staging) / 'source.tar'
-        subprocess.run(['git', '-C', str(SOURCE), 'archive', '--format=tar', '-o', str(archive), commit], check=True)
+        source.hold(commit, SOURCE)
+        source.archive(commit, archive)
         yield [f'{archive}:/source.tar:ro'], [
             'sh', '-ec', 'mkdir -p /kobj && tar -xf /source.tar -C /src && exec sh /src/xz/build.sh']
 
