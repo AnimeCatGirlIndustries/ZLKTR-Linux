@@ -112,7 +112,9 @@ def upstream_version(commit):
 def build(variants):
     if git('status', '--porcelain'):
         raise store.Refused('the checkout has changes: only a clean tree is built into the store')
-    kernels = store.kernel()                 # refused here, before the image is made, when nothing names it
+    # refused here, before anything is made: no build directory named, a Services that cannot take the lease
+    kernels = store.kernel()
+    xs()
     commit, digest = git('rev-parse', 'HEAD'), image()
     tree = store.inputs(git('ls-tree', '-r', '--full-tree', commit))
     build_key = store.key(tree, digest, variants)

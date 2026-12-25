@@ -34,6 +34,7 @@ def source(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, 'SOURCE', repo)
     monkeypatch.setattr(store, 'STORE', tmp_path / 'store')
     monkeypatch.setattr(cli, 'image', lambda: 'sha256:' + 'a' * 64)
+    monkeypatch.setattr(cli, 'xs', lambda: Path('xs'))
     calls = []
 
     def run(out, variants, build_key, digest, commit):
@@ -199,7 +200,7 @@ def test_the_build_directory_is_the_environments_and_never_defaulted(monkeypatch
     assert 'tools/env' in said and 'zlktr.build' in said
 
 
-def test_every_verb_that_writes_the_store_refuses_without_a_build_directory(monkeypatch, capsys):
+def test_every_verb_that_writes_the_store_refuses_without_a_build_directory(source, monkeypatch, capsys):
     monkeypatch.setattr(store, 'STORE', None)
     monkeypatch.delenv('ZLKTR_BUILD_DIR', raising=False)
     # the build refuses before it makes its image
@@ -224,6 +225,18 @@ def test_a_services_checkout_that_is_not_synced_is_refused_with_its_command(monk
     (tmp_path / 'zlktr-services/.venv/bin').mkdir(parents=True)
     (tmp_path / 'zlktr-services/.venv/bin/xs').write_text('')
     assert cli.xs() == tmp_path / 'zlktr-services/.venv/bin/xs'
+
+
+def test_a_build_refuses_an_unsynced_services_before_it_makes_anything(source, monkeypatch, tmp_path, capsys):
+    monkeypatch.undo()                       # the source fixture's stand-ins, taken up again one by one
+    repo = tmp_path / 'xz-linux'
+    monkeypatch.setattr(cli, 'SOURCE', repo)
+    monkeypatch.setattr(store, 'STORE', tmp_path / 'store')
+    monkeypatch.setenv('ZLKTR_SERVICES_DIR', str(tmp_path / 'zlktr-services'))
+    monkeypatch.setattr(cli, 'image', lambda: pytest.fail('the image was made before the refusal'))
+    assert cli.main(['build']) == 1
+    assert 'uv sync --locked' in capsys.readouterr().err
+    assert not (tmp_path / 'store').exists() and not (repo / 'build').exists()
 
 
 def test_a_fetch_makes_its_store_and_none_of_its_parents(monkeypatch, tmp_path):
