@@ -163,8 +163,8 @@ to the next start was seen as short as 7 to 13 us.
 What the mixer's and the jogs' firmware and stock's host do about when a transfer starts, read
 for two changes to the driver proposed on 2026-12-24 and not built: (a) the ready line
 interrupts on its assertion only; (b) the gated links paced on a grid, the line still the
-trigger, each link's period to choose by measurement on the unit. The rows above and the driver are as they were: one transfer per assertion, no
-least gap. Sources: FW, each microcontroller's firmware read statically (the mixer's and the
+trigger, each link's period to choose by measurement on the unit. The rows above and the
+driver are as they were: one transfer per assertion, no least gap. Sources: FW, each microcontroller's firmware read statically (the mixer's and the
 RT jog's link tasks, 2026-12-05; read again for this by the kernel audit on 2026-12-24, which
 kept no record of its own); HOST, stock's kernel driver source and its program, read, for
 comparison; TR, measured on the unit; INF, inferred.
@@ -176,7 +176,7 @@ Based on that analysis, the protocol is this.
 | Who sets the rate | the host. Neither firmware holds a period for the link, a least interval or a time-out on its line. 1 ms is stock's program's setting of its driver's interval (the driver's own default is 3 ms) | FW; HOST; TR |
 | Stock's host and the line | a one-shot timer wakes a real-time thread (priority 98), which reads the line as a level (100 us busy waits, a 1 ms sleep every tenth), arms the timer again one kernel tick ahead and transfers. It uses no edge of the line and does nothing at its release | HOST |
 | Stock's 1 ms | the kernel's tick, not a least interval: the timer armed at a start fires at the next tick, 0 to 1 ms later, and a tick that falls during a transfer leaves the thread's flag set, so the next transfer follows as soon as the line is ready (7 to 13 us after the last one's end, above). A late transfer is caught up, and the rate holds at 998 a second | HOST; TR |
-| Stock's processors | stock's driver binds its transfer threads to CPU 0, and stock's start script runs a helper that sets the interrupts, by the standby position's reading of it (not read again here): the SDMA's to CPU 3 (isolated, the audio's), the network's and USB's wake-up to CPU 2, the display's and the GPU's to CPU 1, every other, the SPI's among them, to CPU 0. Read back on the unit under stock (2026-11): the four SPI interrupts on CPU 0, the SDMA's on CPU 3, the network's on CPU 2, the GPU's left on all four. In stock's trace the shared bus's transfers also ran in work-queue threads on CPUs 0 to 2. So stock too had every link interrupt on one processor, at about two thirds of our transfers (some 3,850 a second against 5,816) | HOST (the standby position's reading, 2026-12-24); TR, the read-back seen again here |
+| Stock's processors | stock's driver binds its transfer threads to CPU 0, and stock's start script runs a helper that sets the interrupts: the SDMA's to CPU 3 (isolated, the audio's), the network's and USB's wake-up to CPU 2, the display's and the GPU's to CPU 1, every other, the SPI's among them, to CPU 0. Read back on the unit under stock (2026-11): the four SPI interrupts on CPU 0, the SDMA's on CPU 3, the network's on CPU 2, the GPU's left on all four. In stock's trace the shared bus's transfers also ran in work-queue threads on CPUs 0 to 2. So stock too had every link interrupt on one processor, at about two thirds of our transfers (some 3,850 a second against 5,816) | HOST (the standby position's reading, 2026-12-24; the helper not read again here); TR, the read-back seen again here |
 | What stock's program sends | the mixer's frame content fresh every 2 ms, a jog's status about every 10 ms; the driver repeats the standing frame between | HOST; TR |
 | The mixer's line | low once the reply is built, its check stamped and both DMA channels armed; high at the 96th received byte and kept high for the check, the frame's use and the next reply (13 to 81 us); kept high 2 ms after a bad check, a receive error or frame byte 0 bit 6 rising | FW; the 13 to 81 us TR |
 | A jog's line | low once the newest reply is stamped and the 148-byte transfer armed; high at the 148th byte and kept high for the check and the frame's hand-over; kept high 2 of its ticks after a bad check or bit 6, and 6,000 after its reset. How long it stays high after a good frame is not measured: back low no later than 0.6 ms after a transfer's start, by the unit's 1,672 transfers a second (a period of 598 us, the driver's lateness in it). The frame's time on the wire is 474 us computed, and more as measured if it is as the mixer's (370 us against 307 computed), which leaves the hold some tens of microseconds | FW; the tick (1 ms) INF; the bound TR and INF |
@@ -229,11 +229,11 @@ The measurement, on the unit, on a kernel that takes a period for each gated lin
 
 | | |
 |---|---|
-| The jogs' runs | no period, 0.75, 1, 1.5 and 2 ms on both jogs, the mixer at one period throughout (1 ms); the deck's look-back set for the period; each begun at a binding (the driver bound again with the program stopped, the program then started and a track played) and 60 s long: a steady fast turn within the first-transfers record's reach (its 16,384 transfers are 10 s with no period, 16 s at 1 ms, 33 s at 2 ms), then the same strokes of a scratch |
+| The jogs' runs | no period, 0.75, 1, 1.5 and 2 ms on both jogs, the mixer at one period throughout (1 ms); the deck's look-back set for the period; each begun at a binding with the deck's program running and a track playing (the driver bound again; the program opens its node again within a second), so that the record is the turn's, and 60 s long: a steady fast turn within the first-transfers record's reach (its 16,384 transfers are 10 s with no period, 16 s at 1 ms, 33 s at 2 ms), then the same strokes of a scratch |
 | Read at each | the kernel's system time and the interrupts a second; each jog link's transfers a second, bad checks and stalls; the spacing of its transfers (median, 99th percentile, longest) from its first-transfers record, which keeps every transfer's end for the first 16,384 after a binding (10 s with no period, 16 s at 1 ms), leaving out those before the program's first frame; the spacing of the records the program is given during a steady fast turn, counting only those whose count moved from the one before (a reply equal to the last is not queued, so a still or slow platter leaves gaps that are the platter's); the deck's count of look-backs that fell past the newest reply; the lost lines of its trace; the hand on a scratch, the period not told |
-| A period passes | bad checks and stalls 0; look-backs past the newest reply 0 over the steady fast turn, and over the scratch no more for each turn-round than the no-period run's (the deck counts every block read past the newest reply with the speed not zero, and a reply equal to the last is not queued, so every turn-round of a scratch counts); no lost trace line (with no period the ring may fill, and that run is the comparison, not a candidate); the longest spacing of transfers, and of moving records in the fast turn, under a block (2.9 ms), which a run shows for the record's 16,384 transfers and no more |
+| A period passes | bad checks and stalls 0; look-backs past the newest reply 0 over the steady fast turn, its only test. Over the scratch the count for each turn-round is reported beside the no-period run's and decides nothing alone: the deck counts every block read past the newest reply with the speed not zero, a reply equal to the last is not queued, so every turn-round counts, and a period delays each slow reply by up to a period, so a few more are expected; no lost trace line (with no period the ring may fill, and that run is the comparison, not a candidate); the longest spacing of transfers, and of moving records in the fast turn, under a block (2.9 ms), which a run shows for the record's 16,384 transfers and no more |
 | The period chosen | the longest that passes and that the hand does not tell from no period; the system time and interrupts saved are what it buys, reported for each |
-| The mixer's runs | no period, 1, 2 and 4 ms, the jogs at the period chosen, the selector turned and an XPAD stroked steadily: the records a reader is given a second (each a reply that differs from the last) against `stats`' transfers. Where the records stop growing with the rate is how fast the mixer's own sources change (its panel link's period is not read); the period chosen is the longest that loses none of them and that the deck's program accepts for a key and a touch |
+| The mixer's runs | no period, 1, 2 and 4 ms, the jogs at the period chosen, an XPAD stroked steadily: the records a reader is given a second (each a reply that differs from the last) against `stats`' transfers. Where the records stop growing with the rate is how fast the XPAD's value changes; if they are the same at all four periods it changes slower than 250 a second and the run decides nothing between them. A hand turns the selector some tens of detents a second and its count is absolute, so it loses nothing at any of these; a key held shorter than a period could be lost, and a hand holds none so short. The period chosen is the longest at which the stroke's records are as many as with no period, or 4 ms while the XPAD is bound to nothing |
 
 A grid or a least interval from the last start is not settled by the analysis. The firmware
 does not care, and the longest spacing is the driver's own lateness under either. On a grid
@@ -244,14 +244,19 @@ falls by the driver's lateness. The grid is this section's and the deck's projec
 what would show it wrong is the spacing's spread and the look-backs past the newest reply at
 the period chosen. The owner has not yet said, nor who makes the change.
 
-The mixer's rate is chosen the same way. Its reply ([mixer.md](mixer.md)) carries keys and
-switch positions (levels, from the panel over the mixer's own link), the XPAD's touches, the
+The mixer's rate is chosen the same way. Its reply ([mixer.md](mixer.md)) carries keys (levels; their writer in the firmware is not read), switch positions (from the
+panel over the mixer's own link), the XPAD's touches (their source not read), the
 selector's count (the mixer's own timer's), the on-air flags and the effects' state; no
 meter. At rest it does not change: five distinct replies in about 110,000 of a traced start.
-So its firmware sets no period either, and an earlier ground given here, a 1 ms cycle of its
-meters, was wrong: the meters go to the panel. What weighs is how soon the deck's program
-must have a key or a touch against the same cost; what the deck needs of it is not yet
-stated by its project.
+So its firmware sets no period either. What weighs, by DECK: the deck's program reads there
+QUANTIZE, the two LOAD keys, MENU, the browser's key, the selector's count and push and two
+on-air flags, each a level or an absolute count read on a change, none a timed control; 10 ms
+more on a key or the selector is under the 16.7 ms a drawn frame takes to show it; the XPAD
+is bound to nothing yet and, played by the beat, would want a few milliseconds; nothing
+assumes a reply every 1 ms. It writes a few frames a second, one going out a mark (250 a
+second at 4 ms), and a beat flag in a written frame must stand for one transfer only (a point
+for the change: the driver moves the counter on every repeat). Against that, the same cost
+of a transfer.
 
 What disagrees, and what this adds:
 
@@ -283,7 +288,7 @@ Not settled by the analysis, and what would settle each:
 | How long a jog holds its line high after a frame | an instrument on the line. The first-transfers record stamps ends, so it gives only the bound the rate gives |
 | A jog's tick (taken as 1 ms: the 2 ms, the 6 s; the mixer's is 1 ms by its timer's set-up in one of its two readings). Nothing of the mixer's or the RT jog's was executed | a harness run of each, as the power controller's; on the unit the gap after a bad check |
 | The jogs' period and the mixer's | the measurement above |
-| The period of the mixer's own link to the panel, which brings it the keys, switches and touches | its firmware, read; the mixer's runs above bound it |
+| The period of the mixer's own link to the panel, which brings it the switch positions; where its keys and the XPAD's touches come from | its firmware, read; the mixer's runs above bound it |
 | The jog's pool sizes: the rate at which it drops frames | the firmware, read |
 | How late the driver's own start is after the line or the mark (its interrupt thread and work queue): the tail of the starts' spacing under (b) | the unit's starts after (b); `mculink.rt-path` |
 | What reads as 43 % I/O wait on the unit: nothing on the transfer's path sleeps as I/O | a function trace of `io_schedule_prepare` with stacks, on the utility kernel |
