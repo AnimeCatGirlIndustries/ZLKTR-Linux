@@ -1,27 +1,30 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 # One run of the gated links' pacing measurement (the mculink spec, "The jogs' rate is ours to
-# choose"), on the unit, in its shell (BusyBox).
+# choose"), on the unit, in its shell (BusyBox), with the deck's program running.
 #
-#   pace-run.sh OUT SECONDS LABEL=PERIOD_US ...
+#   pace-run.sh OUT SECONDS LABEL=PERIOD_US ...       LABEL: mixer, jog-l or jog-r
 #   e.g.  pace-run.sh /tmp/pace-1000 60 mixer=1000 jog-l=1000 jog-r=1000
 #
-# Sets each named link's period (0: none, as the driver runs today), binds those links again so
-# that their first-transfers records begin with the run, waits SECONDS, and leaves in OUT the
-# kernel's processor times, interrupts and each link's counts before and after, and the
-# records. Read the records with `python -m xzemu.pace OUT/LABEL.first READ_LENGTH`.
+# Binds each named link again so that its first-transfers record begins with the run, sets its
+# period (0: none, as the driver runs today), waits SECONDS, and leaves in OUT the kernel's
+# processor times, interrupts and each link's counts before and after, the period each link
+# says it has, and the records. Read a record on the host with
+# `python -m xzemu.pace OUT/LABEL.first READ_LENGTH`. The period stays as set when the run ends.
 #
 # The period file, /sys/kernel/debug/mculink/LABEL.period in microseconds, is the interface the
 # pacing change is proposed to give (mculink.gated-pace); it does not exist yet. Without it a
 # period of 0 is the only one this takes, which measures the driver as it is.
+#
+# Only the three gated links are taken: binding the power controller's link again on a running
+# unit would take away its node, the switch the supervisor reads and the power key.
 set -eu
 
 [ $# -ge 3 ] || { echo "usage: pace-run.sh OUT SECONDS LABEL=PERIOD_US ..." >&2; exit 2; }
 out=$1 seconds=$2
 shift 2
 dbg=/sys/kernel/debug/mculink
-mkdir -p "$out"
-mountpoint -q /sys/kernel/debug || mount -t debugfs none /sys/kernel/debug
+drv=/sys/bus/spi/drivers/mculink
 
 spi_of() {  # the SPI device whose tree node has this label
     for d in /sys/bus/spi/devices/*; do
@@ -40,32 +43,62 @@ snapshot() {  # $1: before or after
     done
 }
 
-labels=
+# everything that can refuse is asked before anything is touched
 for arg in "$@"; do
     label=${arg%%=*} period=${arg#*=}
-    spi_of "$label" > /dev/null || { echo "no link labelled $label" >&2; exit 1; }
-    if [ -e "$dbg/$label.period" ]; then
-        echo "$period" > "$dbg/$label.period"
-    elif [ "$period" != 0 ]; then
+    case "$label" in
+        mixer|jog-l|jog-r) ;;
+        *) echo "$label is not a gated link (mixer, jog-l, jog-r)" >&2; exit 2 ;;
+    esac
+    case "$period" in ''|*[!0-9]*) echo "$label: a period is microseconds, 0 for none" >&2; exit 2 ;; esac
+done
+[ -d /sys/bus/spi/drivers/mculink ] || { echo "no mculink driver here: this runs on the unit" >&2; exit 1; }
+[ -d "$dbg" ] || mount -t debugfs none /sys/kernel/debug
+[ -d "$dbg" ] || { echo "$dbg is not there: this kernel keeps no first-transfers record" >&2; exit 1; }
+mkdir -p "$out"
+labels= devs=
+for arg in "$@"; do
+    label=${arg%%=*} period=${arg#*=}
+    dev=$(spi_of "$label") || { echo "no link labelled $label" >&2; exit 1; }
+    [ -e "$dbg/$label.first" ] || { echo "$dbg/$label.first is not there" >&2; exit 1; }
+    if [ ! -e "$dbg/$label.period" ] && [ "$period" != 0 ]; then
         echo "$dbg/$label.period is not there: this kernel takes no period" >&2
         exit 1
     fi
-    echo "$period" > "$out/$label.period"
-    labels="$labels $label"
+    echo "$period" > "$out/$label.period.asked"
+    labels="$labels $label" devs="$devs $dev"
 done
 
+# whatever stops the run, no named link is left unbound
+bind_all() {
+    for d in $devs; do
+        [ -e "$drv/$d" ] || echo "$d" > "$drv/bind" || echo "$d could not be bound again" >&2
+    done
+}
+trap bind_all EXIT
+
 # bound again with the program running: it opens its nodes again within a second
-devs=
-for label in $labels; do devs="$devs $(spi_of "$label")"; done
-for d in $devs; do echo "$d" > /sys/bus/spi/drivers/mculink/unbind; done
-for d in $devs; do echo "$d" > /sys/bus/spi/drivers/mculink/bind; done
-tries=50
+for d in $devs; do echo "$d" > "$drv/unbind"; done
+bind_all
+tries=100
 for label in $labels; do
     until [ -e "/dev/mcu-$label" ]; do
         tries=$((tries - 1))
         [ "$tries" -gt 0 ] || { echo "/dev/mcu-$label did not come back" >&2; exit 1; }
-        sleep 0.1
+        sleep 0.1 2>/dev/null || sleep 1
     done
+done
+
+# the period after the binding, which makes the link afresh, and read back: what the link says
+for label in $labels; do
+    if [ -e "$dbg/$label.period" ]; then
+        cat "$out/$label.period.asked" > "$dbg/$label.period"
+        cat "$dbg/$label.period" > "$out/$label.period"
+    else
+        echo 0 > "$out/$label.period"
+    fi
+    [ "$(cat "$out/$label.period")" = "$(cat "$out/$label.period.asked")" ] ||
+        { echo "$label: asked $(cat "$out/$label.period.asked") us, the link says $(cat "$out/$label.period")" >&2; exit 1; }
 done
 
 snapshot before
