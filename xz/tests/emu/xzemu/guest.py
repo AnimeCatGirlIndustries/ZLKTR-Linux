@@ -11,6 +11,7 @@ the cases use (mount, ifconfig, route, nanddump, nandwrite, od, base64, dd, powe
 build of our own to keep. A new revision is a new pin here (URL and SHA-256 together)."""
 import gzip
 import hashlib
+import http.client
 import io
 import os
 import shutil
@@ -54,6 +55,7 @@ def busybox(cache):
             wrong = f"no copy at {kept}"
         except OSError as e:
             wrong = f"{kept}: {e}"
+            print(f"xzemu: {wrong}; fetching {BUSYBOX_URL}", file=sys.stderr, flush=True)
         if data is not None and sha256(data) != BUSYBOX_SHA256:
             wrong = f"{kept}: SHA-256 {sha256(data)}, not the pinned one"
             print(f"xzemu: {wrong}; fetching {BUSYBOX_URL}", file=sys.stderr, flush=True)
@@ -62,7 +64,7 @@ def busybox(cache):
             try:
                 with urllib.request.urlopen(BUSYBOX_URL, timeout=60) as r:
                     data = r.read()
-            except OSError as e:
+            except (OSError, http.client.HTTPException) as e:
                 raise RuntimeError(f"{BUSYBOX_URL}: {e}; and {wrong} (pinned SHA-256 {BUSYBOX_SHA256})") from e
             if sha256(data) != BUSYBOX_SHA256:
                 raise RuntimeError(f"{BUSYBOX_URL}: SHA-256 {sha256(data)}, pinned {BUSYBOX_SHA256}; and {wrong}")

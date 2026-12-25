@@ -231,7 +231,6 @@ def usb_midi_host(ctx):
     return ok, f"node {node or 'none'}; written on the guest, at the device: {heard.hex() or 'nothing'}; sent by the device, read on the guest: {got.strip() or 'nothing'}"
 
 
-
 def bits(words):
     """A sysfs capability line (hex words, the highest first, a long each) as one number."""
     n = 0
@@ -316,6 +315,11 @@ def presses(read):
     return [e for e in read if e[0] == EV_KEY and e[2] != 2]
 
 
+def heard(read):
+    """Key and relative events, the kernel's key repeats aside."""
+    return [e for e in read if e[0] == EV_REL or (e[0] == EV_KEY and e[2] != 2)]
+
+
 def unplug(ctx, *ids):
     """Pull each device that is in; one that is not is passed over."""
     for i in ids:
@@ -366,8 +370,8 @@ def usb_keyboard(ctx):
 @case("usb.pointer")
 def usb_pointer(ctx):
     """A relative pointer plugged behind the hub beside a keyboard is an event node of its own
-    with X and Y; motion, a button and a wheel step (with the kernel's own 120 of the finer wheel
-    count) are read on it and a key on the keyboard's,
+    with X and Y; motion, a button and a wheel step (with the kernel's own 120 of the finer
+    wheel count) are read on it and a key on the keyboard's,
     neither on the other's; pulled, its node goes and the keyboard's stays."""
     m = ctx.m
     before = wait_node(ctx, is_pointer, seconds=0)
@@ -398,8 +402,7 @@ def usb_pointer(ctx):
             open_p, got_p = rp.read()
             open_k, got_k = rk.read()
             opened = open_p and open_k
-            read = [e for e in got_p if e[0] in (EV_KEY, EV_REL) and e[2] != 2]
-            other = [e for e in got_k if e[0] in (EV_KEY, EV_REL) and e[2] != 2]
+            read, other = heard(got_p), heard(got_k)
             m.qmp.cmd("device_del", id="xzptr")
             gone = wait_node(ctx, is_pointer, present=False) is None
             stays = wait_node(ctx, is_keyboard, seconds=0) == keys
