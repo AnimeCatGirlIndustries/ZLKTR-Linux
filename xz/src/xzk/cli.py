@@ -88,6 +88,11 @@ def alive(pid):
     return True
 
 
+def staged():
+    """This xzk's own directory in kernel-work, for the length of one build: the commit's archive and the container's id."""
+    return store.kernel().with_name('kernel-work') / f'{STAGING}{os.getpid()}'
+
+
 @contextmanager
 def build_mounts(commit, digest, *, virtualized, fresh=False):
     """The container's mounts and command for a build of commit in the image digest: the
@@ -110,7 +115,7 @@ def build_mounts(commit, digest, *, virtualized, fresh=False):
     for left in work.glob(f'{STAGING}*'):
         if not (left.name.removeprefix(STAGING).isdecimal() and alive(int(left.name.removeprefix(STAGING)))):
             shutil.rmtree(left, ignore_errors=True)
-    staging = work / f'{STAGING}{os.getpid()}'
+    staging = staged()
     staging.mkdir()
     try:
         archive = staging / 'source.tar'
@@ -143,10 +148,13 @@ def dockers_processors():
 
 def build_line(out, variants, build_key, digest, mounts, command, has=None):
     """The command of a build: under the kernel-build lease, whatever container a killed build
-    left is removed, then the build's own is started by name. It has an init, so a signal that
-    ends `docker run` ends the build with it; under the umbrella's tools/wide it carries
-    that wrapper's label ($ZLKTR_WIDE), by which it is paused for a timed run."""
-    run = ['--rm', '--init', '--name', CONTAINER, *processors(has)]
+    left is removed, then the build's own is started by name. It has an init that passes a
+    signal to every process in it, so an interrupt that ends `docker run` ends the build (an
+    init that signals the shell alone leaves make compiling: seen, 2026-12-25); its id is
+    left in this xzk's staging directory. Under the umbrella's tools/wide it carries that
+    wrapper's label ($ZLKTR_WIDE), by which it is paused for a timed run."""
+    run = ['--rm', '--init', '-e', 'TINI_KILL_PROCESS_GROUP=1', '--name', CONTAINER, '--cidfile', str(staged() / 'cid'),
+           *processors(has)]
     if os.environ.get('ZLKTR_WIDE'):
         run += ['--label', f"zlktr.wide={os.environ['ZLKTR_WIDE']}"]
     for mount in [f'{out}:/out', *mounts]:
@@ -159,7 +167,14 @@ def build_line(out, variants, build_key, digest, mounts, command, has=None):
 def run_build(out, variants, build_key, digest, commit, fresh=False):
     """xz/build.sh in the build image, writing into out under the kernel-build lease."""
     with build_mounts(commit, digest, virtualized=sys.platform == 'darwin', fresh=fresh) as (mounts, command):
-        done = subprocess.run(build_line(out, variants, build_key, digest, mounts, command, dockers_processors()))
+        try:
+            done = subprocess.run(build_line(out, variants, build_key, digest, mounts, command, dockers_processors()))
+        except BaseException:
+            # interrupted: the lease is gone with its process, so the container, by its own id, goes too
+            cid = staged() / 'cid'
+            if cid.is_file() and cid.read_text().strip():
+                subprocess.run(['docker', 'rm', '-f', cid.read_text().strip()], capture_output=True)
+            raise
     if done.returncode == 75:
         raise store.Refused('another holder has the kernel-build lease: xs lease status says who')
     if done.returncode == 125:

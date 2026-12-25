@@ -322,7 +322,9 @@ def test_a_build_has_one_container_by_name_and_removes_what_a_killed_build_left(
     assert line[:7] == ['/services/xs', 'lease', 'run', 'kernel-build', '--for', 'xzk build kkkkkkkkkkkk', '--']
     assert line[7:11] == ['sh', '-c', 'docker rm -f xz-kbuild >/dev/null 2>&1; exec docker run "$@"', 'sh']
     # an init, so a signal that ends docker run ends the build and not only its client
-    assert line[11:15] == ['--rm', '--init', '--name', 'xz-kbuild']
+    # and one that reaches every process in it, make and its compilers, not the shell alone
+    assert line[11:16] == ['--rm', '--init', '-e', 'TINI_KILL_PROCESS_GROUP=1', '--name']
+    assert line[16:19] == ['xz-kbuild', '--cidfile', str(tmp_path / 'kernel-work' / f'staging-{os.getpid()}' / 'cid')]
     assert '--label' not in line and '--cpuset-cpus' not in line
     assert line[-4:] == ['sha256:image', 'sh', '-ec', 'build']
     # under the umbrella's wrapper it carries the wrapper's label, to be paused with it
