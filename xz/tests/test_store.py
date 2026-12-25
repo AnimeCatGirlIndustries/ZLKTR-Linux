@@ -299,7 +299,7 @@ def test_a_build_keeps_its_source_and_objects_for_the_next(source, tmp_path):
         assert (work / 'src').is_dir() and (work / 'kobj').is_dir()
     assert not (repo / 'build').exists() and sorted(p.name for p in work.iterdir()) == ['kobj', 'src']
     with cli.build_mounts(commit, 'sha256:image', virtualized=False, fresh=True) as (_, command):
-        assert command[-1].startswith('find /src /kobj -mindepth 1 -delete && python3 /kept.py')
+        assert command[-1].startswith('rm -f /src/.xzk-commit && find /src /kobj -mindepth 1 -delete && python3 /kept.py')
 
 
 def test_an_archive_left_by_a_killed_build_is_removed_by_the_next_and_a_running_builds_is_not(source, tmp_path, monkeypatch):

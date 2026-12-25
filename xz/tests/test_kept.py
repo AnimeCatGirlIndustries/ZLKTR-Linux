@@ -207,3 +207,43 @@ def test_a_part_archive_trades_a_file_and_a_directory_and_names_nothing_outside(
         else:
             raise AssertionError(f'{name} was taken')
     assert (tmp_path / 'beside').is_file()
+
+
+def test_nothing_is_written_through_a_link_by_a_part_the_record_or_a_file_being_written(tmp_path):
+    import pytest
+    source, beside = tmp_path / 'src', tmp_path / 'beside'
+    beside.mkdir()
+    (beside / 'theirs.c').write_text('not the tree\'s')
+    # a removed name below what is now a link is not the tree's to remove
+    kept.source(archive(tmp_path / 'a.tar', {'old/theirs.c': b'a\n', 'Makefile': b'one\n'}), source, A)
+    (source / 'old/theirs.c').unlink()
+    (source / 'old').rmdir()
+    os.symlink(beside, source / 'old')
+    kept.source(archive(tmp_path / 'b.tar', {}), source, B, base=A, removed=['old/theirs.c'])
+    assert (beside / 'theirs.c').is_file()
+    # the archive may not hold the record's name, and a link with the name of a file being written is replaced, not followed
+    with pytest.raises(SystemExit, match='own record'):
+        kept.source(archive(tmp_path / 'c.tar', {}, links={kept.COMMIT: str(beside / 'record')}), source, A)
+    kept.source(archive(tmp_path / 'd.tar', {'Makefile': b'two\n'}, links={'Makefile.xzk-new': str(beside / 'written')}), source, A)
+    os.symlink(beside / 'record', source / (kept.COMMIT + kept.NEW))
+    kept.source(archive(tmp_path / 'e.tar', {'Makefile': b'three\n'}), source, B)
+    assert sorted(p.name for p in beside.iterdir()) == ['theirs.c'] and (source / kept.COMMIT).read_text().strip() == B
+
+
+def test_the_command_takes_a_part_only_at_its_base_and_says_so_by_its_status(tmp_path):
+    import subprocess
+    import sys
+    source, objects = tmp_path / 'src', tmp_path / 'kobj'
+
+    def run(tar, commit, *part):
+        return subprocess.run([sys.executable, kept.__file__, str(tar), str(source), str(objects), 'sha256:image', commit, *part],
+                              capture_output=True, text=True)
+    assert run(archive(tmp_path / 'a.tar', {'Makefile': b'one\n', 'gone name.c': b'x\n'}), A).returncode == 0
+    (tmp_path / 'removed').write_bytes(b'gone name.c\0')
+    part = archive(tmp_path / 'b.tar', {'Makefile': b'two\n'})
+    refused = run(part, B, 'c' * 40, str(tmp_path / 'removed'))
+    assert refused.returncode == kept.NOT_AT_BASE and (source / 'Makefile').read_bytes() == b'one\n'
+    taken = run(part, B, A, str(tmp_path / 'removed'))
+    assert taken.returncode == 0 and '1 written, 1 removed' in taken.stdout
+    assert sorted(p.name for p in source.iterdir()) == [kept.COMMIT, 'Makefile']
+    assert run(part, B, A).returncode != 0          # a base without its list of removed names: the usage, nothing done

@@ -257,3 +257,37 @@ def test_the_store_remembers_which_commit_the_kept_source_was_brought_to(publish
     assert source.kept() is None
     source.kept(base)
     assert source.kept() == base
+
+
+def test_a_part_names_files_as_they_are_and_is_not_made_where_git_archive_would_differ(published, tmp_path):
+    base = git(published, 'rev-parse', 'HEAD')
+    source.hold(base, published)
+    checkout = clone(published, tmp_path / 'task')
+    (checkout / ':').mkdir()
+    (checkout / ':/foo').write_text('in the colon directory\n')
+    (checkout / 'foo').write_text('at the top\n')
+    git(checkout, 'mv', 'kernel/big.c', 'kernel/moved.c')
+    git(checkout, 'add', '-A')
+    git(checkout, 'commit', '-qm', 'a colon, a move')
+    first = git(checkout, 'rev-parse', 'HEAD')
+    (checkout / ':/foo').write_text('changed\n')
+    git(checkout, 'commit', '-qam', 'the colon directory alone')
+    second = git(checkout, 'rev-parse', 'HEAD')
+    for commit in (first, second):
+        source.hold(commit, checkout)
+    # a move is a name gone and a name new
+    assert source.part(base, first, tmp_path / 'one.tar') == ['kernel/big.c']
+    with tarfile.open(tmp_path / 'one.tar') as data:
+        assert sorted(m.name for m in data if m.isfile()) == [':/foo', 'foo', 'kernel/moved.c']
+    # a name that begins with a colon is that file, not git's pattern for the top
+    assert source.part(first, second, tmp_path / 'two.tar') == []
+    with tarfile.open(tmp_path / 'two.tar') as data:
+        assert [(m.name, data.extractfile(m).read()) for m in data if m.isfile()] == [(':/foo', b'changed\n')]
+    # an attribute by which git archive leaves a file out or rewrites it: the whole archive
+    (checkout / '.gitattributes').write_text('foo export-ignore\n')
+    git(checkout, 'add', '-A')
+    git(checkout, 'commit', '-qm', 'attributes')
+    third = git(checkout, 'rev-parse', 'HEAD')
+    source.hold(third, checkout)
+    assert source.part(second, third, tmp_path / 'no.tar') is None
+    assert source.part(first, second, tmp_path / 'no.tar', most=0) is None

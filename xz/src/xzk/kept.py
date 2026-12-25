@@ -120,6 +120,8 @@ def bring(archive, directory, removed=None):
             path = os.path.join(directory, name)
             if member.isdir():
                 continue
+            if name == COMMIT:
+                raise SystemExit(f'kept: the archive holds {COMMIT}, the name of the directory\'s own record')
             if not (member.isreg() or member.issym()):
                 # git archive writes files, links and directories; anything else would be silently missing
                 raise SystemExit(f'kept: the archive holds {member.name}, which is neither a file, a link nor a directory')
@@ -139,10 +141,9 @@ def bring(archive, directory, removed=None):
                 os.symlink(member.linkname, path)
             else:
                 source.seek(0)
-                with open(path + NEW, 'wb') as out:
+                clear(path + NEW)                            # whatever has that name, a link above all: never written through
+                with open(path + NEW, 'xb') as out:
                     shutil.copyfileobj(source, out, 1 << 20)
-                    if out.tell() != member.size:
-                        raise SystemExit(f'kept: the archive ends inside {member.name}')
                 os.chmod(path + NEW, member.mode & 0o777)
                 os.replace(path + NEW, path)                 # written now: newer than any object
             counts['written'] += 1
@@ -174,8 +175,11 @@ def source(archive, directory, commit, base=None, removed=None):
     if os.path.lexists(marker):
         clear(marker)                            # first: a bringing that dies leaves a directory that claims no commit
     counts = bring(archive, directory, removed if base is not None else None)
-    with open(marker, 'w') as file:
+    os.sync()                                    # the record is not to outlive, in a crash, the files it speaks for
+    clear(marker + NEW)
+    with open(marker + NEW, 'x') as file:
         file.write(commit + '\n')
+    os.replace(marker + NEW, marker)
     return counts
 
 

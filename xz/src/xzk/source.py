@@ -131,7 +131,8 @@ def archive(commit, out):
         raise store.Refused(f'no archive of {commit} from the store of kernel commits: {done.stderr.strip()[-300:]}')
 
 
-PART_MOST = 2000   # changed files a part archive names on git's command line; past it the whole archive is quicker to trust
+PART_MOST = 2000        # changed files a part archive names on git's command line; past it the whole archive is quicker to trust
+PART_BYTES = 200_000    # and their names' bytes there, well under what one command line takes
 KEPT = 'refs/xzk/kept'
 
 
@@ -141,20 +142,29 @@ def part(base, commit, out, most=PART_MOST):
     held, or too much changed), and the whole archive is the one to use."""
     if not (COMMIT.fullmatch(base) and held(base)):
         return None
-    done = git('diff', '--name-status', '--no-renames', '-z', base, commit, check=False)
+    # git archive leaves out or rewrites files by these attributes, which a difference of two trees knows nothing of
+    if git('grep', '-q', '-E', 'export-(ignore|subst)', commit, '--', '*.gitattributes', check=False).returncode != 1:
+        return None
+    done = subprocess.run(['git', '--git-dir', str(path()), 'diff', '--name-status', '--no-renames', '-z', base, commit],
+                          capture_output=True)
     if done.returncode:
         return None
-    fields = done.stdout.split('\0')
+    fields = [os.fsdecode(field) for field in done.stdout.split(b'\0')]     # names are bytes: none is refused for its encoding
     states = list(zip(fields[0::2], fields[1::2], strict=False))        # the last field is empty, after the last NUL
     changed = [name for state, name in states if state != 'D']
     removed = [name for state, name in states if state == 'D']
-    if len(changed) > most:
+    if len(changed) > most or sum(len(os.fsencode(name)) + 1 for name in changed) > PART_BYTES:
         return None
     if not changed:
         tarfile.open(out, 'w').close()           # git archive with no path named would give the whole tree
-    elif git('archive', '--format=tar', '-o', str(out), commit, '--', *changed, check=False).returncode:
+        return removed
+    try:
+        # the names as they are, never as patterns: a name that begins with a colon is a file's name here
+        made = subprocess.run(['git', '--literal-pathspecs', '--git-dir', str(path()), 'archive', '--format=tar', '-o', str(out),
+                               commit, '--', *changed], capture_output=True)
+    except OSError:
         return None
-    return removed
+    return removed if made.returncode == 0 else None
 
 
 def kept(commit=None):
@@ -162,7 +172,7 @@ def kept(commit=None):
     one, remember it. A guess for which part to send, never trusted: the directory itself says
     what it holds (xzk/kept.py), and the name also keeps that commit in the store."""
     if commit is not None:
-        git('update-ref', KEPT, commit)
+        git('update-ref', KEPT, commit, check=False)      # a guess: one not written costs a whole archive, no more
         return commit
     if not path().is_dir():
         return None

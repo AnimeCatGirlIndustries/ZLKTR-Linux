@@ -121,7 +121,8 @@ def build_mounts(commit, digest, *, virtualized, fresh=False, part=True):
         kept_source, kept_objects = work / 'src', work / 'kobj'
         for directory in (kept_source, kept_objects):
             directory.mkdir(exist_ok=True)
-    steps = ['find /src /kobj -mindepth 1 -delete'] if fresh else []
+    # the source's record of its commit goes first: an emptying that dies leaves a directory that claims none
+    steps = [f'rm -f /src/{kept.COMMIT}', 'find /src /kobj -mindepth 1 -delete'] if fresh else []
     # an archive left by an xzk that was killed is the whole kernel, and nothing else removes it
     # (not while a build's container exists: one whose xzk alone was killed still reads its archive)
     staging = staged()
@@ -202,6 +203,7 @@ def run_build(out, variants, build_key, digest, commit, fresh=False):
                 raise
             sent_part = any(mount.endswith(':/removed:ro') for mount in mounts)
         # the kept source was not at the commit the part was made from: the same build, the whole archive
+        # (the lease was given back between the two: another holder may have it, and the build then ends 75)
         if not (sent_part and done.returncode == kept.NOT_AT_BASE):
             break
     if done.returncode == 75:
