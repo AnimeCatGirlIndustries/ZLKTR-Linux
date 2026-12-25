@@ -36,11 +36,20 @@ image, and `LOCALVERSION` is set, empty, so the release stays `7.3.4` past the t
 The build's source is the commit, never the working files. `xzk build` first has the commit
 in the machine's store of kernel commits (`kernel-source.git` in the build directory, beside
 the builds; each held commit under `refs/commits/<commit>`, at depth 1), taking it from this
-checkout, so a commit need not be pushed. On macOS, and from a sparse checkout on any host,
-it stages a tar of that commit from the store under the checkout's ignored `build/`; Docker
-unpacks it and compiles inside the disposable container, and only the requested artifacts
-cross back. A full checkout on Linux is mounted read-only instead and keeps incremental
-objects in `build/kobj/`. All use the same container, input key, lease and manifest checks.
+checkout, so a commit need not be pushed. Every build, on any host and from any kind of
+checkout, then reads the store's archive of that commit; the checkout is never mounted.
+
+The build keeps one source directory and its object directories for the next build, so a
+build compiles what changed and not the whole kernel. Inside the container, before
+`build.sh`, `xzk/kept.py` brings the kept source to the archive by content: a file whose
+bytes are unchanged keeps its time, a changed or new one is written with the present time,
+and what the archive does not hold is removed. On macOS the two are the Docker volumes
+`xz-kbuild-src` and `xz-kbuild-obj`, where the compiler's file traffic stays inside the
+virtual machine; on Linux they are `kernel-work/src` and `kernel-work/kobj` in the build
+directory. They have one user at a time, the holder of the `kernel-build` lease.
+`xzk build --fresh` empties both first. The published bytes do not depend on what was kept:
+[status](docs/kernel/status.toml) records the check. Only the requested artifacts cross
+back. All builds use the same container, input key, lease and manifest checks.
 
 A worktree's checkout is made from that store by the umbrella's `tools/kernel-checkout`:
 sparse, without blobs, fetching from the store and pushing to the published repository. The

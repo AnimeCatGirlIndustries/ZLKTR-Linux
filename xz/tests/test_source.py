@@ -157,15 +157,6 @@ def test_a_build_on_a_virtualized_host_reads_the_store(published, tmp_path, monk
     assert not Path(archive).exists()      # the archive is the build's own and goes with it
 
 
-def test_a_sparse_checkout_is_never_mounted_as_the_source(published, tmp_path, monkeypatch):
-    base = git(published, 'rev-parse', 'HEAD')
-    source.hold(base, published)
-    checkout = sparse(published, tmp_path / 'task', base)
-    monkeypatch.setattr(cli, 'SOURCE', checkout)
-    with cli.build_mounts(base, virtualized=False) as (mounts, _):
-        assert mounts[0].endswith(':/source.tar:ro')
-
-
 def test_a_lock_left_by_a_process_that_is_gone_is_named_with_the_remedy(published, tmp_path):
     lock = source.path().with_name(source.path().name + '.lock')
     lock.mkdir()
@@ -211,18 +202,8 @@ def test_a_full_checkouts_build_also_puts_its_commit_in_the_store(published, tmp
     commit = edit(checkout, '/* native */\n')
     monkeypatch.setattr(cli, 'SOURCE', checkout)
     with cli.build_mounts(commit, virtualized=False) as (mounts, _):
-        assert mounts[0] == f'{checkout}:/src:ro'
+        assert mounts[0].endswith(':/source.tar:ro') and not any(str(checkout) in mount for mount in mounts)
     assert source.show(commit, 'drivers/misc/mculink/dev.c') == b'/* native */\n'
-
-
-def test_sparse_is_read_as_git_reads_it(published, tmp_path, monkeypatch):
-    base = git(published, 'rev-parse', 'HEAD')
-    source.hold(base, published)
-    checkout = sparse(published, tmp_path / 'task', base)
-    git(checkout, 'config', 'core.sparseCheckout', 'yes')
-    monkeypatch.setattr(cli, 'SOURCE', checkout)
-    with cli.build_mounts(base, virtualized=False) as (mounts, _):
-        assert mounts[0].endswith(':/source.tar:ro')
 
 
 def test_a_checkout_without_blobs_whose_base_the_store_lacks_is_refused_and_nothing_kept(published, tmp_path):

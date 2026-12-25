@@ -37,7 +37,7 @@ def source(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, 'xs', lambda: Path('xs'))
     calls = []
 
-    def run(out, variants, build_key, digest, commit):
+    def run(out, variants, build_key, digest, commit, fresh=False):
         calls.append(variants)
         fake_build(out, variants, build_key, digest)
     monkeypatch.setattr(cli, 'run_build', run)
@@ -85,13 +85,13 @@ def test_only_a_clean_tree_is_built(source, capsys):
 def test_a_build_that_leaves_less_or_another_compiler_publishes_nothing(source, monkeypatch, capsys):
     repo, _ = source
 
-    def short(out, variants, build_key, digest, commit):
+    def short(out, variants, build_key, digest, commit, fresh=False):
         fake_build(out, variants, build_key, digest)
         (Path(out) / variants[0] / 'imx6q-xdj-xz-emu.dtb').unlink()
     monkeypatch.setattr(cli, 'run_build', short)
     assert cli.main(['build', '--variants', 'utility']) == 1 and 'left no imx6q-xdj-xz-emu.dtb' in capsys.readouterr().err
 
-    def other(out, variants, build_key, digest, commit):
+    def other(out, variants, build_key, digest, commit, fresh=False):
         fake_build(out, variants, build_key, digest)
         (Path(out) / 'toolchain.txt').write_text('another compiler\n')
     monkeypatch.setattr(cli, 'run_build', other)
@@ -110,7 +110,7 @@ def test_the_utility_variant_alone_has_its_further_trees(source, monkeypatch, ca
     assert cli.main(['require', build_key, 'release', 'imx6q-xdj-xz-emu-diagnostic.dtb']) == 1
     capsys.readouterr()
 
-    def without(out, variants, k, d, commit):
+    def without(out, variants, k, d, commit, fresh=False):
         fake_build(out, variants, k, d)
         (Path(out) / 'utility' / 'imx6q-xdj-xz-diagnostic.dtb').unlink()
     monkeypatch.setattr(cli, 'run_build', without)
@@ -263,7 +263,7 @@ def test_importing_the_emulator_cases_needs_no_build_directory(monkeypatch):
     importlib.import_module('xzemu.cli')
 
 
-def test_vm_build_uses_committed_source_and_discards_temporary_archive(source, tmp_path):
+def test_a_build_reads_the_commit_and_never_the_checkout(source, tmp_path):
     import tarfile
 
     repo, _ = source
@@ -274,12 +274,22 @@ def test_vm_build_uses_committed_source_and_discards_temporary_archive(source, t
         assert archive.is_absolute()
         with tarfile.open(archive) as data:
             assert data.extractfile('Makefile').read().startswith(b'VERSION = 7')
-        assert '/src/xz/build.sh' in command[-1]
+        assert not any(str(repo) in mount for mount in mounts)
     assert not archive.exists()
 
 
-def test_native_build_keeps_incremental_objects_and_readonly_source(source):
+def test_a_build_keeps_its_source_and_objects_for_the_next(source, tmp_path):
     repo, _ = source
-    with cli.build_mounts(cli.git('rev-parse', 'HEAD'), virtualized=False) as (mounts, command):
-        assert mounts == [f'{repo}:/src:ro', f'{repo}/build/kobj:/kobj']
-        assert command == ['sh', '/src/xz/build.sh']
+    commit = cli.git('rev-parse', 'HEAD')
+    work = tmp_path / 'kernel-work'
+    # a virtualized host: volumes, where the compiler's file traffic stays in the virtual machine
+    with cli.build_mounts(commit, virtualized=True) as (mounts, command):
+        assert mounts[1:] == [f'{Path(cli.kept.__file__).resolve()}:/kept.py:ro', 'xz-kbuild-src:/src', 'xz-kbuild-obj:/kobj']
+        assert command == ['sh', '-ec', 'python3 /kept.py /source.tar /src && exec sh /src/xz/build.sh']
+    # elsewhere: directories of the build directory, beside the store, never the checkout's
+    with cli.build_mounts(commit, virtualized=False) as (mounts, command):
+        assert mounts[2:] == [f'{work}/src:/src', f'{work}/kobj:/kobj']
+        assert (work / 'src').is_dir() and (work / 'kobj').is_dir()
+    assert not (repo / 'build').exists() and not list(work.glob('tmp*'))
+    with cli.build_mounts(commit, virtualized=False, fresh=True) as (_, command):
+        assert command[-1].startswith('find /src /kobj -mindepth 1 -delete && python3 /kept.py')

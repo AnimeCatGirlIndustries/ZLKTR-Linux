@@ -22,7 +22,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from xzk import release, source, store
+from xzk import kept, release, source, store
 
 SOURCE = Path(os.environ.get("XZK_SOURCE", Path(__file__).resolve().parents[3]))
 IMAGE_TAG = 'xz-kbuild'
@@ -63,29 +63,41 @@ def image():
     return done.stdout.strip()
 
 
-@contextmanager
-def build_mounts(commit, *, virtualized):
-    """Keep compiler metadata traffic on the same filesystem as the compiler."""
-    work = SOURCE / 'build'
-    source.hold(commit, SOURCE)
-    # A sparse checkout has no tree to mount: its build reads the store's archive on any host.
-    if not virtualized and git('config', '--type=bool', '--default', 'false', '--get', 'core.sparseCheckout') != 'true':
-        objects = work / 'kobj'
-        objects.mkdir(parents=True, exist_ok=True)
-        yield [f'{SOURCE}:/src:ro', f'{objects}:/kobj'], ['sh', '/src/xz/build.sh']
-        return
+# The source and object directories a build keeps for the next, so that a build compiles what
+# changed and not the whole kernel. One user at a time: they are written only inside the
+# container, which runs under the kernel-build lease. On a virtualized host they are Docker
+# volumes, where the compiler's file traffic stays inside the virtual machine; elsewhere they
+# are directories of the machine's build directory, beside the kernel store.
+KEPT_SOURCE, KEPT_OBJECTS = 'xz-kbuild-src', 'xz-kbuild-obj'
 
+
+@contextmanager
+def build_mounts(commit, *, virtualized, fresh=False):
+    """The container's mounts and command for a build of commit: the store's archive of it,
+    the kept source directory brought to that archive by content (xzk/kept.py) and the kept
+    objects. The checkout is never mounted: the build's source is the commit. `fresh` empties
+    both kept directories first."""
+    source.hold(commit, SOURCE)
+    work = store.kernel().with_name('kernel-work')
     work.mkdir(exist_ok=True)
+    if virtualized:
+        kept_source, kept_objects = KEPT_SOURCE, KEPT_OBJECTS
+    else:
+        kept_source, kept_objects = work / 'src', work / 'kobj'
+        for directory in (kept_source, kept_objects):
+            directory.mkdir(exist_ok=True)
+    steps = ['find /src /kobj -mindepth 1 -delete'] if fresh else []
+    steps += ['python3 /kept.py /source.tar /src', 'exec sh /src/xz/build.sh']
     with tempfile.TemporaryDirectory(dir=work) as staging:
         archive = Path(staging) / 'source.tar'
         source.archive(commit, archive)
-        yield [f'{archive}:/source.tar:ro'], [
-            'sh', '-ec', 'mkdir -p /kobj && tar -xf /source.tar -C /src && exec sh /src/xz/build.sh']
+        yield [f'{archive}:/source.tar:ro', f'{Path(kept.__file__).resolve()}:/kept.py:ro',
+               f'{kept_source}:/src', f'{kept_objects}:/kobj'], ['sh', '-ec', ' && '.join(steps)]
 
 
-def run_build(out, variants, build_key, digest, commit):
+def run_build(out, variants, build_key, digest, commit, fresh=False):
     """xz/build.sh in the build image, writing into out under the kernel-build lease."""
-    with build_mounts(commit, virtualized=sys.platform == 'darwin') as (mounts, command):
+    with build_mounts(commit, virtualized=sys.platform == 'darwin', fresh=fresh) as (mounts, command):
         line = [str(xs()), 'lease', 'run', 'kernel-build', '--for', f'xzk build {build_key[:12]}', '--',
                 'docker', 'run', '--rm', '-v', f'{out}:/out']
         for mount in mounts:
@@ -109,7 +121,7 @@ def upstream_version(commit):
     return 'v' + '.'.join(version) + fields.get('EXTRAVERSION', '').strip()
 
 
-def build(variants):
+def build(variants, fresh=False):
     if git('status', '--porcelain'):
         raise store.Refused('the checkout has changes: only a clean tree is built into the store')
     # refused here, before anything is made: no build directory named, a Services that cannot take the lease
@@ -125,7 +137,7 @@ def build(variants):
     kernels.mkdir(exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix=f'.{build_key[:12]}-', dir=kernels))
     try:
-        run_build(out, variants, build_key, digest, commit)
+        run_build(out, variants, build_key, digest, commit, fresh)
         record = store.manifest(out, build_key=build_key, commit=commit, tree=tree, branch=git('rev-parse', '--abbrev-ref', 'HEAD'),
                                 upstream=upstream, image=digest, variants=variants,
                                 holder=os.environ.get('ZLKTR_HOLDER', 'unnamed'))
@@ -141,6 +153,7 @@ def main(argv=None):
     verbs = parser.add_subparsers(dest='verb', required=True)
     built = verbs.add_parser('build', help='build this checkout into the store')
     built.add_argument('--variants', nargs='+', default=list(store.VARIANTS), choices=store.VARIANTS)
+    built.add_argument('--fresh', action='store_true', help='empty the kept source and object directories first')
     keyed = verbs.add_parser('key', help='the key a build would have')
     keyed.add_argument('commit', nargs='?')
     keyed.add_argument('--variants', nargs='+', default=list(store.VARIANTS), choices=store.VARIANTS)
@@ -159,7 +172,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.verb == 'build':
-            build_key, made = build(args.variants)
+            build_key, made = build(args.variants, args.fresh)
             print(build_key if made else f'{build_key} (already in the store)')
         elif args.verb == 'key':
             listing = git('ls-tree', '-r', '--full-tree', git('rev-parse', args.commit or 'HEAD'))
