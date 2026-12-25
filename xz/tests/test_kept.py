@@ -225,6 +225,10 @@ def test_nothing_is_written_through_a_link_by_a_part_the_record_or_a_file_being_
     for links in ({kept.COMMIT: str(beside / 'record')}, {'Makefile.xzk-new': str(beside / 'written')}):
         with pytest.raises(SystemExit, match='own record'):
             kept.source(archive(tmp_path / 'c.tar', {'Makefile': b'two\n'}, links=links), source, A)
+    # nor a directory of such a name: a file written beside it would take the directory away
+    for name in ('Makefile.xzk-new/x', kept.COMMIT + '/x'):
+        with pytest.raises(SystemExit, match='own record'):
+            kept.source(archive(tmp_path / 'c.tar', {'Makefile': b'two\n', name: b'x\n'}), source, A)
     with pytest.raises(SystemExit, match='no path of the tree'):
         kept.source(archive(tmp_path / 'c.tar', {}), source, A, base=A, removed=['Makefile.xzk-new'])
     # links left under the tool's own names, by whatever means, are replaced and never followed: a part, then a whole archive

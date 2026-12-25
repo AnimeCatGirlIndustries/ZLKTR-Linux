@@ -293,14 +293,17 @@ def test_a_part_names_files_as_they_are_and_is_not_made_where_git_archive_would_
     assert source.part(third, second, tmp_path / 'no.tar') is None      # nor from such a commit: its file was left out
     assert source.part(first, second, tmp_path / 'no.tar', most=0) is None
     # more bytes of names than one command line is given, or a command the host refuses to start: the whole archive
-    monkeypatch.setattr(source, 'PART_BYTES', 3)
-    assert source.part(first, second, tmp_path / 'no.tar') is None
-    monkeypatch.undo()
+    with monkeypatch.context() as short:
+        short.setattr(source, 'PART_BYTES', 3)
+        assert source.part(first, second, tmp_path / 'no.tar') is None
+    assert source.part(first, second, tmp_path / 'yes.tar') == []
+    started = []
     real = subprocess.run
 
     def too_long(line, **said):
         if 'archive' in line:
+            started.append(line)
             raise OSError(7, 'Argument list too long')
         return real(line, **said)
     monkeypatch.setattr(source.subprocess, 'run', too_long)
-    assert source.part(first, second, tmp_path / 'no.tar') is None
+    assert source.part(first, second, tmp_path / 'no.tar') is None and len(started) == 1

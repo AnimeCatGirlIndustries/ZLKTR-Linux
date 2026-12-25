@@ -65,10 +65,16 @@ def same(member, source, path):
                 return True
 
 
+def ours(name):
+    """Whether a normalized name is, or lies under, one this tool uses in the kept directory."""
+    parts = name.split(os.sep)
+    return parts[0] == COMMIT or any(part.endswith(NEW) for part in parts)
+
+
 def inside(name, given):
     """A name of the tree, normalized; one that leads out of it, or is the directory's own record, is refused."""
     name = os.path.normpath(name)
-    if name in ('.', '..', COMMIT) or name.startswith(('../', '/')) or name.endswith(NEW):
+    if name in ('.', '..') or name.startswith(('../', '/')) or ours(name):
         raise SystemExit(f'kept: {given} is no path of the tree')
     return name
 
@@ -120,7 +126,7 @@ def bring(archive, directory, removed=None):
             path = os.path.join(directory, name)
             if member.isdir():
                 continue
-            if name == COMMIT or name.endswith(NEW):
+            if ours(name):
                 # a tree with such a name cannot be kept: the name is this tool's, for its record or a file being written
                 raise SystemExit(f'kept: the archive holds {member.name}, a name the kept directory uses for its own record')
             if not (member.isreg() or member.issym()):
