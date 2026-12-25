@@ -293,3 +293,19 @@ def test_a_build_keeps_its_source_and_objects_for_the_next(source, tmp_path):
     assert not (repo / 'build').exists() and not list(work.glob('tmp*'))
     with cli.build_mounts(commit, virtualized=False, fresh=True) as (_, command):
         assert command[-1].startswith('find /src /kobj -mindepth 1 -delete && python3 /kept.py')
+
+
+def test_a_job_cap_in_the_environment_bounds_the_containers_processors(monkeypatch):
+    monkeypatch.delenv('ZLKTR_BUILD_JOBS', raising=False)
+    assert cli.processors() == []
+    monkeypatch.setenv('ZLKTR_BUILD_JOBS', '2')
+    assert cli.processors() == ['--cpuset-cpus', '0-1']
+    monkeypatch.setenv('ZLKTR_BUILD_JOBS', '1')
+    assert cli.processors() == ['--cpuset-cpus', '0']
+    for wrong in ('0', '-1', 'two', ''):
+        monkeypatch.setenv('ZLKTR_BUILD_JOBS', wrong)
+        if wrong:
+            with pytest.raises(store.Refused, match='ZLKTR_BUILD_JOBS'):
+                cli.processors()
+        else:
+            assert cli.processors() == []

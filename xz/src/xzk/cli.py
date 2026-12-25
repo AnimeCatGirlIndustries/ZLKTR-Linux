@@ -95,11 +95,23 @@ def build_mounts(commit, *, virtualized, fresh=False):
                f'{kept_source}:/src', f'{kept_objects}:/kobj'], ['sh', '-ec', ' && '.join(steps)]
 
 
+def processors():
+    """Docker's arguments for the job cap $ZLKTR_BUILD_JOBS names, if it names one: the
+    container is given that many processors, which is what build.sh's `nproc` then counts.
+    The umbrella's tools set it while a timed run holds the emulator or the unit is held."""
+    named = os.environ.get('ZLKTR_BUILD_JOBS')
+    if not named:
+        return []
+    if not named.isdecimal() or int(named) < 1:
+        raise store.Refused(f'ZLKTR_BUILD_JOBS names {named}, which is not a count of jobs')
+    return ['--cpuset-cpus', '0' if int(named) == 1 else f'0-{int(named) - 1}']
+
+
 def run_build(out, variants, build_key, digest, commit, fresh=False):
     """xz/build.sh in the build image, writing into out under the kernel-build lease."""
     with build_mounts(commit, virtualized=sys.platform == 'darwin', fresh=fresh) as (mounts, command):
         line = [str(xs()), 'lease', 'run', 'kernel-build', '--for', f'xzk build {build_key[:12]}', '--',
-                'docker', 'run', '--rm', '-v', f'{out}:/out']
+                'docker', 'run', '--rm', *processors(), '-v', f'{out}:/out']
         for mount in mounts:
             line.extend(['-v', mount])
         line.extend(['-e', f'VARIANTS={" ".join(variants)}', '-e', 'OUT=/out', '-e', 'KOBJ=/kobj', digest, *command])
