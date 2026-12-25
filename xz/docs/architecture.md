@@ -192,14 +192,14 @@ panel controller has slipped the same way after restarts. When a polled device's
 the driver tries it moved by 1 to 7 bits. When three replies in a row pass at the same slip, the
 next transfer clocks that many bits alone: one short word of zeros, its reply thrown away. That
 puts the device's frame back onto ours. After the first one, a realignment happens at most every
-100 ms. Each one is logged at warning level and counted as `realigned` in the device's debugfs
-counters (`/sys/kernel/debug/mculink/<label>`: transfers, errors, dropped, bad-check,
-realigned).
+100 ms. Each one is logged at warning level and counted as `realigned` in the device's
+counts (`/sys/class/misc/mcu-<label>/stats`, in every variant: transfers, errors, dropped,
+bad-check, realigned, stalled).
 
 **Stopping at a frame's end.** When the system goes down (a restart, a kexec, a halt) each link
 stops after the transfer on the bus ends, so no frame is cut by the reset or the next kernel.
-The power controller's link is the exception at a power-off: it keeps running to carry the last
-frame.
+At a power-off the power controller's link keeps running to carry the last frame, and so do
+the links that carry a standby request.
 
 **The outputs call.** The power controller holds the machine's analogue mute. Two `ioctl`s on
 `/dev/mcu-power` only let the program bring the outputs up (stock's settled frame becomes what
@@ -217,11 +217,10 @@ driver's input device, `xdj-xz power switch`.
 transfer to the power controller carries the last frame: all zeros except byte 109 = 1 and
 byte 111 = 0x53, then its check. The step then waits 3 s for the supply to go. The power
 controller keeps the supply while its switch is on. So if the supply is still there after the
-wait, the driver logs `power-off: the supply is still on after 3000 ms: restarting` and the
-power-off step restarts the machine. Without that, the power-off call would return to init,
-and the kernel would panic and restart only after the panic timeout.
+wait, the driver logs `power-off: the supply is still on after 3000 ms: the power controller has not
+taken the last frame; it is still being sent` and stays there, the last frame still going out.
 
-With debugfs (the utility and recovery variants), the driver also keeps each link's first 16,384
+With debugfs (the utility variant), the driver also keeps each link's first 16,384
 transfers from binding in `/sys/kernel/debug/mculink/<label>.first`, to show how a
 microcontroller starts.
 
@@ -382,9 +381,9 @@ The full option lists, and why each is there, are in the kernel spec's
 
 | Check | What it covers | Where |
 |---|---|---|
-| `link.zig`'s host tests | the link driver's logic: pacing, the check, the queue, writes, the power switch, the last frame, the outputs frames, realignment, state records (19 tests) | `zig test drivers/misc/mculink/link.zig`, run by `build.sh` before any kernel |
+| `link.zig`'s host tests | the link driver's logic: pacing, the check, the queue, writes, the power switch, the last frame, the outputs frames, realignment, state records (37 tests) | `zig test drivers/misc/mculink/link.zig`, run by `build.sh` before any kernel |
 | the build's own checks | every fragment option in the final configuration; the same compiler in every variant | `xz/build.sh` |
-| `xz/tests/test_store.py` | the store with a stand-in build, no container and no kernel: publishing once, the consumer's checks, refusing a dirty tree, the per-variant trees, a tooling change keeping the key | `uv run --project xz pytest -q xz/tests` |
+| `xz/tests/` | the tooling on the host, no container and no kernel: the store with a stand-in build (`test_store.py`: publishing once, the consumer's checks, refusing a dirty tree, the per-variant trees, a tooling change keeping the key), the store of commits, the kept build directories, the reading of a first-transfers record (`test_pace.py`) | `uv run --project xz pytest -q xz/tests` |
 | `xz/pads.py --check` | the tree's pins against the stock pad table | by hand |
 | the kernel's emulator cases | one property each, 82 of them: the boot and the tree, every device bound, the release variant's drivers and every variant's configuration (without booting), the microcontroller links and the power controller, NAND with its correction and the chip's faults, the SoC's fuses, temperature, power domain, timers and tracing, the watchdog, a panic, both power-offs, the recovery kernel's console kept, the display, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. A key's utility and recovery kernels on xz-emu's machine with a test root built here (BusyBox and `xz/tests/emu/guest/xzt.zig`), the far ends driven by the cases ([emu-cases](kernel/notes/emu-cases.md)) | `uv run --project xz xzemu KEY`, before every hand-over |
 
@@ -407,10 +406,10 @@ the detail and the task.
 - **The release variant** has not started on the unit, as a FIT or otherwise. How long the xz
   image takes to unpack there, and whether `-Os` costs anything that matters, are to measure.
 - **The link driver on the unit:** the power and panel links have run there with the driver,
-  through restarts, a kexec and a realignment ([mculink spec](mculink/spec/README.md)). Reading
-  all five links with the driver is still open (`mculink.on-unit`). So are the first exchange
-  lost on the jog and power links, the jitter of the transfer path (`mculink.rt-path`), and
-  counters readable only in debugfs, which release lacks (`mculink.counters`).
+  through restarts, a kexec and a realignment ([mculink spec](mculink/spec/README.md)). All
+  five links have been read there with the driver, and its counts are readable in every
+  variant (`mculink.on-unit` and `mculink.counters`, done). Still open: the first exchange
+  lost on the jog and power links, and the jitter of the transfer path (`mculink.rt-path`).
 - **The power switch and power-off** with the driver are shown on the emulator. On the unit the
   key on a press and the supply going at a power-off are still to show
   (`kernel.power-controller-driver`). Which bytes of the last frame matter is not known.
