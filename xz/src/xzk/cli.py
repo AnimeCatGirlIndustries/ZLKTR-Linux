@@ -88,6 +88,14 @@ def alive(pid):
     return True
 
 
+def container():
+    """Whether a build's container exists, running or not."""
+    try:
+        return bool(subprocess.run(['docker', 'ps', '-aq', '--filter', f'name=^{CONTAINER}$'], capture_output=True, text=True).stdout.strip())
+    except OSError:
+        return False                             # no Docker here: no container, and the build itself says so next
+
+
 def staged():
     """This xzk's own directory in kernel-work, for the length of one build: the commit's archive and the container's id."""
     return store.kernel().with_name('kernel-work') / f'{STAGING}{os.getpid()}'
@@ -112,10 +120,13 @@ def build_mounts(commit, digest, *, virtualized, fresh=False):
     steps = ['find /src /kobj -mindepth 1 -delete'] if fresh else []
     steps += [f'python3 /kept.py /source.tar /src /kobj {digest}', 'exec sh /src/xz/build.sh']
     # an archive left by an xzk that was killed is the whole kernel, and nothing else removes it
-    for left in work.glob(f'{STAGING}*'):
-        if not (left.name.removeprefix(STAGING).isdecimal() and alive(int(left.name.removeprefix(STAGING)))):
-            shutil.rmtree(left, ignore_errors=True)
+    # (not while a build's container exists: one whose xzk alone was killed still reads its archive)
     staging = staged()
+    running = container()
+    for left in work.glob(f'{STAGING}*'):
+        process = left.name.removeprefix(STAGING)
+        if left == staging or not running and not (process.isdecimal() and alive(int(process))):
+            shutil.rmtree(left, ignore_errors=True)      # its own name too: left by an earlier process of this number
     staging.mkdir()
     try:
         archive = staging / 'source.tar'
@@ -179,6 +190,9 @@ def run_build(out, variants, build_key, digest, commit, fresh=False):
         raise store.Refused('another holder has the kernel-build lease: xs lease status says who')
     if done.returncode == 125:
         raise store.Refused('Docker did not start the build\'s container (exit 125): its own message is above')
+    if done.returncode == 137:
+        raise store.Refused('the build\'s container was killed (exit 137): removed by another build started under the same lease, '
+                            'or out of memory')
     if done.returncode:
         raise store.Refused(f'xz/build.sh failed (exit {done.returncode})')
 

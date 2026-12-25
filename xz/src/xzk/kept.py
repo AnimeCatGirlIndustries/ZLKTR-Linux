@@ -101,6 +101,8 @@ def bring(archive, directory):
                 continue
             if member.issym() or os.path.islink(path) or os.path.isdir(path):
                 clear(path)                                  # a file is replaced whole by the rename below
+                # what stood here is no longer a directory of ours: nothing under it is taken as checked
+                directories.difference_update({d for d in directories if d == name or d.startswith(name + os.sep)})
             if member.issym():
                 os.symlink(member.linkname, path)
             else:
@@ -144,6 +146,8 @@ def objects(directory, image):
                 why = f'{os.path.join(folder, late)} is later than the present time'
                 break
     if why:
+        if os.path.lexists(stamp):
+            os.remove(stamp)                     # first: an emptying that dies is begun again by the next run
         for name in os.listdir(directory):
             clear(os.path.join(directory, name))
         with open(stamp, 'w') as file:

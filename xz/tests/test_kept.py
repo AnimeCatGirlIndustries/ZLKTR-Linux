@@ -131,3 +131,19 @@ def test_kept_objects_are_emptied_for_another_image_and_when_one_is_later_than_t
     assert 'build image' in kept.objects(objects, 'sha256:two')
     assert not (objects / 'arm-release').exists()
     assert kept.objects(objects, 'sha256:two') is None
+
+
+def test_a_name_that_is_a_directory_and_then_a_link_in_one_archive_is_not_written_through(tmp_path):
+    source, outside = tmp_path / 'src', tmp_path / 'outside'
+    outside.mkdir()
+    with tarfile.open(tmp_path / 'a.tar', 'w') as tar:
+        for name, link in (('a/x', None), ('a', str(outside)), ('a/y', None)):
+            member = tarfile.TarInfo(name)
+            if link:
+                member.type, member.linkname = tarfile.SYMTYPE, link
+                tar.addfile(member)
+            else:
+                member.size = 1
+                tar.addfile(member, io.BytesIO(b'1'))
+    kept.bring(tmp_path / 'a.tar', source)
+    assert not list(outside.iterdir()) and (source / 'a/y').read_bytes() == b'1'

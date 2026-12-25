@@ -299,18 +299,24 @@ def test_a_build_keeps_its_source_and_objects_for_the_next(source, tmp_path):
         assert command[-1].startswith('find /src /kobj -mindepth 1 -delete && python3 /kept.py')
 
 
-def test_an_archive_left_by_a_killed_build_is_removed_by_the_next_and_a_running_builds_is_not(source, tmp_path):
+def test_an_archive_left_by_a_killed_build_is_removed_by_the_next_and_a_running_builds_is_not(source, tmp_path, monkeypatch):
     commit = cli.git('rev-parse', 'HEAD')
     work = tmp_path / 'kernel-work'
     work.mkdir()
     gone = subprocess.Popen(['true'])
     gone.wait()
-    for name in (f'staging-{gone.pid}', f'staging-{os.getppid()}', 'staging-odd'):
+    monkeypatch.setattr(cli, 'container', lambda: False)
+    for name in (f'staging-{gone.pid}', f'staging-{os.getppid()}', 'staging-odd', f'staging-{os.getpid()}'):
         (work / name).mkdir()
         (work / name / 'source.tar').write_bytes(b'the whole kernel')
     with cli.build_mounts(commit, 'sha256:image', virtualized=True):
         assert sorted(p.name for p in work.iterdir()) == sorted([f'staging-{os.getpid()}', f'staging-{os.getppid()}'])
     assert [p.name for p in work.iterdir()] == [f'staging-{os.getppid()}']
+    # while a build's container exists nothing of another's is removed: its xzk may be gone and it still reads
+    (work / f'staging-{gone.pid}').mkdir()
+    monkeypatch.setattr(cli, 'container', lambda: True)
+    with cli.build_mounts(commit, 'sha256:image', virtualized=True):
+        assert (work / f'staging-{gone.pid}').is_dir()
 
 
 def test_a_build_has_one_container_by_name_and_removes_what_a_killed_build_left(source, monkeypatch, tmp_path):
