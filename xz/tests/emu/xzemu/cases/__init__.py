@@ -60,9 +60,9 @@ class Context:
 
     def source(self, path):
         """A file of this repository as the key's commit has it."""
-        commit = self.record["source"]["commit"]
-        source.hold(commit, self.repo)      # the store of commits has the whole tree; a checkout may be sparse
-        return source.show(commit, path)
+        # from the store of commits, which has the whole tree (a checkout may be sparse); the
+        # run put the commit there before any machine was started
+        return source.show(self.record["source"]["commit"], path)
 
     def tree(self, variant="utility", name="imx6q-xdj-xz-emu.dtb"):
         """The flattened tree's nodes, as (path, {property: bytes}), by xz/drivers.py's reader."""

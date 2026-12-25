@@ -205,6 +205,6 @@ def test_vm_build_uses_committed_source_and_discards_temporary_archive(source, t
 
 def test_native_build_keeps_incremental_objects_and_readonly_source(source):
     repo, _ = source
-    with cli.build_mounts('HEAD', virtualized=False) as (mounts, command):
+    with cli.build_mounts(cli.git('rev-parse', 'HEAD'), virtualized=False) as (mounts, command):
         assert mounts == [f'{repo}:/src:ro', f'{repo}/build/kobj:/kobj']
         assert command == ['sh', '/src/xz/build.sh']
