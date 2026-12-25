@@ -37,7 +37,8 @@ The build's source is the commit, never the working files. `xzk build` first has
 in the machine's store of kernel commits (`kernel-source.git` in the build directory, beside
 the builds; each held commit under `refs/commits/<commit>`, at depth 1), taking it from this
 checkout, so a commit need not be pushed. Every build, on any host and from any kind of
-checkout, then reads the store's archive of that commit; the checkout is never mounted.
+checkout, then reads the store's archive of that commit; none of the checkout's source is
+mounted (the one file the container is given from a checkout is this tooling's `kept.py`).
 
 The build keeps one source directory and its object directories for the next build, so a
 build compiles what changed and not the whole kernel. Inside the container, before
@@ -46,8 +47,17 @@ bytes are unchanged keeps its time, a changed or new one is written with the pre
 and what the archive does not hold is removed. On macOS the two are the Docker volumes
 `xz-kbuild-src` and `xz-kbuild-obj`, where the compiler's file traffic stays inside the
 virtual machine; on Linux they are `kernel-work/src` and `kernel-work/kobj` in the build
-directory. They have one user at a time, the holder of the `kernel-build` lease.
-`xzk build --fresh` empties both first. The published bytes do not depend on what was kept:
+directory, written by the container's user: with a Docker that runs as root they are
+root's, and `xzk build --fresh` is what empties them. They have one user at a time: the
+build's container, named `xz-kbuild`, started under the `kernel-build` lease. It has an init,
+so a signal that ends the build ends the container; one that a killed build left all the
+same is removed by the next build, under the lease, before its own starts. The kept objects
+are another build's only while this build image made them and none is later than the
+present time; otherwise they are emptied and everything is built (make does not see a
+changed compiler or Zig behind an unchanged command line, nor a source written by a clock
+behind the one its object was made under). `xzk build --fresh` empties both directories
+first. `ZLKTR_BUILD_JOBS=N` holds the container to N processors (the umbrella's `tools/wide`
+sets it beside other use of the host). The published bytes do not depend on what was kept:
 [status](docs/kernel/status.toml) records the check. Only the requested artifacts cross
 back. All builds use the same container, input key, lease and manifest checks.
 

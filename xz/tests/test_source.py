@@ -148,7 +148,7 @@ def test_a_build_on_a_virtualized_host_reads_the_store(published, tmp_path, monk
     checkout = sparse(published, tmp_path / 'task', base)
     commit = edit(checkout, '/* built */\n')
     monkeypatch.setattr(cli, 'SOURCE', checkout)
-    with cli.build_mounts(commit, virtualized=True) as (mounts, command):
+    with cli.build_mounts(commit, 'sha256:image', virtualized=True) as (mounts, command):
         archive = mounts[0].removesuffix(':/source.tar:ro')
         with tarfile.open(archive) as data:
             assert data.extractfile('kernel/big.c').read().decode() == FILES['kernel/big.c']
@@ -201,7 +201,7 @@ def test_a_full_checkouts_build_also_puts_its_commit_in_the_store(published, tmp
     checkout = clone(published, tmp_path / 'full')
     commit = edit(checkout, '/* native */\n')
     monkeypatch.setattr(cli, 'SOURCE', checkout)
-    with cli.build_mounts(commit, virtualized=False) as (mounts, _):
+    with cli.build_mounts(commit, 'sha256:image', virtualized=False) as (mounts, _):
         assert mounts[0].endswith(':/source.tar:ro') and not any(str(checkout) in mount for mount in mounts)
     assert source.show(commit, 'drivers/misc/mculink/dev.c') == b'/* native */\n'
 

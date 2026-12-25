@@ -315,8 +315,8 @@ uv run --project xz xzk path KEY|COMMIT VARIANT # the variant's directory, after
 the SHA-256 of three things known before anything is built. They are the commit's file listing
 (each file with its content hash) without the tooling, the container image's ID, and the sorted
 list of variants. If the key is already in the store, nothing is built. Otherwise it runs
-`build.sh` under zlktr-services' `kernel-build` lease, with the source mounted read-only, into a
-temporary directory in the store. That directory becomes `<key>` once the manifest is written,
+`build.sh` under zlktr-services' `kernel-build` lease, on the commit's archive brought into the
+kept source directory ([README](../README.md), Building), into a temporary directory in the store. That directory becomes `<key>` once the manifest is written,
 and an entry is never changed afterwards.
 
 The tooling that keeps the key when it changes is `store.TOOLING`: `xz/src/`, `xz/tests/`,

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """The store and xzk with a stand-in build: no Docker, no kernel."""
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -269,12 +270,14 @@ def test_a_build_reads_the_commit_and_never_the_checkout(source, tmp_path):
     repo, _ = source
     commit = cli.git('rev-parse', 'HEAD')
     (repo / 'Makefile').write_text('changed after admission')
-    with cli.build_mounts(commit, virtualized=True) as (mounts, command):
+    with cli.build_mounts(commit, 'sha256:image', virtualized=True) as (mounts, command):
         archive = Path(mounts[0].removesuffix(':/source.tar:ro'))
         assert archive.is_absolute()
         with tarfile.open(archive) as data:
             assert data.extractfile('Makefile').read().startswith(b'VERSION = 7')
         assert not any(str(repo) in mount for mount in mounts)
+        # the one file mounted from a checkout is xzk's own kept.py: tooling, outside the key
+        assert [m.split(':')[1] for m in mounts] == ['/source.tar', '/kept.py', '/src', '/kobj']
     assert not archive.exists()
 
 
@@ -283,16 +286,49 @@ def test_a_build_keeps_its_source_and_objects_for_the_next(source, tmp_path):
     commit = cli.git('rev-parse', 'HEAD')
     work = tmp_path / 'kernel-work'
     # a virtualized host: volumes, where the compiler's file traffic stays in the virtual machine
-    with cli.build_mounts(commit, virtualized=True) as (mounts, command):
+    with cli.build_mounts(commit, 'sha256:image', virtualized=True) as (mounts, command):
         assert mounts[1:] == [f'{Path(cli.kept.__file__).resolve()}:/kept.py:ro', 'xz-kbuild-src:/src', 'xz-kbuild-obj:/kobj']
-        assert command == ['sh', '-ec', 'python3 /kept.py /source.tar /src && exec sh /src/xz/build.sh']
+        # the kept objects are tied to the image: kept.py is told which made this build
+        assert command == ['sh', '-ec', 'python3 /kept.py /source.tar /src /kobj sha256:image && exec sh /src/xz/build.sh']
     # elsewhere: directories of the build directory, beside the store, never the checkout's
-    with cli.build_mounts(commit, virtualized=False) as (mounts, command):
+    with cli.build_mounts(commit, 'sha256:image', virtualized=False) as (mounts, command):
         assert mounts[2:] == [f'{work}/src:/src', f'{work}/kobj:/kobj']
         assert (work / 'src').is_dir() and (work / 'kobj').is_dir()
-    assert not (repo / 'build').exists() and not list(work.glob('tmp*'))
-    with cli.build_mounts(commit, virtualized=False, fresh=True) as (_, command):
+    assert not (repo / 'build').exists() and sorted(p.name for p in work.iterdir()) == ['kobj', 'src']
+    with cli.build_mounts(commit, 'sha256:image', virtualized=False, fresh=True) as (_, command):
         assert command[-1].startswith('find /src /kobj -mindepth 1 -delete && python3 /kept.py')
+
+
+def test_an_archive_left_by_a_killed_build_is_removed_by_the_next_and_a_running_builds_is_not(source, tmp_path):
+    commit = cli.git('rev-parse', 'HEAD')
+    work = tmp_path / 'kernel-work'
+    work.mkdir()
+    gone = subprocess.Popen(['true'])
+    gone.wait()
+    for name in (f'staging-{gone.pid}', f'staging-{os.getppid()}', 'staging-odd'):
+        (work / name).mkdir()
+        (work / name / 'source.tar').write_bytes(b'the whole kernel')
+    with cli.build_mounts(commit, 'sha256:image', virtualized=True):
+        assert sorted(p.name for p in work.iterdir()) == sorted([f'staging-{os.getpid()}', f'staging-{os.getppid()}'])
+    assert [p.name for p in work.iterdir()] == [f'staging-{os.getppid()}']
+
+
+def test_a_build_has_one_container_by_name_and_removes_what_a_killed_build_left(source, monkeypatch, tmp_path):
+    monkeypatch.delenv('ZLKTR_BUILD_JOBS', raising=False)
+    monkeypatch.delenv('ZLKTR_WIDE', raising=False)
+    monkeypatch.setattr(cli, 'xs', lambda: Path('/services/xs'))
+    line = cli.build_line(tmp_path, ['release'], 'k' * 64, 'sha256:image', ['a:/src'], ['sh', '-ec', 'build'])
+    # all of it under the lease: the lease's holder alone may remove a container on the kept directories
+    assert line[:7] == ['/services/xs', 'lease', 'run', 'kernel-build', '--for', 'xzk build kkkkkkkkkkkk', '--']
+    assert line[7:11] == ['sh', '-c', 'docker rm -f xz-kbuild >/dev/null 2>&1; exec docker run "$@"', 'sh']
+    # an init, so a signal that ends docker run ends the build and not only its client
+    assert line[11:15] == ['--rm', '--init', '--name', 'xz-kbuild']
+    assert '--label' not in line and '--cpuset-cpus' not in line
+    assert line[-4:] == ['sha256:image', 'sh', '-ec', 'build']
+    # under the umbrella's wrapper it carries the wrapper's label, to be paused with it
+    monkeypatch.setenv('ZLKTR_WIDE', '4242')
+    line = cli.build_line(tmp_path, ['release'], 'k' * 64, 'sha256:image', [], ['true'])
+    assert line[line.index('--label') + 1] == 'zlktr.wide=4242'
 
 
 def test_a_job_cap_in_the_environment_bounds_the_containers_processors(monkeypatch):
@@ -302,6 +338,10 @@ def test_a_job_cap_in_the_environment_bounds_the_containers_processors(monkeypat
     assert cli.processors() == ['--cpuset-cpus', '0-1']
     monkeypatch.setenv('ZLKTR_BUILD_JOBS', '1')
     assert cli.processors() == ['--cpuset-cpus', '0']
+    # never more than Docker has, which it would refuse to start on
+    monkeypatch.setenv('ZLKTR_BUILD_JOBS', '16')
+    assert cli.processors(has=8) == ['--cpuset-cpus', '0-7']
+    assert cli.processors(has=None) == ['--cpuset-cpus', '0-15']
     for wrong in ('0', '-1', 'two', ''):
         monkeypatch.setenv('ZLKTR_BUILD_JOBS', wrong)
         if wrong:

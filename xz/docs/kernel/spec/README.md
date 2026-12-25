@@ -110,8 +110,8 @@ the release variant's `System.map` from the same build turns them back into name
 ### The build
 
 `xz/build.sh`, run in `xz/kbuild.Dockerfile`'s container by `xzk build`
-([xz/README.md](../../../README.md) has the commands, the store and the key). The source is
-mounted read-only; objects go to `$KOBJ/arm-<variant>/` and outputs to `$OUT/<variant>/`.
+([xz/README.md](../../../README.md) has the commands, the store, the key and the kept source
+and object directories). The source is the commit's archive; objects go to `$KOBJ/arm-<variant>/` and outputs to `$OUT/<variant>/`.
 
 A build carries nothing of when, where or by whom it was made, so the same inputs give the same
 bytes. Three things hold that, and a change to any of them is a change of key:

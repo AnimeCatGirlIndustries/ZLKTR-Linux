@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """xzk: the XDJ-XZ kernel's builds.
 
-    xzk build [--variants V ...]            build this checkout's commit into the store; prints the key
+    xzk build [--variants V ...] [--fresh]  build this checkout's commit into the store; prints the key
     xzk key [COMMIT] [--variants V ...]      the key a build would have; builds nothing
     xzk path KEY|COMMIT VARIANT             the variant's directory, after the consumer's checks
     xzk require KEY|COMMIT VARIANT [FILE ...]   the consumer's checks alone: exit 0, or 1 and why
@@ -16,6 +16,7 @@ xz/build.sh is given VARIANTS and OUT, and writes OUT/<variant>/... and OUT/tool
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,18 +66,35 @@ def image():
 
 # The source and object directories a build keeps for the next, so that a build compiles what
 # changed and not the whole kernel. One user at a time: they are written only inside the
-# container, which runs under the kernel-build lease. On a virtualized host they are Docker
-# volumes, where the compiler's file traffic stays inside the virtual machine; elsewhere they
-# are directories of the machine's build directory, beside the kernel store.
+# build's container, of which there is one, by name, started under the kernel-build lease. On
+# a virtualized host they are Docker volumes, where the compiler's file traffic stays inside
+# the virtual machine; elsewhere they are directories of the machine's build directory,
+# beside the kernel store.
 KEPT_SOURCE, KEPT_OBJECTS = 'xz-kbuild-src', 'xz-kbuild-obj'
+# The build's container. A build that was killed can leave its container compiling on the
+# kept directories with the lease already free; the next build, holding the lease, removes
+# whatever has this name before it starts its own.
+CONTAINER = 'xz-kbuild'
+STAGING = 'staging-'      # in kernel-work: a build's archive of its commit, named by xzk's process
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
 
 
 @contextmanager
-def build_mounts(commit, *, virtualized, fresh=False):
-    """The container's mounts and command for a build of commit: the store's archive of it,
-    the kept source directory brought to that archive by content (xzk/kept.py) and the kept
-    objects. The checkout is never mounted: the build's source is the commit. `fresh` empties
-    both kept directories first."""
+def build_mounts(commit, digest, *, virtualized, fresh=False):
+    """The container's mounts and command for a build of commit in the image digest: the
+    store's archive of the commit, the kept source directory brought to that archive by
+    content and the kept objects, emptied unless that image made them (xzk/kept.py). Nothing
+    of the checkout's source is mounted: the build's source is the commit; kept.py is this
+    xzk's own, tooling outside the key. `fresh` empties both kept directories first."""
     source.hold(commit, SOURCE)
     work = store.kernel().with_name('kernel-work')
     work.mkdir(exist_ok=True)
@@ -87,37 +105,65 @@ def build_mounts(commit, *, virtualized, fresh=False):
         for directory in (kept_source, kept_objects):
             directory.mkdir(exist_ok=True)
     steps = ['find /src /kobj -mindepth 1 -delete'] if fresh else []
-    steps += ['python3 /kept.py /source.tar /src', 'exec sh /src/xz/build.sh']
-    with tempfile.TemporaryDirectory(dir=work) as staging:
-        archive = Path(staging) / 'source.tar'
+    steps += [f'python3 /kept.py /source.tar /src /kobj {digest}', 'exec sh /src/xz/build.sh']
+    # an archive left by an xzk that was killed is the whole kernel, and nothing else removes it
+    for left in work.glob(f'{STAGING}*'):
+        if not (left.name.removeprefix(STAGING).isdecimal() and alive(int(left.name.removeprefix(STAGING)))):
+            shutil.rmtree(left, ignore_errors=True)
+    staging = work / f'{STAGING}{os.getpid()}'
+    staging.mkdir()
+    try:
+        archive = staging / 'source.tar'
         source.archive(commit, archive)
         yield [f'{archive}:/source.tar:ro', f'{Path(kept.__file__).resolve()}:/kept.py:ro',
                f'{kept_source}:/src', f'{kept_objects}:/kobj'], ['sh', '-ec', ' && '.join(steps)]
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
-def processors():
+def processors(has=None):
     """Docker's arguments for the job cap $ZLKTR_BUILD_JOBS names, if it names one: the
-    container is given that many processors, which is what build.sh's `nproc` then counts.
-    The umbrella's tools set it while a timed run holds the emulator or the unit is held."""
+    container is given that many processors, which is what build.sh's `nproc` then counts,
+    and never more than Docker has (`has`), which it would refuse. The umbrella's tools/wide
+    sets the cap beside other use of the host."""
     named = os.environ.get('ZLKTR_BUILD_JOBS')
     if not named:
         return []
-    if not named.isdecimal() or int(named) < 1:
+    if not (named.isascii() and named.isdecimal()) or int(named) < 1:
         raise store.Refused(f'ZLKTR_BUILD_JOBS names {named}, which is not a count of jobs')
-    return ['--cpuset-cpus', '0' if int(named) == 1 else f'0-{int(named) - 1}']
+    count = min(int(named), has or int(named))
+    return ['--cpuset-cpus', '0' if count == 1 else f'0-{count - 1}']
+
+
+def dockers_processors():
+    """How many processors Docker has (its virtual machine's, on a virtualized host); None when it does not say."""
+    said = subprocess.run(['docker', 'info', '--format', '{{.NCPU}}'], capture_output=True, text=True).stdout.strip()
+    return int(said) if said.isdecimal() and int(said) else None
+
+
+def build_line(out, variants, build_key, digest, mounts, command, has=None):
+    """The command of a build: under the kernel-build lease, whatever container a killed build
+    left is removed, then the build's own is started by name. It has an init, so a signal that
+    ends `docker run` ends the build with it; under the umbrella's tools/wide it carries
+    that wrapper's label ($ZLKTR_WIDE), by which it is paused for a timed run."""
+    run = ['--rm', '--init', '--name', CONTAINER, *processors(has)]
+    if os.environ.get('ZLKTR_WIDE'):
+        run += ['--label', f"zlktr.wide={os.environ['ZLKTR_WIDE']}"]
+    for mount in [f'{out}:/out', *mounts]:
+        run += ['-v', mount]
+    run += ['-e', f'VARIANTS={" ".join(variants)}', '-e', 'OUT=/out', '-e', 'KOBJ=/kobj', digest, *command]
+    return [str(xs()), 'lease', 'run', 'kernel-build', '--for', f'xzk build {build_key[:12]}', '--',
+            'sh', '-c', f'docker rm -f {CONTAINER} >/dev/null 2>&1; exec docker run "$@"', 'sh', *run]
 
 
 def run_build(out, variants, build_key, digest, commit, fresh=False):
     """xz/build.sh in the build image, writing into out under the kernel-build lease."""
-    with build_mounts(commit, virtualized=sys.platform == 'darwin', fresh=fresh) as (mounts, command):
-        line = [str(xs()), 'lease', 'run', 'kernel-build', '--for', f'xzk build {build_key[:12]}', '--',
-                'docker', 'run', '--rm', *processors(), '-v', f'{out}:/out']
-        for mount in mounts:
-            line.extend(['-v', mount])
-        line.extend(['-e', f'VARIANTS={" ".join(variants)}', '-e', 'OUT=/out', '-e', 'KOBJ=/kobj', digest, *command])
-        done = subprocess.run(line)
+    with build_mounts(commit, digest, virtualized=sys.platform == 'darwin', fresh=fresh) as (mounts, command):
+        done = subprocess.run(build_line(out, variants, build_key, digest, mounts, command, dockers_processors()))
     if done.returncode == 75:
         raise store.Refused('another holder has the kernel-build lease: xs lease status says who')
+    if done.returncode == 125:
+        raise store.Refused('Docker did not start the build\'s container (exit 125): its own message is above')
     if done.returncode:
         raise store.Refused(f'xz/build.sh failed (exit {done.returncode})')
 
@@ -139,6 +185,7 @@ def build(variants, fresh=False):
     # refused here, before anything is made: no build directory named, a Services that cannot take the lease
     kernels = store.kernel()
     xs()
+    processors()
     commit, digest = git('rev-parse', 'HEAD'), image()
     tree = store.inputs(git('ls-tree', '-r', '--full-tree', commit))
     build_key = store.key(tree, digest, variants)
@@ -165,7 +212,7 @@ def main(argv=None):
     verbs = parser.add_subparsers(dest='verb', required=True)
     built = verbs.add_parser('build', help='build this checkout into the store')
     built.add_argument('--variants', nargs='+', default=list(store.VARIANTS), choices=store.VARIANTS)
-    built.add_argument('--fresh', action='store_true', help='empty the kept source and object directories first')
+    built.add_argument('--fresh', action='store_true', help='empty the kept source and object directories first, when a build is made: a key already in the store builds nothing')
     keyed = verbs.add_parser('key', help='the key a build would have')
     keyed.add_argument('commit', nargs='?')
     keyed.add_argument('--variants', nargs='+', default=list(store.VARIANTS), choices=store.VARIANTS)

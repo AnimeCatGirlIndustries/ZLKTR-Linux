@@ -78,3 +78,56 @@ def test_a_bringing_that_died_is_finished_by_the_next(tmp_path):
     (source / 'a.c.xzk-new').write_bytes(b'left over')
     assert kept.bring(tmp_path / 'a.tar', source) == {'written': 1, 'removed': 1, 'same': 1}
     assert (source / 'b.c').read_bytes() == b'b\n' and sorted(p.name for p in source.iterdir()) == ['a.c', 'b.c']
+
+
+def test_a_link_above_a_path_is_never_written_through(tmp_path):
+    source, outside = tmp_path / 'src', tmp_path / 'outside'
+    (outside / 'b').mkdir(parents=True)
+    first = archive(tmp_path / 'a.tar', {'x/b/c': b'x c\n', 'x/b/d': b'x d\n'}, links={'a': 'x', 'out': str(outside)})
+    kept.bring(first, source)
+    # the links become directories two levels above their files, in either order in the archive
+    for order in (('a/b/c', 'x/b/c'), ('x/b/c', 'a/b/c')):
+        files = {name: (b'a c\n' if name.startswith('a') else b'x c\n') for name in order}
+        second = archive(tmp_path / 'b.tar', files | {'x/b/d': b'x d\n', 'out/b/c': b'ours\n'})
+        kept.bring(second, source)
+        assert (source / 'a/b/c').read_bytes() == b'a c\n' and not (source / 'a').is_symlink()
+        assert (source / 'x/b/c').read_bytes() == b'x c\n'
+        assert (source / 'out/b/c').read_bytes() == b'ours\n' and not (outside / 'b/c').exists()
+        kept.bring(first, source)
+
+
+def test_a_name_that_only_begins_with_dots_is_a_file_and_a_member_it_cannot_write_is_refused(tmp_path):
+    import pytest
+    kept.bring(archive(tmp_path / 'a.tar', {'..config': b'dots\n'}), tmp_path / 'src')
+    assert (tmp_path / 'src/..config').read_bytes() == b'dots\n'
+    with pytest.raises(SystemExit, match='outside'):
+        kept.bring(archive(tmp_path / 'b.tar', {'../up': b''}), tmp_path / 'src')
+    with tarfile.open(tmp_path / 'c.tar', 'w') as tar:
+        member = tarfile.TarInfo('one')
+        member.size = 1
+        tar.addfile(member, io.BytesIO(b'1'))
+        hard = tarfile.TarInfo('two')
+        hard.type, hard.linkname = tarfile.LNKTYPE, 'one'
+        tar.addfile(hard)
+    with pytest.raises(SystemExit, match='two'):
+        kept.bring(tmp_path / 'c.tar', tmp_path / 'src')
+
+
+def test_kept_objects_are_emptied_for_another_image_and_when_one_is_later_than_the_present(tmp_path):
+    import time
+    objects = tmp_path / 'kobj'
+    assert kept.objects(objects, 'sha256:one') == 'no objects are kept for this build image'
+    (objects / 'arm-release').mkdir()
+    (objects / 'arm-release/main.o').write_bytes(b'object')
+    assert kept.objects(objects, 'sha256:one') is None
+    assert (objects / 'arm-release/main.o').exists()
+    # an object from a clock that ran ahead: a source written now would not be newer than it
+    ahead = time.time() + 3600
+    os.utime(objects / 'arm-release/main.o', (ahead, ahead))
+    assert 'later than the present' in kept.objects(objects, 'sha256:one')
+    assert not (objects / 'arm-release').exists()
+    (objects / 'arm-release').mkdir()
+    (objects / 'arm-release/main.o').write_bytes(b'object')
+    assert 'build image' in kept.objects(objects, 'sha256:two')
+    assert not (objects / 'arm-release').exists()
+    assert kept.objects(objects, 'sha256:two') is None
