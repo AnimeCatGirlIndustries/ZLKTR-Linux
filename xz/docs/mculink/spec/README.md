@@ -8,7 +8,7 @@ separate device with its own job:
 
 | Name | Part | Job on the deck |
 |---|---|---|
-| `power` | ERP microcontroller (M16C), on the standby rail | standby and power controller: switches the main supply, holds the resets of the other microcontrollers and, by its net name, of the SoC |
+| `power` | ERP microcontroller (M16C), on the standby rail | standby and power controller: switches the main supply, holds the resets of the other microcontrollers and, by its net name, of the SoC. On the SoC's link it is also the two decks' surface: its reply carries their keys with the power switch, its frame their lights ([power-controller.md](power-controller.md)) |
 | `panel-update` | PNL microcontroller (M16C; PANELM in the update, the host's "Sub micon") | scans the mixer section's keys and knobs and drives its lights, for the mixer's microcontroller: none of it travels on the SoC's link, which is its update port (the schematic's "For Update from i.MX"; [panel.md](panel.md)) |
 | `mixer` | mixer microcontroller (SH7269) | host of the DSP: its reset, start and parameters; the converters, the master attenuator, the faders, the level meters; the panel microcontroller's master |
 | `jog-l`, `jog-r` | jog display microcontrollers (on this unit the i.MX RT variant of the board, by its configuration and version; the original board's is an SH7269) | a jog wheel, its touch, PLAY and CUE, four key lights, the ring and the display |
@@ -164,7 +164,8 @@ What the mixer's and the jogs' firmware and stock's host do about when a transfe
 for two changes to the driver proposed on 2026-12-24 and not built: (a) the ready line
 interrupts on its assertion only; (b) the gated links paced on a grid, the line still the
 trigger, each link's period to choose by measurement on the unit. The rows above and the
-driver are as they were: one transfer per assertion, no least gap. Sources: FW, each microcontroller's firmware read statically (the mixer's and the
+driver are as they were: one transfer per assertion, no least gap. Sources: FW, each
+microcontroller's firmware read statically (the mixer's and the
 RT jog's link tasks, 2026-12-05; read again for this by the kernel audit on 2026-12-24, which
 kept no record of its own); HOST, stock's kernel driver source and its program, read, for
 comparison; TR, measured on the unit; INF, inferred.
@@ -233,7 +234,7 @@ The measurement, on the unit, on a kernel that takes a period for each gated lin
 | Read at each | the kernel's system time and the interrupts a second; each jog link's transfers a second, bad checks and stalls; the spacing of its transfers (median, 99th percentile, longest) from its first-transfers record, which keeps every transfer's end for the first 16,384 after a binding (10 s with no period, 16 s at 1 ms), leaving out those before the program's first frame; the spacing of the records the program is given during a steady fast turn, counting only those whose count moved from the one before (a reply equal to the last is not queued, so a still or slow platter leaves gaps that are the platter's); the deck's count of look-backs that fell past the newest reply; the lost lines of its trace; the hand on a scratch, the period not told |
 | A period passes | bad checks and stalls 0; look-backs past the newest reply 0 over the steady fast turn, its only test. Over the scratch the count for each turn-round is reported beside the no-period run's and decides nothing alone: the deck counts every block read past the newest reply with the speed not zero, a reply equal to the last is not queued, so every turn-round counts, and a period delays each slow reply by up to a period, so a few more are expected; no lost trace line (with no period the ring may fill, and that run is the comparison, not a candidate); the longest spacing of transfers, and of moving records in the fast turn, under a block (2.9 ms), which a run shows for the record's 16,384 transfers and no more |
 | The period chosen | the longest that passes and that the hand does not tell from no period; the system time and interrupts saved are what it buys, reported for each |
-| The mixer's runs | no period, 1, 2 and 4 ms, the jogs at the period chosen, an XPAD stroked steadily: the records a reader is given a second (each a reply that differs from the last) against `stats`' transfers. Where the records stop growing with the rate is how fast the XPAD's value changes; if they are the same at all four periods it changes slower than 250 a second and the run decides nothing between them. A hand turns the selector some tens of detents a second and its count is absolute, so it loses nothing at any of these; a key held shorter than a period could be lost, and a hand holds none so short. The period chosen is the longest at which the stroke's records are as many as with no period, or 4 ms while the XPAD is bound to nothing |
+| The mixer's runs | no period, 1, 2 and 4 ms, the jogs at the period chosen, an XPAD stroked steadily: the records a reader is given a second (each a reply that differs from the last) against `stats`' transfers. Where the records stop growing with the rate is how fast the XPAD's value changes; if they are the same at all four periods it changes slower than 250 a second and the run decides nothing between them. A hand turns the selector some tens of detents a second and its count is absolute, so it loses nothing at any of these; a key held shorter than a period could be lost, and a hand holds none so short. The period chosen is the longest at which the stroke's records are as many as with no period, or 4 ms while the XPAD is bound to nothing (no longer period was proposed: 4 ms already puts the mixer's cost at a quarter of a jog's at 1 ms) |
 
 A grid or a least interval from the last start is not settled by the analysis. The firmware
 does not care, and the longest spacing is the driver's own lateness under either. On a grid
@@ -244,14 +245,15 @@ falls by the driver's lateness. The grid is this section's and the deck's projec
 what would show it wrong is the spacing's spread and the look-backs past the newest reply at
 the period chosen. The owner has not yet said, nor who makes the change.
 
-The mixer's rate is chosen the same way. Its reply ([mixer.md](mixer.md)) carries keys (levels; their writer in the firmware is not read), switch positions (from the
+The mixer's rate is chosen the same way. Its reply ([mixer.md](mixer.md)) carries keys (levels;
+their writer in the firmware is not read), switch positions (from the
 panel over the mixer's own link), the XPAD's touches (their source not read), the
 selector's count (the mixer's own timer's), the on-air flags and the effects' state; no
 meter. At rest it does not change: five distinct replies in about 110,000 of a traced start.
 So its firmware sets no period either. What weighs, by DECK: the deck's program reads there
 QUANTIZE, the two LOAD keys, MENU, the browser's key, the selector's count and push and two
 on-air flags, each a level or an absolute count read on a change, none a timed control; 10 ms
-more on a key or the selector is under the 16.7 ms a drawn frame takes to show it; the XPAD
+more on a key or the selector is under the 16.24 ms a drawn frame takes to show it; the XPAD
 is bound to nothing yet and, played by the beat, would want a few milliseconds; nothing
 assumes a reply every 1 ms. It writes a few frames a second, one going out a mark (250 a
 second at 4 ms), and a beat flag in a written frame must stand for one transfer only (a point

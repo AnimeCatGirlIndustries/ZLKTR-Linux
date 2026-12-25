@@ -190,3 +190,32 @@ title = "The gated links paced on a grid (each link's period chosen by a measure
 state = "todo"
 phase = "bring-up"
 estimate = 2
+
+[[task]]
+id = "mculink.open-queue"
+title = "A reader that opens a node late is given old replies: the open tells the reader the state first and has the next reply queued, but does not empty the queue (Link.opened in link.zig; mculink_open in dev.c), so up to 64 records queued while no reader held the node follow the state record before the present reply, and a program may take them for presses. The spec's rule is that a reader starts with the present reply. Read from the code on 2026-12-24 at the interface audit's question, not run. To do: a failing host test, the queue emptied at an open, the emulator case"
+state = "todo"
+phase = "bring-up"
+estimate = 1
+
+[[task]]
+id = "mculink.light-level"
+title = "Asked by the interface audit (zlktr-xz, the surface spec, 2026-12-24) and waiting for the owner: a level for the decks' lights in the power controller's state call, 0 to 3 in frame byte 105 bits 7 and 6, which the driver fixes at 0x80 (light_level in link.zig), so that a program can dim them; the default today's value. What each of the four values lights is not read from the firmware"
+state = "todo"
+phase = "bring-up"
+estimate = 1
+
+[[task]]
+id = "mculink.write-replace"
+title = "Asked by the interface audit and waiting for the owner: a frame written to the mixer or a jog and not yet sent replaced by a later write, so that the last written stands (lights at the display's rate); today a write is refused or waits while one waits, each frame going out once and in order, which a paced send (artwork, a waveform) needs. The two cannot both be the node's rule: the request needs a way to say which a write is. With a period (mculink.gated-pace) a frame waits up to a mark"
+state = "todo"
+phase = "bring-up"
+needs = ["mculink.gated-pace"]
+estimate = 2
+
+[[task]]
+id = "mculink.node-names"
+title = "Proposed by the interface audit and put to the owner: the node mcu-power renamed, since on the SoC's link the controller is also the two decks' keys and lights (mcu-decks, or the schematic's erp), and the outputs call named for what it does, the mute's release. Not decided. If taken: the tree's compatible and label, the node, the calls' names, the deck's program, the emulator's cases and the specs in one landing with one key, no second name kept"
+state = "todo"
+phase = "bring-up"
+estimate = 2
