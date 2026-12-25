@@ -16,6 +16,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import urllib.request
 from pathlib import Path
@@ -43,17 +44,28 @@ def busybox(cache):
     kept = store.build_directory() / "apk" / apk.name
     if not apk.exists():
         apk.parent.mkdir(parents=True, exist_ok=True)
-        if kept.exists():
-            # the build store's copy, by its hash: the mirror drops a revision once a newer one is out
+        # the build store's copy, by its hash, before the address: the mirror keeps only a
+        # package's newest revision. A copy there that is not the pinned one is said and the
+        # address tried; nothing but the pinned bytes is ever used.
+        data, wrong = None, ""
+        try:
             data = kept.read_bytes()
-        else:
+        except FileNotFoundError:
+            wrong = f"no copy at {kept}"
+        except OSError as e:
+            wrong = f"{kept}: {e}"
+        if data is not None and sha256(data) != BUSYBOX_SHA256:
+            wrong = f"{kept}: SHA-256 {sha256(data)}, not the pinned one"
+            print(f"xzemu: {wrong}; fetching {BUSYBOX_URL}", file=sys.stderr, flush=True)
+            data = None
+        if data is None:
             try:
                 with urllib.request.urlopen(BUSYBOX_URL, timeout=60) as r:
                     data = r.read()
             except OSError as e:
-                raise RuntimeError(f"{BUSYBOX_URL}: {e}; and no copy at {kept}") from e
-        if sha256(data) != BUSYBOX_SHA256:
-            raise RuntimeError(f"{kept if kept.exists() else BUSYBOX_URL}: SHA-256 {sha256(data)}, pinned {BUSYBOX_SHA256}")
+                raise RuntimeError(f"{BUSYBOX_URL}: {e}; and {wrong} (pinned SHA-256 {BUSYBOX_SHA256})") from e
+            if sha256(data) != BUSYBOX_SHA256:
+                raise RuntimeError(f"{BUSYBOX_URL}: SHA-256 {sha256(data)}, pinned {BUSYBOX_SHA256}; and {wrong}")
         apk.write_bytes(data)
     data = apk.read_bytes()
     if sha256(data) != BUSYBOX_SHA256:
