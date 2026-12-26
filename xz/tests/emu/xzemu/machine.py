@@ -186,22 +186,24 @@ class Machine:
                 self.proc.wait()
 
     # ---- the guest ----
-    def limit(self, seconds):
+    def limit(self, seconds, poll=False):
         """A limit of `seconds` on something the guest does, as a question to ask while waiting:
         is it over? The seconds are the machine's while its clock moves (what the guest does takes
         the machine's time, and a counted machine under a loaded host runs at a fraction of the
-        host's), never fewer than the host's; and the host's alone for a machine that is stopped,
-        has no monitor, or whose clock has stood for HUNG_S."""
+        host's), never fewer than the host's; and the host's alone for a poll (a try that is made
+        again), for a machine that is stopped or has no monitor, and HUNG_S of them for one whose
+        clock stands. The machine's seconds are from a reading of its clock, which may be behind:
+        the limit is the seconds less that reading's lag, so a limit is not a measure."""
         began = time.time()
 
         def clock():
             try:
                 if self.qmp is not None and self.status() == "running":
                     return self.clock()
-            except (OSError, RuntimeError):
-                pass
+            except (OSError, RuntimeError, EOFError, ValueError):
+                pass  # the monitor gone or closing: no clock to go by
             return None
-        first = clock()
+        first = None if poll else clock()
         last = [first, began]
 
         def over():
@@ -216,16 +218,17 @@ class Machine:
             return at - first >= seconds or now - last[1] > HUNG_S
         return over
 
-    def sh(self, cmd, timeout=60):
+    def sh(self, cmd, timeout=60, poll=False):
         """Run `cmd` under the guest's /bin/sh: (exit status, what it wrote). Status 255 and
         what came when the agent could not be reached or did not finish in `timeout` (`limit`:
-        the machine's seconds while its clock moves)."""
+        the machine's seconds while its clock moves; the host's for a `poll`, a try made again
+        by a loop that has its own end)."""
         try:
             with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
                 s.settimeout(0.5)
                 s.sendall(cmd.encode() + b"\n")
                 data = b""
-                over = self.limit(timeout)
+                over = self.limit(timeout, poll)
                 while not over():
                     try:
                         chunk = s.recv(65536)
@@ -250,7 +253,7 @@ class Machine:
         while time.time() < deadline:
             if not self.alive():
                 return False
-            if self.sh("true", timeout=5)[0] == 0:
+            if self.sh("true", timeout=5, poll=True)[0] == 0:
                 return True
             time.sleep(1)
         return False
@@ -294,7 +297,8 @@ class Machine:
     def passes(self, seconds):
         """Let `seconds` of the machine's clock pass: a case's delay is the machine's time, which
         the guest's waits are in, not the host's, which a counted machine does not keep. At least
-        that much has passed on return (from a mark; the clock's reading is never ahead). Of a
+        that much has passed on return (from a mark; the clock's reading is never ahead). One asker
+        at a time, as a mark is: the case's own thread, not a command run beside it. Of a
         running machine: one already stopped is given the host's seconds, and one whose reading
         stands for HUNG_S of the host's is hung."""
         if self.status() != "running":

@@ -80,7 +80,7 @@ def switched_on_again(ctx):
     m.send("power", power_reply(ctx, on=True))
     end = time.time() + 240
     while time.time() < end:
-        status, out = m.sh(f"[ -e {MARK} ] && echo same || echo new", timeout=5)
+        status, out = m.sh(f"[ -e {MARK} ] && echo same || echo new", timeout=5, poll=True)
         if status == 0 and out == "new":
             ctx.booted()
             return True

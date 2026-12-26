@@ -252,11 +252,66 @@ def test_a_guest_commands_limit_is_the_machines_time_while_its_clock_moves(tmp_p
     # at the host's rate, the host's seconds
     m.clock = lambda: now[0]
     assert 40 <= ended_at(m, 40) <= 41
-    # a clock that stands, a stopped machine and one with no monitor: the host's seconds
+    # a clock that stands: hung, HUNG_S of the host's after the limit was made
     m.clock = lambda: 7.0
-    assert 40 <= ended_at(m, 40) <= 40 + machine.HUNG_S + 1
+    assert machine.HUNG_S <= ended_at(m, 40) <= machine.HUNG_S + 1
+    # a stopped machine, one with no monitor and one whose monitor has closed: the host's seconds
     m.clock = lambda: now[0] / 10
     m.status = lambda: "paused"
     assert 40 <= ended_at(m, 40) <= 41
     m.qmp = None
     assert 40 <= ended_at(m, 40) <= 41
+    m.qmp = object()
+
+    def closed():
+        raise EOFError("the monitor closed")
+    m.status = closed
+    assert 40 <= ended_at(m, 40) <= 41
+
+
+def test_a_guest_command_ends_with_its_status_its_limit_or_its_agents_silence(tmp_path):
+    import socket
+    import time
+
+    from xzemu import machine
+    files = [tmp_path / n for n in ("zlktr-emu", "zImage", "tree.dtb", "root.cpio.gz", "nand.img")]
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def agent(script):
+        def serve():
+            conn, _ = server.accept()
+            with conn:
+                conn.recv(4096)
+                for wait, data in script:
+                    time.sleep(wait)
+                    if data:
+                        conn.sendall(data)
+        threading.Thread(target=serve, daemon=True).start()
+
+    m = machine.Machine(tmp_path / "a", *files)
+    m.port = server.getsockname()[1]
+    # an answer in pieces with silences longer than the socket's own wait: the status and the text
+    agent([(0.7, b"one\n"), (0.7, b"two\n\x00XZT:3\n")])
+    assert m.sh("anything", timeout=5) == (3, "one\ntwo")
+    # no end within the limit, no monitor: 255 and what came, after the host's seconds
+    agent([(0.1, b"part"), (3, b"")])
+    began = time.time()
+    assert m.sh("anything", timeout=1) == (255, "part")
+    assert 1 <= time.time() - began < 2
+    # the same on a machine whose clock runs at a quarter of the host's: its seconds
+    began = time.time()
+    m.qmp = object()
+    m.status = lambda: "running"
+    m.clock = lambda: (time.time() - began) / 4
+    agent([(2.5, b"late\n\x00XZT:0\n")])
+    assert m.sh("anything", timeout=1) == (0, "late")
+    # a poll is the host's seconds whatever the machine's clock
+    agent([(3, b"")])
+    began = time.time()
+    assert m.sh("anything", timeout=1, poll=True) == (255, "")
+    assert 1 <= time.time() - began < 2
+    # the agent closing without an end, and nothing listening: 255 at once
+    agent([(0, b"")])
+    assert m.sh("anything", timeout=30) == (255, "")
+    server.close()
+    assert m.sh("anything", timeout=30) == (255, "")
