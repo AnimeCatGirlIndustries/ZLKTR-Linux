@@ -57,10 +57,10 @@ def touch(ctx, *steps):
     reading at an open and reports the touch standing then)."""
     node = touch_node(ctx)
     bg = Background(ctx, f"xzt input {node} {len(steps) * 1000 + 1000}")
-    time.sleep(0.5)
+    ctx.m.passes(0.5)
     for value in steps:
         ctx.m.qmp.set("/machine/tsc2007", "touch", value)
-        time.sleep(1.0)
+        ctx.m.passes(1.0)
     _, out = bg.join()
     return node, events(out)
 
@@ -153,7 +153,7 @@ def pull(ctx):
             m.qmp.cmd("blockdev-del", **{"node-name": "xzstick"})
             return
         except RuntimeError:
-            time.sleep(0.2)
+            ctx.m.passes(0.2)
 
 
 def wait_disk(ctx, present, seconds=20):
@@ -162,7 +162,7 @@ def wait_disk(ctx, present, seconds=20):
         there = ctx.m.sh("test -b /dev/sda")[0] == 0
         if there == present:
             return True
-        time.sleep(0.5)
+        ctx.m.passes(0.5)
     return False
 
 
@@ -205,7 +205,7 @@ def usb_midi_host(ctx):
     node = ""
     while time.time() < deadline and not node:
         node = m.out("ls /dev/snd/ | grep -m1 '^midiC'")
-        time.sleep(0.5)
+        ctx.m.passes(0.5)
     out_bytes = bytes([0x90, 0x3C, 0x40])
     m.out(f"printf '\\220\\074\\100' > /dev/snd/{node}") if node else None
     heard = b""
@@ -218,12 +218,12 @@ def usb_midi_host(ctx):
     except OSError:
         pass
     bg = Background(ctx, f"timeout 5 dd if=/dev/snd/{node} bs=3 count=1 2>/dev/null | od -An -tx1")
-    time.sleep(0.8)
+    ctx.m.passes(0.8)
     threading.Thread(target=lambda: peer.sendall(bytes([0x80, 0x3C, 0x00])), daemon=True).start()
     _, got = bg.join()
     peer.close()
     m.qmp.cmd("device_del", id="xzmidi")
-    time.sleep(1)
+    ctx.m.passes(1)
     try:
         m.qmp.cmd("chardev-remove", id="xzmidi")
     except RuntimeError:
@@ -273,7 +273,7 @@ def wait_node(ctx, what, present=True, seconds=20):
         found = "?" if nodes is None else next((n for n, caps in nodes.items() if what(caps)), None)
         if (nodes is not None and (found is not None) == present) or time.time() >= deadline:
             return found if present or found else None
-        time.sleep(0.5)
+        ctx.m.passes(0.5)
 
 
 def port_of(ctx, node):
@@ -344,16 +344,16 @@ def usb_keyboard(ctx):
         if node and node != "?":
             at = port_of(ctx, node)
             r = Reader(ctx, node)
-            time.sleep(3)
+            ctx.m.passes(3)
             send(ctx, key("a", True))
-            time.sleep(0.2)
+            ctx.m.passes(0.2)
             send(ctx, key("a", False))
             open1, read = r.read()
             typed = presses(read)
             r = Reader(ctx, node)
-            time.sleep(3)
+            ctx.m.passes(3)
             send(ctx, key("b", True))
-            time.sleep(0.5)
+            ctx.m.passes(0.5)
             m.qmp.cmd("device_del", id="xzkbd")
             open2, read = r.read()
             held = presses(read)
@@ -387,18 +387,18 @@ def usb_pointer(ctx):
         if node and keys and "?" not in (node, keys):
             at, at_keys = port_of(ctx, node), port_of(ctx, keys)
             rp, rk = Reader(ctx, node), Reader(ctx, keys)
-            time.sleep(3)
+            ctx.m.passes(3)
             send(ctx, rel("x", 7), rel("y", -3))
-            time.sleep(0.3)
+            ctx.m.passes(0.3)
             send(ctx, button("left", True))
-            time.sleep(0.3)
+            ctx.m.passes(0.3)
             send(ctx, button("left", False))
-            time.sleep(0.3)
+            ctx.m.passes(0.3)
             send(ctx, button("wheel-up", True))
             send(ctx, button("wheel-up", False))
-            time.sleep(0.3)
+            ctx.m.passes(0.3)
             send(ctx, key("a", True))
-            time.sleep(0.2)
+            ctx.m.passes(0.2)
             send(ctx, key("a", False))
             open_p, got_p = rp.read()
             open_k, got_k = rk.read()
@@ -476,8 +476,8 @@ def display_scanout(ctx):
     bg = Background(ctx, f"xzt drm {card} 3000 0")
     deadline = time.time() + 10
     while time.time() < deadline and not m.qmp.get("/machine/ipu1", "scanning"):
-        time.sleep(0.2)
-    time.sleep(0.5)
+        ctx.m.passes(0.2)
+    ctx.m.passes(0.5)
     scanning = m.qmp.get("/machine/ipu1", "scanning")
     dump = m.run / "scanout.ppm"
     m.qmp.cmd("screendump", filename=str(dump), device="ipu1")
@@ -705,7 +705,7 @@ def sound_capture(ctx, cmd, timeout=60):
         status, out = m.sh(cmd, timeout)
     finally:
         m.qmp.set("/machine/sound", "capture", False)
-    time.sleep(0.5)
+    ctx.m.passes(0.5)
     data = m.take("sound", 0)
     whole = len(data) // SOUND_RECORD.size * SOUND_RECORD.size
     return list(SOUND_RECORD.iter_unpack(data[:whole])), out
@@ -757,13 +757,13 @@ def sound_clock_stopped(ctx):
     m = ctx.m
     seen = len(m.console())
     bg = Background(ctx, "xzt pcm /dev/snd/pcmC0D0p p 441000", timeout=90)
-    time.sleep(2.0)
+    ctx.m.passes(2.0)
     m.qmp.set("/machine/sound", "clock-1", False)
     try:
         _, out = bg.join()
     finally:
         m.qmp.set("/machine/sound", "clock-1", True)
-    time.sleep(0.5)
+    ctx.m.passes(0.5)
     said = [line for line in m.console()[seen:].splitlines() if "the link's clock has stopped" in line]
     ok = "ESTRPIPE after" in out and len(said) == 1
     return ok, f"the writer: {' '.join(out.split()[-3:])}; the driver said: {said[0].split('] ', 1)[-1] if said else 'nothing'} ({len(said)} lines)"

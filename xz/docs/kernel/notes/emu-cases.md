@@ -24,7 +24,7 @@ with its property.
 | The far ends | each case drives what it names of the machine: the five microcontrollers (below), the sound path's socket and `/machine/sound`, the touch controller, the NAND chip's cells and faults, the stick and the MIDI device on the hub, registers read over QMP |
 | What is read from where | what a device is (labels, buses, lines, partitions, LEDs, rails, the touch plate) from the tree the machine boots; the link lengths from the driver's own line at binding; the outputs call's frames from the key's `link.zig`; the fuse words and the revision from the machine's registers. Nothing restates another project's tables |
 | A case | one property, one name, pass or fail with what it read. The utility cases share one boot and run in a fixed order, each leaving the machine as it found it; the cases that end a run of the kernel (`cases/resets.py`) come last and each starts the machine again |
-| Time | no case asserts or reports a time of the host's clock: the host's clock only ends a wait on a machine that is hung (`HUNG_S`) or a poll. A time is the guest's own (its uptime, a console line's stamp, a tool's stamp) or the machine's: `reset-ns` and the controller's `mute-changes` are exact; `clock-ns` (`Machine.clock`) is never ahead and, on a counted machine, behind, so it serves only as a time no earlier than the read; `Machine.mark` is a time known on both sides, and `Machine.uptime_at_zero` places the guest's uptime on the machine's clock between two marks, with its width. `--counted` starts the machines on the emulator's counted clock, one place each in place of both. A wait for the guest's uptime (`Machine.wait_uptime`) is a poll: hung only when the uptime stands for `HUNG_S`. `clock-ns`, the mark and `--counted` are the emulator's from `v20261226-1`, `round-ns` from `v20261226-2` |
+| Time | no case asserts or reports a time of the host's clock: the host's clock only ends a wait on a machine that is hung (`HUNG_S`) or a poll. A time is the guest's own (its uptime, a console line's stamp, a tool's stamp) or the machine's: `reset-ns` and the controller's `mute-changes` are exact; `clock-ns` (`Machine.clock`) is never ahead and, on a counted machine, behind, so it serves only as a time no earlier than the read; `Machine.mark` is a time known on both sides, and `Machine.uptime_at_zero` places the guest's uptime on the machine's clock between two marks, with its width. `--counted` starts the machines on the emulator's counted clock, one place each in place of both. A case's delay is the machine's (`Machine.passes`: a mark, then `clock-ns` until that much has passed), and so is the limit on a guest command (`Machine.sh`, `Machine.limit`: the machine's seconds while its clock moves, never fewer than the host's; the host's alone for a stopped or hung machine). The host's sleeps left are polls where the machine may be stopped (a power-off, a reset, a panic, the stopped clock of `machine.mark`), and the polling loops' own ends (10 to 30 s of the host's in the device cases) are still the host's. A wait for the guest's uptime (`Machine.wait_uptime`) is a poll: hung only when the uptime stands for `HUNG_S`. `clock-ns`, the mark and `--counted` are the emulator's from `v20261226-1`, `round-ns` from `v20261226-2` |
 | Uncovered | `backlight.levels`: that the trim comes before the enable line, and the gap between them, are shown only when a poll catches the PWM still off and the line still low; read 2026-12-26 on both clocks the line was already high when the PWM was found on, so the case then bounds only how late the line was, or says the gap was not measured. The property needs the machine's own stamps of the two events (the PWM's enable and the line's change, as the power controller's `mute-changes` is for the mute): an emulator change, not made |
 | A run | every case takes about six minutes on the host's clock and nine and a half counted on the development host. A run directory under `xz/.cache/xzemu/runs/` is removed when its cases pass and kept, without its NAND image, when one fails |
 
@@ -221,6 +221,24 @@ the host's load at either run was not recorded, and the difference is not explai
 0.028 s on the host's clock. The SPI transfer in PIO that timed out at one counted boot on
 v20261226-1 did not recur in these runs; its cause is not shown. Not sized again for a counted
 machine: the host's bounds on the cases' other guest commands, all met here.
+
+### Two machines at once, and the cases' delays
+
+2026-12-26, the same key and tag. Two counted runs of every case side by side, other sessions'
+machines on the host between them: 949 s and 963 s, `link.calls` failing in both (its waiter
+timed out before the change that should wake it) and `usb.keyboard` in one (its reader had not
+opened the node). Both order a sleep of the host's against a wait of the guest's; read in
+`link.calls` under a load of 5, 0.8 s of the host's was 0.38 to 0.51 s of the machine's clock.
+The failures themselves were not reproduced alone, so the cause is what the cases' form allows,
+not a failure caught in the act. With the 66 delays moved to the machine's clock, one run
+(load 3 to 6.7): on the host's clock 84 of 84 in 619 s; counted 83 of 84 in 912 s,
+`power.mute-open` failing on the host's 40 s for a call the guest waits some 10 s in. With every
+guest command's limit on the machine's clock as well, two counted runs side by side: 84 of 84
+and 84 of 84, in 1,214 s and 1,197 s, the host's load reaching 12.3 (another session's loader
+cases beside them, one of which waited 600 s for a place and gave up). So: the cases hold under
+a load that slows the machine to a fraction of the host; two of these runs beside other
+machines is more than the workstation carries (load over 8), and a run of every case is then
+twenty minutes, not ten.
 
 ## On key 5673a1b1, xz-emu v20261226-1
 

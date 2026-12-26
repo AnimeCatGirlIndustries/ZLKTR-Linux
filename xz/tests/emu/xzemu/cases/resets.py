@@ -63,7 +63,7 @@ def watch_power_off(m, frames, seconds):
     # the supply read gone after the status was read: the machine stops a moment after the
     # supply goes, so read its status again until it does (or the watch's time is up)
     while time.time() < deadline and not supply and status != "shutdown":
-        time.sleep(0.05)
+        time.sleep(0.05)  # a poll of the host's: the machine may be stopped
         status = m.status()
     return early, sent, status, supply, jogs
 
@@ -108,7 +108,7 @@ def panic_restart(ctx):
     m.out("touch /tmp/panic")
     deadline = time.time() + HUNG_S
     while time.time() < deadline and "Kernel panic" not in m.console()[seen:]:
-        time.sleep(0.05)
+        time.sleep(0.05)  # a poll of the host's: the machine may be stopped
 
     said = "Kernel panic" in m.console()[seen:]
     at = m.wait_reset(resets, zero)
@@ -138,7 +138,7 @@ def power_off_switch_on(ctx):
     m = ctx.m
     f = facts(ctx)
     m.send("power", power_reply(ctx, on=True))
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     m.drain()
     frames = last_frames(m)
     seen = len(m.console())
@@ -181,7 +181,7 @@ def nand_fault_busy(ctx):
     took = m.mark() - t0
     now = m.qmp.get("/machine/gpmi", "fault-fired-stuck")
     m.qmp.set("/machine/gpmi", "fault", "clear")
-    time.sleep(0.5)
+    ctx.m.passes(0.5)
     timed_out = "gpmi-nand 112000.nand-controller: DMA timeout" in m.console()[seen:]
     resets = m.resets()
     up = m.reboot(BOOT_S)
@@ -201,7 +201,7 @@ def power_off(ctx):
     what follows)."""
     m = ctx.m
     m.send("power", power_reply(ctx, on=False))
-    time.sleep(0.3)
+    time.sleep(0.3)  # a poll of the host's: the machine may be stopped
     frames = last_frames(m)
     seen = len(m.console())
     detached(ctx, "poweroff -f")

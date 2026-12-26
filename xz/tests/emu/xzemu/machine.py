@@ -186,17 +186,51 @@ class Machine:
                 self.proc.wait()
 
     # ---- the guest ----
+    def limit(self, seconds):
+        """A limit of `seconds` on something the guest does, as a question to ask while waiting:
+        is it over? The seconds are the machine's while its clock moves (what the guest does takes
+        the machine's time, and a counted machine under a loaded host runs at a fraction of the
+        host's), never fewer than the host's; and the host's alone for a machine that is stopped,
+        has no monitor, or whose clock has stood for HUNG_S."""
+        began = time.time()
+
+        def clock():
+            try:
+                if self.qmp is not None and self.status() == "running":
+                    return self.clock()
+            except (OSError, RuntimeError):
+                pass
+            return None
+        first = clock()
+        last = [first, began]
+
+        def over():
+            now = time.time()
+            if now - began < seconds:
+                return False
+            at = None if first is None else clock()
+            if at is None:
+                return True
+            if at > last[0]:
+                last[:] = at, now
+            return at - first >= seconds or now - last[1] > HUNG_S
+        return over
+
     def sh(self, cmd, timeout=60):
         """Run `cmd` under the guest's /bin/sh: (exit status, what it wrote). Status 255 and
-        what came when the agent could not be reached or did not finish in `timeout`."""
+        what came when the agent could not be reached or did not finish in `timeout` (`limit`:
+        the machine's seconds while its clock moves)."""
         try:
             with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
-                s.settimeout(timeout)
+                s.settimeout(0.5)
                 s.sendall(cmd.encode() + b"\n")
                 data = b""
-                deadline = time.time() + timeout
-                while time.time() < deadline:
-                    chunk = s.recv(65536)
+                over = self.limit(timeout)
+                while not over():
+                    try:
+                        chunk = s.recv(65536)
+                    except TimeoutError:
+                        continue
                     if not chunk:
                         break
                     data += chunk
@@ -256,6 +290,27 @@ class Machine:
                 raise RuntimeError("the machine's clock did not move past a mark: stopped or hung")
             time.sleep(0.001)
         return self.qmp.get("/machine", "clock-mark-ns") / 1e9
+
+    def passes(self, seconds):
+        """Let `seconds` of the machine's clock pass: a case's delay is the machine's time, which
+        the guest's waits are in, not the host's, which a counted machine does not keep. At least
+        that much has passed on return (from a mark; the clock's reading is never ahead). Of a
+        running machine: one already stopped is given the host's seconds, and one whose reading
+        stands for HUNG_S of the host's is hung."""
+        if self.status() != "running":
+            time.sleep(seconds)  # a stopped machine's clock stands: nothing of its own to wait for
+            return
+        start = self.mark()
+        last, hung = start, time.time() + HUNG_S
+        while True:
+            at = self.clock()
+            if at - start >= seconds:
+                return
+            if at > last:
+                last, hung = at, time.time() + HUNG_S
+            if time.time() > hung:
+                raise RuntimeError(f"the machine's clock stood at {last:.3f} s through a delay of {seconds} s: stopped or hung")
+            time.sleep(0.002)
 
     def wait_uptime(self, seconds):
         """Wait until the guest's uptime is `seconds`, and return the whole seconds it then read.

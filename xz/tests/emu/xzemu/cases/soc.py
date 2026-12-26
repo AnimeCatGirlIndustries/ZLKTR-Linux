@@ -94,7 +94,7 @@ def resting(ctx):
     c = gpc(m)
     end = time.time() + 5
     while time.time() < end:
-        time.sleep(0.4)
+        m.passes(0.4)
         again = gpc(m)
         idle = all(m.out(f"cat /sys/bus/platform/devices/{g}/power/runtime_status") == "suspended" for g in GPUS)
         if again == c and idle:
@@ -109,7 +109,7 @@ def settle(m, test, seconds):
         c = gpc(m)
         if test(c) or time.time() > end:
             return c
-        time.sleep(0.1)
+        m.passes(0.1)
 
 
 def use(ctx, gpu, on):
@@ -239,7 +239,7 @@ def machine_mark(ctx):
     m.qmp.cmd("stop")
     try:
         m.qmp.set("/machine", "clock-mark", number)
-        time.sleep(0.2)
+        time.sleep(0.2)  # a poll of the host's: the machine may be stopped
         stopped = m.qmp.get("/machine", "clock-mark")
         try:
             m.qmp.set("/machine", "clock-mark", 0)
@@ -250,7 +250,7 @@ def machine_mark(ctx):
         m.qmp.cmd("cont")
     hung = time.time() + HUNG_S
     while time.time() < hung and m.qmp.get("/machine", "clock-mark") != number:
-        time.sleep(0.001)
+        time.sleep(0.001)  # a poll of the host's: the machine may be stopped
     came = m.qmp.get("/machine", "clock-mark")
     second = m.qmp.get("/machine", "clock-mark-ns") / 1e9
     after = m.mark()

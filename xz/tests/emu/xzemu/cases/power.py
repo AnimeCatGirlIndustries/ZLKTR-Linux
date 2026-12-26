@@ -84,7 +84,7 @@ def switched_on_again(ctx):
         if status == 0 and out == "new":
             ctx.booted()
             return True
-        time.sleep(0.5)
+        time.sleep(0.5)  # a poll of the host's: the machine may be stopped
     return False
 
 
@@ -99,7 +99,7 @@ def power_switch_level(ctx):
     seen = []
     for on in (True, False):
         m.send("power", power_reply(ctx, on=on))
-        time.sleep(0.3)
+        ctx.m.passes(0.3)
         seen.append(m.out(f"cat {SWITCH}"))
     again = switched_on_again(ctx)
     seen.append(m.out(f"cat {SWITCH}"))
@@ -116,7 +116,7 @@ def power_switch_key(ctx):
     if not node.startswith("/dev/input/event"):
         return False, f"no input device named 'xdj-xz power switch' ({node!r})"
     bg = Background(ctx, f"xzt input {node} 2500")
-    time.sleep(0.4)
+    ctx.m.passes(0.4)
     m.send("power", power_reply(ctx, on=False))
     _, off = bg.join()
     again = switched_on_again(ctx)
@@ -145,7 +145,7 @@ def power_starting_frame(ctx):
     rebind(ctx, "power")
     first = m.recv("power", wire)
     bg.join()
-    time.sleep(0.4)
+    ctx.m.passes(0.4)
     more = m.recv("power", wire, timeout=0.3)
     recs = first_records(ctx, "power")
     sent = [r[4] for r in recs if r[3]]
@@ -168,12 +168,12 @@ def power_outputs(ctx):
     f = frames(ctx)
     wire = facts(ctx)["power"]["wire"]
     rebind(ctx, "power")
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     m.drain()
     fresh = low(m.out("xzt outputs /dev/mcu-power r get"))
     bg = Background(ctx, "xzt outputs /dev/mcu-power w up-wait 600")
     up = m.recv("power", wire)
-    time.sleep(0.1)
+    ctx.m.passes(0.1)
     state_up = low(m.out("xzt outputs /dev/mcu-power r get"))
     _, took_up = bg.join()
     # that program has closed the node: see power.node-closed. Down, from up, by one holder:
@@ -209,7 +209,7 @@ def power_state(ctx):
     f = frames(ctx)
     wire = facts(ctx)["power"]["wire"]
     rebind(ctx, "power")
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     m.drain()
     left, right = bytes(range(1, 53)), bytes(range(101, 153))
     bg = Background(ctx, f"(exec 3>/dev/mcu-power; xzt power /dev/mcu-power w {state_hex(left, right, 0, 1)}; sleep 0.3; "
@@ -242,7 +242,7 @@ def power_node_closed(ctx):
     f = frames(ctx)
     wire = facts(ctx)["power"]["wire"]
     rebind(ctx, "power")
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     m.drain()
     bg = Background(ctx, "xzt outputs /dev/mcu-power w up 300")
     up = m.recv("power", wire)
@@ -307,7 +307,7 @@ def power_mute_open(ctx):
     Leaves the machine started again, the mute open."""
     m = ctx.m
     m.send("power", power_reply(ctx, on=False))
-    time.sleep(0.3)
+    time.sleep(0.3)  # a poll of the host's: the machine may be stopped
     again = switched_on_again(ctx)
     if not again:
         return False, "the switch off and on again did not start the machine again"

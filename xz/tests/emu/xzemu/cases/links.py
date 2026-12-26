@@ -11,7 +11,6 @@ import base64
 import re
 import struct
 import threading
-import time
 
 from .. import tree
 from ..machine import MCUS, NODE, POLLED, WRITTEN
@@ -156,7 +155,7 @@ def at_rest(ctx):
     f = facts(ctx)
     if "power" in f:
         ctx.m.send("power", power_reply(ctx))
-    time.sleep(0.1)
+    ctx.m.passes(0.1)
 
 
 def rebind(ctx, *labels):
@@ -169,7 +168,7 @@ def rebind(ctx, *labels):
                          f"for d in {devs}; do echo $d > /sys/bus/spi/drivers/mculink/bind; done; "
                          f"for i in $(seq 50); do ok=1; for n in {nodes}; do [ -e $n ] || ok=0; done; "
                          "[ $ok = 1 ] && exit 0; sleep 0.1; done; exit 1")
-    time.sleep(0.05)
+    ctx.m.passes(0.05)
     return status == 0
 
 
@@ -275,7 +274,7 @@ def link_polled_rate(ctx):
     speed the host's load sets: on the unit, key a396bc29, 97 %). That no start comes
     sooner than 2 ms after the last is link.zig's (its host tests)."""
     rebind(ctx, *POLLED)
-    time.sleep(0.5)
+    ctx.m.passes(0.5)
     asked, seconds = rates(ctx, POLLED)
     periods = seconds / 0.002
     # the gaps between transfers, from the kernel's own record of when each ended
@@ -304,7 +303,7 @@ def link_gated_pace(ctx):
     rebind(ctx, *GATED)
     for label in GATED:
         m.out(f"xzt link write {NODE[label]} {good(ctx, label, 0x15).hex()}")
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     far0 = {label: m.far(label, "accepted", "refused", "lost") for label in GATED}
     asked, seconds = rates(ctx, GATED)
     far1 = {label: m.far(label, "accepted", "refused", "lost", "lost-ns") for label in GATED}
@@ -340,7 +339,7 @@ def link_zeros_first(ctx):
     # the mixer's socket hands on every transfer: all it heard from binding to the write
     m.forget("mixer")
     far0 = m.far("mixer", "accepted", "refused")
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     frame = good(ctx, "mixer", 0x21)
     padded = frame + bytes(w - len(frame))
     sent = m.out(f"xzt link write mixer {frame.hex()}")
@@ -357,7 +356,7 @@ def link_zeros_first(ctx):
     pframe = frame_of(f["panel"]["write"], 0x40)
     m.out(f"xzt link write {NODE['panel']} {pframe.hex()}")
     panel_then = m.recv("panel", pw)
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     panel_once = m.far("panel", "periods")["periods"] - panel0
     rebind(ctx, "mixer", "panel")
     m.drain()
@@ -384,12 +383,12 @@ def link_changes_only(ctx):
     m.out(f"xzt link write jog-l {good(ctx, 'jog-l', 0x12).hex()}")
     rest, x, y = (jog_reply(ctx, "jog-l", **at) for at in ({}, {"b4": 1}, {"b4": 1, "b5": 1}))
     m.send("jog-l", on_wire(ctx, "jog-l", rest))
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     read(ctx, "jog-l", 70, 300)  # what was queued since binding, before any reader
     far0 = m.far("jog-l", "accepted")["accepted"]
     bg = Background(ctx, "xzt link read jog-l 20 2500")
     for inputs in (x, x, y):
-        time.sleep(0.5)
+        ctx.m.passes(0.5)
         m.send("jog-l", on_wire(ctx, "jog-l", inputs))
     _, out = bg.join()
     answered = m.far("jog-l", "accepted")["accepted"] - far0
@@ -414,14 +413,14 @@ def link_record(ctx):
     a = {"b16": 0x01, "b17": 0x10, "b20": 0x80, "b21": 0x03}
     b = {"b16": 0x08, "b17": 0x20, "b20": 0x7f, "b21": 0xfe}
     m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer")))
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     rebind(ctx, "mixer")
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     t0 = uptime(ctx)
     m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", **a)))
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", **b)))
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     t1 = uptime(ctx)
     # the reply standing at binding, then the two
     frames = [r for r in read(ctx, "mixer", 3, 1500, frames=True) if r[0] == "frame"]
@@ -450,12 +449,12 @@ def link_calls(ctx):
     rebind(ctx, "jog-r")
     m.out(f"xzt link write jog-r {good(ctx, 'jog-r', 0x13).hex()}")
     m.send("jog-r", on_wire(ctx, "jog-r", jog_reply(ctx, "jog-r")))
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     far0 = m.far("jog-r", "accepted")["accepted"]
     idle = m.out("xzt link wait jog-r 300")
     clocked = m.far("jog-r", "accepted")["accepted"] - far0
     bg = Background(ctx, "xzt link wait jog-r 3000")
-    time.sleep(0.8)
+    ctx.m.passes(0.8)
     m.send("jog-r", on_wire(ctx, "jog-r", jog_reply(ctx, "jog-r", b5=1)))
     _, woke = bg.join()
     short = m.out("xzt link short jog-r")
@@ -486,15 +485,15 @@ def link_send_written(ctx):
     m = ctx.m
     f = facts(ctx)
     rebind(ctx, "panel")
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     m.drain()
     frame = frame_of(f["panel"]["write"], 0x55)
     sent = m.out(f"xzt link write {NODE['panel']} {frame.hex()}")
     out = m.recv("panel", f["panel"]["wire"])
-    time.sleep(0.5)
+    ctx.m.passes(0.5)
     recs = [r for r in first_records(ctx, "panel") if r[3]]
     writable = m.out(f"xzt link write {NODE['panel']} {frame.hex()} nb").split()[0]
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     again = [r for r in first_records(ctx, "panel") if r[3]]
     rebind(ctx, "panel")
     m.drain()
@@ -520,14 +519,14 @@ def link_panel_armed(ctx):
     rebind(ctx, "panel", *GATED)
     for label in GATED:
         m.out(f"xzt link write {NODE[label]} {good(ctx, label, 0x16).hex()}")
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     props = ("periods", "accepted", "refused", "unseen", "missed")
     far0 = m.far("panel", *props)
     frames = [good(ctx, "panel", 1 + k) for k in range(100)]
     status, _ = m.sh("; ".join(f"xzt link write {NODE['panel']} {fr.hex()} > /dev/null" for fr in frames), timeout=180)
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     far1 = m.far("panel", *props)
-    time.sleep(1.0)
+    ctx.m.passes(1.0)
     after = m.far("panel", "periods")["periods"] - far1["periods"]
     c = counters(ctx, "panel")
     # the state and the 64 replies the queue keeps of the 100: all of them, however slow the machine
@@ -556,7 +555,7 @@ def link_counter(ctx):
     label, node = "mixer", NODE["mixer"]
     w = f[label]["wire"]
     rebind(ctx, label)
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     before = m.out(f"cat /sys/class/misc/mcu-{node}/counter").strip()
     # bytes the driver owns set to something it must overwrite
     frame = bytearray(good(ctx, label, 0x27))
@@ -568,11 +567,11 @@ def link_counter(ctx):
     for _ in range(100):
         if m.out(f"cat /sys/class/misc/mcu-{node}/counter").strip() != "none":
             break
-        time.sleep(0.05)
+        ctx.m.passes(0.05)
     m.forget(label)
     held = m.recv_transfers(label, w, 50)
     holder.join()
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     m.forget(label)
     rest = m.recv_transfers(label, w, 20)
     after = m.out(f"cat /sys/class/misc/mcu-{node}/counter").strip()
@@ -600,7 +599,7 @@ def link_send_gated(ctx):
     f = facts(ctx)
     wire = f["jog-l"]["wire"]
     rebind(ctx, "jog-l")
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     m.forget("jog-l")
     frame = good(ctx, "jog-l", 0x66)
     far0 = m.far("jog-l", "accepted", "refused")
@@ -666,7 +665,7 @@ def link_writable(ctx):
     f = facts(ctx)
     w, wire = f["jog-l"]["write"], f["jog-l"]["wire"]
     rebind(ctx, "jog-l")
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     m.forget("jog-l")
     out = m.out(f"xzt link burst jog-l {w} 40")
     words = out.split()
@@ -703,7 +702,7 @@ def link_sequence(ctx):
     label, count = "jog-l", 310
     w, wire = f[label]["write"], f[label]["wire"]
     rebind(ctx, label)
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     m.forget(label)
     started = m.mark()
     _, out = m.sh(f"xzt link sequence {NODE[label]} {w} {count}", timeout=120)
@@ -730,7 +729,7 @@ def link_state(ctx):
     the same reply, and no other record in 1.5 s."""
     m = ctx.m
     rebind(ctx, "jog-r")
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     far0 = m.far("jog-r", "accepted", "refused")
     recs = read(ctx, "jog-r", 6, 1500)
     far1 = m.far("jog-r", "accepted", "refused")
@@ -756,11 +755,11 @@ def link_first(ctx):
     m = ctx.m
     inputs = {"b16": 0x02, "b21": 0x07}
     m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", **inputs)))
-    time.sleep(0.2)
+    ctx.m.passes(0.2)
     rebind(ctx, "mixer")
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     m.out(f"xzt link write mixer {good(ctx, 'mixer', 0x42).hex()}")
-    time.sleep(0.3)
+    ctx.m.passes(0.3)
     recs = first_records(ctx, "mixer")
     m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer")))
     rebind(ctx, "mixer")
@@ -841,7 +840,7 @@ def link_spidev(ctx):
             at = {"b4": 1, "b9": 0x33}
             inputs, rest = jog_reply(ctx, label, **at), jog_reply(ctx, label)
         m.send(label, on_wire(ctx, label, inputs))
-        time.sleep(0.2)
+        ctx.m.passes(0.2)
         m.forget(label)
         before, line = far(label), level(label)
         frame = good(ctx, label, 0x31)

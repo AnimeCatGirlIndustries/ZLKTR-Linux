@@ -251,7 +251,7 @@ def nand_fault_ubi_bad(ctx):
     wrote = m.out(f"xzt ubi write {dev} 2048 0xa5 2048")
     deadline = time.time() + 30
     while time.time() < deadline and int(m.out("cat /sys/class/ubi/ubi0/bad_peb_count")) == bad_before[0]:
-        time.sleep(0.5)
+        ctx.m.passes(0.5)
     bad_after = (int(m.out("cat /sys/class/ubi/ubi0/bad_peb_count")), mtd_attr(ctx, number, "bad_blocks"))
     now = m.qmp.get("/machine/gpmi", "fault-fired-fail")
     m.qmp.set("/machine/gpmi", "fault", "clear")

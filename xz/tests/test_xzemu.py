@@ -198,3 +198,65 @@ def test_a_wait_for_the_guests_uptime_is_hung_only_when_the_uptime_stands(tmp_pa
         with pytest.raises(RuntimeError, match=said + ".*hung"):
             stuck.wait_uptime(36)
         assert now[0] <= machine.HUNG_S + 61
+
+
+def test_a_cases_delay_is_the_machines_time_not_the_hosts(tmp_path, monkeypatch):
+    from xzemu import machine
+    files = [tmp_path / n for n in ("zlktr-emu", "zImage", "tree.dtb", "root.cpio.gz", "nand.img")]
+    now = [0.0]
+    monkeypatch.setattr(machine.time, "time", lambda: now[0])
+    monkeypatch.setattr(machine.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+
+    # a machine whose clock runs a hundredth of the host's: half a second of it is waited out
+    m = machine.Machine(tmp_path / "a", *files)
+    m.status = lambda: "running"
+    m.mark = lambda: now[0] / 100
+    m.clock = lambda: now[0] / 100
+    m.passes(0.5)
+    assert 50 <= now[0] < 51
+
+    # a stopped machine has no time of its own to wait for: the host's
+    now[0] = 0.0
+    m.status = lambda: "paused"
+    m.passes(0.5)
+    assert now[0] == 0.5
+    m.status = lambda: "running"
+
+    # a machine whose clock stands is hung, by the host's bound
+    now[0] = 0.0
+    m.mark = m.clock = lambda: 7.0
+    with pytest.raises(RuntimeError, match="stood.*hung"):
+        m.passes(0.5)
+    assert now[0] <= machine.HUNG_S + 1
+
+
+def test_a_guest_commands_limit_is_the_machines_time_while_its_clock_moves(tmp_path, monkeypatch):
+    from xzemu import machine
+    files = [tmp_path / n for n in ("zlktr-emu", "zImage", "tree.dtb", "root.cpio.gz", "nand.img")]
+    now = [0.0]
+    monkeypatch.setattr(machine.time, "time", lambda: now[0])
+
+    def ended_at(m, limit, step=0.5):
+        now[0] = 0.0
+        over = m.limit(limit)
+        while not over():
+            now[0] += step
+        return now[0]
+
+    m = machine.Machine(tmp_path / "a", *files)
+    m.qmp = object()
+    m.status = lambda: "running"
+    # a machine at a tenth of the host's rate: 40 s of its clock are 400 of the host's
+    m.clock = lambda: now[0] / 10
+    assert 400 <= ended_at(m, 40) <= 401
+    # at the host's rate, the host's seconds
+    m.clock = lambda: now[0]
+    assert 40 <= ended_at(m, 40) <= 41
+    # a clock that stands, a stopped machine and one with no monitor: the host's seconds
+    m.clock = lambda: 7.0
+    assert 40 <= ended_at(m, 40) <= 40 + machine.HUNG_S + 1
+    m.clock = lambda: now[0] / 10
+    m.status = lambda: "paused"
+    assert 40 <= ended_at(m, 40) <= 41
+    m.qmp = None
+    assert 40 <= ended_at(m, 40) <= 41
