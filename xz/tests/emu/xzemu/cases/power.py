@@ -284,8 +284,10 @@ def mute_changes(m):
 
 
 class LineWatch:
-    """The mute line read over the monitor as often as it answers, beside the case: the host's
-    time it was last seen low and first seen high."""
+    """The mute line read over the monitor as often as it answers, beside the case, each reading
+    between two of the machine's clock: the machine's time before the last reading that found it
+    low (it was low no earlier than that) and after the first that found it high (it was high
+    by then)."""
 
     def __init__(self, m):
         self.m, self.stop_ = m, False
@@ -294,32 +296,20 @@ class LineWatch:
         self.t.start()
 
     def run(self):
+        before = self.m.clock()
         while not self.stop_:
             high = bool(self.m.qmp.get("/machine/mcu-power", "mute-line"))
-            now = time.time()
+            after = self.m.clock()
             if high and self.first_high is None:
-                self.first_high = now
+                self.first_high = after
             if not high:
-                self.last_low = now
+                self.last_low = before
+            before = after
             time.sleep(0.002)
 
     def stop(self):
         self.stop_ = True
         self.t.join()
-
-
-def guest_offset(m):
-    """The host's time less the guest's CLOCK_MONOTONIC, as a range (lo, hi): a reading of the
-    guest's clock (/proc/uptime, the same clock with no suspend, to 10 ms) between two of the
-    host's."""
-    h0 = time.time()
-    out = m.out("cat /proc/uptime")
-    h1 = time.time()
-    try:
-        g = float(out.split()[0])
-    except (IndexError, ValueError):
-        return None
-    return h0 - g - 0.01, h1 - g
 
 
 def up_open(ctx, timeout=40):
@@ -349,12 +339,15 @@ def power_mute_open(ctx):
     fresh = bits(m.out("xzt outputs /dev/mcu-power r get"))
     gpr_before = m.qmp.word(GPR10)
     line_before = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
-    offset = guest_offset(m)
+    # the guest's CLOCK_MONOTONIC (its uptime, with no suspend) placed on the machine's clock
+    try:
+        zero, width = m.uptime_at_zero()
+        offset = (zero - width, zero + width)
+    except ValueError:
+        offset = None
     watch = LineWatch(m)
     time.sleep(0.05)
-    asked_host = time.time()
     got, said = up_open(ctx)
-    returned_host = time.time()
     time.sleep(0.05)
     watch.stop()
     gpr_after = m.qmp.word(GPR10)
@@ -364,7 +357,7 @@ def power_mute_open(ctx):
         return False, (f"after the cold start: state {fresh}, line high {line_before}; the waiting call with 2: {said!r}; "
                        f"the guest's clock read: {offset is not None}; the line seen going high: {watch.first_high is not None}")
     took_ms, at_s, after = got
-    # the moment bit 2 was set, on the host's clock: the call's return, by the guest's clock and
+    # the moment bit 2 was set, on the machine's clock: the call's return, by the guest's clock and
     # the offset's range
     set_lo, set_hi = at_s + offset[0], at_s + offset[1]
     not_before = watch.last_low is None or set_hi >= watch.last_low
@@ -374,7 +367,7 @@ def power_mute_open(ctx):
     ok = fresh is not None and fresh & (OPEN | WARM) == 0 and not line_before \
         and gpr_before & (COLD_SEEN | RELEASED) == COLD_SEEN and after & OPEN and not after & WARM \
         and not_before and within and line_after and changes and changes[-1][1] == 1 \
-        and gpr_after & (COLD_SEEN | RELEASED) == (COLD_SEEN | RELEASED) and asked_host <= returned_host
+        and gpr_after & (COLD_SEEN | RELEASED) == (COLD_SEEN | RELEASED)
     return ok, (f"after the cold start: state {fresh} (bit 2 {bool(fresh is not None and fresh & OPEN)}, bit 3 {bool(fresh is not None and fresh & WARM)}), "
                 f"the line high {line_before}, GPR10 {gpr_before:#010x}; asked at {asked_guest:.3f} s on the guest's clock, the call took {took_ms} ms, "
                 f"state after {after}; the line last seen low {0 if watch.last_low is None else watch.first_high - watch.last_low:.3f} s before first seen high; "

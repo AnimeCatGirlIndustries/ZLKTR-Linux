@@ -226,21 +226,24 @@ class Machine:
         return self.qmp.cmd("query-status").get("status", "")
 
     def clock(self):
-        """The machine's time now, on its own clock (QEMU's virtual clock), in seconds."""
+        """The machine's time now, on its own clock (QEMU's virtual clock), in seconds. On a counted
+        machine never ahead, and behind by what the guest has run since its processors' last turn
+        ended (at most to its next timer, no more than 100 ms): exact once the guest idles."""
         return self.qmp.get("/machine", "clock-ns") / 1e9
 
     def uptime_at_zero(self):
         """The machine's time at which this start's guest uptime was 0: the kernel's clock begins
-        only once it has unpacked itself, seconds after the reset. The guest's uptime is read
-        between two readings of the machine's clock, and the closest of three pairs is taken:
-        the answer and half that pair's width, which is how far off it may be."""
+        only once it has unpacked itself, seconds after the reset. The guest's uptime (which
+        /proc/uptime cuts to 10 ms) is read between two readings of the machine's clock, and the
+        closest of three pairs is taken: the answer, and how far off it may be either way (half
+        that pair's width and half the 10 ms)."""
         best = None
         for _ in range(3):
             before = self.clock()
             said = self.out("cut -d' ' -f1 /proc/uptime", timeout=HUNG_S)
             after = self.clock()
             if best is None or after - before < best[1] * 2:
-                best = ((before + after) / 2 - float(said), (after - before) / 2)
+                best = ((before + after) / 2 - float(said) - 0.005, (after - before) / 2 + 0.005)
         return best
 
     def wait_reset(self, before, zero=0.0, seconds=HUNG_S):

@@ -9,6 +9,7 @@ import threading
 import time
 
 from .. import tree
+from ..machine import HUNG_S
 from . import case
 from .links import Background
 from .soc import cpu_list, irqs_sent_to
@@ -639,10 +640,10 @@ def backlight_levels(ctx):
     default, top = (int(x) for x in m.out(f"cat {bl}/brightness {bl}/max_brightness").split())
     bg = Background(ctx, f"xzt drm {drm_card(ctx)} 6000 0")
     deadline = time.time() + 10
-    # polled with no pause: the gap to the enable line is measured from here
+    # polled with no pause: the gap to the enable line is measured from here, on the machine's clock
     while time.time() < deadline and not m.qmp.get("/machine/pwm1", "enabled"):
         pass
-    pwm_on = time.time()
+    pwm_on = m.clock()
 
     def enable():
         line = re.findall(r"\|enable\s*\)\s+out\s+(hi|lo)", m.out("cat /sys/kernel/debug/gpio"))
@@ -655,9 +656,10 @@ def backlight_levels(ctx):
     def at_machine():
         return "hi" if m.qmp.word(0x020AC000) >> 19 & 1 else "lo"
     first = at_machine()
-    while time.time() < pwm_on + 3 and at_machine() != "hi":
+    hung = time.time() + HUNG_S
+    while time.time() < hung and m.clock() < pwm_on + 3 and at_machine() != "hi":
         pass
-    gap = time.time() - pwm_on
+    gap = m.clock() - pwm_on
 
     def now(level):
         if level is not None:
@@ -670,7 +672,7 @@ def backlight_levels(ctx):
     bg.join()
     lit = lambda level: (True, PWM_SAMPLES.get(level), PWM_PERIOD, "hi")  # noqa: E731
     # turned on from off by the kernel (nothing hands the light over on the machine): the enable
-    # straight after the trim (the host's polling can only make the gap seem longer)
+    # straight after the trim (the polling can only make the gap seem longer)
     delayed = frames >= 1 and gap <= 0.05
     ok = (default in PWM_SAMPLES and top in PWM_SAMPLES and seen["default"] == lit(default) and seen[top] == lit(top)
           and seen[10] == lit(10) and seen[0][0] is False and seen[0][3] == "lo" and seen[default] == lit(default) and delayed)

@@ -176,9 +176,9 @@ def nand_fault_busy(ctx):
     fired = m.qmp.get("/machine/gpmi", "fault-fired-stuck")
     seen = len(m.console())
     m.qmp.set("/machine/gpmi", "fault", f"stuck read {row}")
-    t0 = time.time()
+    t0 = m.clock()
     rc, out = m.sh(f"timeout 30 nanddump -n -s {offset} -l {image.PAGE} -f /tmp/stuck /dev/mtd{number} 2>&1; echo exit $?", timeout=60)
-    took = time.time() - t0
+    took = m.clock() - t0
     now = m.qmp.get("/machine/gpmi", "fault-fired-stuck")
     m.qmp.set("/machine/gpmi", "fault", "clear")
     time.sleep(0.5)
@@ -189,7 +189,7 @@ def nand_fault_busy(ctx):
         ctx.booted()
     again = m.sh(f"nanddump -n -s {offset} -l {image.PAGE} -f /tmp/page /dev/mtd{mtds(ctx)['kernel_b'][0]} 2>&1; echo exit $?")[1] if up else ""
     ok = now == fired + 1 and timed_out and up and m.resets() > resets and "exit 0" in again
-    return ok, (f"the fault fired {now - fired}; the driver's 'DMA timeout': {timed_out}, the read returned after {took:.1f} s; "
+    return ok, (f"the fault fired {now - fired}; the driver's 'DMA timeout': {timed_out}, the read returned after {took:.1f} s of the machine's clock; "
                 f"after a reset the same page reads: {' '.join(again.split())[-40:]}")
 
 
