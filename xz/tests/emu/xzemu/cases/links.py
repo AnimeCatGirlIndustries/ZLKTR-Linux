@@ -746,6 +746,50 @@ def link_state(ctx):
                 f"frames; meanwhile the far end refused {refused} frames of zeros and accepted {accepted}; the driver's transfer errors {c['errors']}")
 
 
+@case("link.open-fresh")
+def link_open_fresh(ctx):
+    """An open for reading starts from the present (the link spec's row 1): the state record,
+    then the present reply and no older one, whatever was queued while no reader held the node;
+    the reply's number says how many were passed over."""
+    m = ctx.m
+    rebind(ctx, "jog-r")
+    m.out(f"xzt link write jog-r {good(ctx, 'jog-r', 0x14).hex()}")
+    rest, x, y, z = (jog_reply(ctx, "jog-r", **at) for at in ({}, {"b4": 1}, {"b4": 1, "b5": 1}, {"b5": 1}))
+    for inputs in (rest, x, y, z):   # four replies, each delivered to the queue, with no reader
+        m.send("jog-r", on_wire(ctx, "jog-r", inputs))
+        ctx.m.passes(0.3)
+    recs = read(ctx, "jog-r", 8, 1000)
+    m.send("jog-r", on_wire(ctx, "jog-r", rest))
+    rebind(ctx, "jog-r")
+    m.drain()
+    kinds = ["state" if r[0] == "state" else "frame" for r in recs]
+    frames = [r for r in recs if r[0] == "frame"]
+    numbers = [r[1] for r in frames]
+    ok = kinds == ["state", "frame"] and frames[0][4] == z and numbers[0] >= 3
+    return ok, (f"four replies with no reader, then an open: {' | '.join(kinds) or 'nothing'}; "
+                f"the frames' numbers {numbers}; the last frame is the present reply: {bool(frames) and frames[-1][4] == z}; "
+                f"older replies delivered first: {sum(1 for r in frames if r[4] != z)}")
+
+
+@case("link.ready-edge")
+def link_ready_edge(ctx):
+    """A gated link's ready line interrupts once a transfer, on its assertion (the link spec's
+    row 2): over two seconds of the guest's, each line's interrupts are its transfers and not
+    twice them."""
+    m = ctx.m
+    f = facts(ctx)
+    script = "; ".join(f"echo {label} $(grep -E ' {f[label]['spi']}$' /proc/interrupts | awk '{{print $2+$3+$4+$5}}') "
+                       f"$(cat /sys/class/misc/mcu-{NODE[label]}/stats)" for label in GATED)
+    out = m.out(f"{script}; sleep 2; {script}").splitlines()
+    read_ = {}
+    for line in out:
+        w = line.split()
+        read_.setdefault(w[0], []).append((int(w[1]), int(w[w.index("transfers") + 1])))
+    per = {label: ((b[0] - a[0]), (b[1] - a[1])) for label, (a, b) in read_.items()}
+    ok = len(per) == len(GATED) and all(n >= 50 and i <= n * 1.1 + 2 for i, n in per.values())
+    return ok, "; ".join(f"{label}: {i} interrupts of its line for {n} transfers ({i / max(n, 1):.2f} each)" for label, (i, n) in per.items())
+
+
 @case("link.first")
 def link_first(ctx):
     """The debugfs record of the first transfers holds them in its format: numbered from 0,
