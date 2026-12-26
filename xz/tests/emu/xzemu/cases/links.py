@@ -570,11 +570,11 @@ def link_counter(ctx):
             break
         time.sleep(0.05)
     m.forget(label)
-    held = m.recv(label, 50 * w)
+    held = m.recv_transfers(label, w, 50)
     holder.join()
     time.sleep(0.3)
     m.forget(label)
-    rest = m.recv(label, 20 * w)
+    rest = m.recv_transfers(label, w, 20)
     after = m.out(f"cat /sys/class/misc/mcu-{node}/counter").strip()
     stats = counters(ctx, label)
     rebind(ctx, label)

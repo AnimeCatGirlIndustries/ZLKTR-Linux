@@ -4,6 +4,7 @@ archive, the NAND page layout, the case table."""
 import gzip
 import io
 import json
+import threading
 
 import pytest
 from xzemu import cli, guest, nand
@@ -161,3 +162,16 @@ def test_a_transfer_is_found_by_its_place_in_the_stream_not_by_where_a_forgettin
     # the cut transfer's tail is no transfer; what came before the one found is whole transfers
     assert (before, found) == (frames[2], frames[3])
     assert m.find_transfer("mixer", 4, lambda t: t == frames[4], timeout=0) == (b"", frames[4])
+    # the cut transfer's tail still on its way when the search begins
+    m.heard["mixer"] += frames[0][:3]
+    m.forget("mixer")
+    late = threading.Timer(0.05, lambda: (m.hearing.acquire(), m.heard["mixer"].extend(frames[0][3:] + frames[1] + frames[2]),
+                                           m.hearing.notify_all(), m.hearing.release()))
+    late.start()
+    assert m.find_transfer("mixer", 4, lambda t: t == frames[2], timeout=2) == (frames[1], frames[2])
+    late.join()
+    # whole transfers only, from the first whole one kept
+    m.heard["mixer"] += frames[3][:1]
+    m.forget("mixer")
+    m.heard["mixer"] += frames[3][1:] + frames[4] + frames[0] + frames[1][:2]
+    assert m.recv_transfers("mixer", 4, 5, timeout=0) == frames[4] + frames[0]

@@ -368,23 +368,46 @@ class Machine:
         frame, whose counter and check the driver stamps, compared by its content."""
         end = time.time() + timeout
         with self.hearing:
-            # from the first whole transfer kept: a forgetting that landed inside a transfer
-            # leaves its tail, which is no transfer
-            self._drop(label, -self.dropped[label] % size)
-            k = 0
             buf = self.heard[label]
+            # by the stream's place, not the buffer's: a forgetting that landed inside a transfer
+            # leaves its tail, which is no transfer and may still be on its way
+            first = at = self._edge(label, size)
             while True:
-                while k + size <= len(buf):
+                first, at = max(first, self._edge(label, size)), max(at, self._edge(label, size))
+                while at + size <= self.dropped[label] + len(buf):
+                    k = at - self.dropped[label]
                     t = bytes(buf[k:k + size])
                     if match(t):
-                        before = bytes(buf[:k])
+                        before = bytes(buf[first - self.dropped[label]:k])
                         self._drop(label, k + size)
                         return before, t
-                    k += size
+                    at += size
                 left = end - time.time()
                 if left <= 0:
                     return None, None
                 self.hearing.wait(left)
+
+    def _edge(self, label, size):
+        """The stream's place of the first whole transfer of `size` bytes among what is kept."""
+        return self.dropped[label] + -self.dropped[label] % size
+
+    def recv_transfers(self, label, size, count, timeout=3):
+        """Up to `count` whole transfers of `size` bytes a socket heard, from the first whole
+        one kept, within `timeout` seconds; they and what was before them are then forgotten."""
+        deadline = time.time() + timeout
+        with self.hearing:
+            buf = self.heard[label]
+            while True:
+                k = self._edge(label, size) - self.dropped[label]
+                have = max(0, len(buf) - k) // size
+                left = deadline - time.time()
+                if have >= count or left <= 0:
+                    break
+                self.hearing.wait(left)
+            n = min(have, count)
+            data = bytes(buf[k:k + n * size])
+            self._drop(label, k + n * size if n else 0)
+        return data
 
     def forget(self, label):
         """Forget what one socket has heard so far."""

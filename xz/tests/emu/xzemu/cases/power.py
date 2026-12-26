@@ -134,12 +134,13 @@ def power_starting_frame(ctx):
     wire = facts(ctx)["power"]["wire"]
     # the model hands on a period's bytes only when they differ from the period before: the
     # running frame stands before the rebind, so the first frame after it shows
-    # the running frame is asked for and held across the rebind, and the case waits to hear it at
-    # the far end (or for nothing, if it stood already), not a fixed time: a guest that started
-    # the command late put the running frame after the drain, and the case took it for the first
+    # the running frame is asked for and held across the rebind (longer than the wait, the drain
+    # and the rebind together), and the case waits to hear it at the far end, not a fixed time: a
+    # guest that started the command late put the running frame after the drain, and the case
+    # took it for the first
     m.drain()
-    bg = Background(ctx, "xzt outputs /dev/mcu-power w up 3000")
-    m.recv("power", wire, timeout=5)
+    bg = Background(ctx, "xzt outputs /dev/mcu-power w up 10000")
+    m.recv("power", wire, timeout=3)
     m.drain()
     rebind(ctx, "power")
     first = m.recv("power", wire)
