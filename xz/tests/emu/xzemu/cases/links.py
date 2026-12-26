@@ -705,12 +705,12 @@ def link_sequence(ctx):
     rebind(ctx, label)
     time.sleep(0.2)
     m.forget(label)
-    started = m.clock()
+    started = m.mark()
     _, out = m.sh(f"xzt link sequence {NODE[label]} {w} {count}", timeout=120)
     # everything the far end heard up to the last frame
     last = sequence_frame(w, count - 1)
     before, at_last = m.find_transfer(label, wire, lambda t: content(label, t) == content(label, last), timeout=10)
-    took = m.clock() - started
+    took = m.mark() - started
     whole, seen = distinct(label, before + at_last, wire, sequence_frame(w, 0), lambda n: sequence_frame(w, n),
                            lambda t: t[0] << 8 | t[1]) if before is not None else (False, [])
     rebind(ctx, label)

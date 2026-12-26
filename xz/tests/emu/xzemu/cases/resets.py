@@ -176,9 +176,9 @@ def nand_fault_busy(ctx):
     fired = m.qmp.get("/machine/gpmi", "fault-fired-stuck")
     seen = len(m.console())
     m.qmp.set("/machine/gpmi", "fault", f"stuck read {row}")
-    t0 = m.clock()
+    t0 = m.mark()
     rc, out = m.sh(f"timeout 30 nanddump -n -s {offset} -l {image.PAGE} -f /tmp/stuck /dev/mtd{number} 2>&1; echo exit $?", timeout=60)
-    took = m.clock() - t0
+    took = m.mark() - t0
     now = m.qmp.get("/machine/gpmi", "fault-fired-stuck")
     m.qmp.set("/machine/gpmi", "fault", "clear")
     time.sleep(0.5)

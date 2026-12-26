@@ -14,6 +14,7 @@ over the monitor: `far`."""
 import contextlib
 import json
 import re
+import secrets
 import selectors
 import socket
 import subprocess
@@ -240,13 +241,17 @@ class Machine:
     def mark(self):
         """A time of the machine's clock known on both sides, in seconds: no earlier than the
         machine's time when this was called and no later than its time when it returned. What a
-        case saw between two marks happened between their times."""
-        count = self.qmp.get("/machine", "clock-marks")
-        self.qmp.set("/machine", "clock-mark", True)
+        case saw between two marks happened between their times. One asker at a time, and only
+        of a running machine: a stopped one's clock stands and no mark comes."""
+        mine = secrets.randbelow(2**32 - 1) + 1
+        while mine == self.qmp.get("/machine", "clock-mark"):
+            mine = secrets.randbelow(2**32 - 1) + 1
+        self.qmp.set("/machine", "clock-mark", mine)
         hung = time.time() + HUNG_S
-        while self.qmp.get("/machine", "clock-marks") == count:
+        while self.qmp.get("/machine", "clock-mark") != mine:
             if time.time() > hung:
                 raise RuntimeError("the machine's clock did not move past a mark: stopped or hung")
+            time.sleep(0.001)
         return self.qmp.get("/machine", "clock-mark-ns") / 1e9
 
     def uptime_at_zero(self):

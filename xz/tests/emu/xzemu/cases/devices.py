@@ -640,11 +640,12 @@ def backlight_levels(ctx):
     default, top = (int(x) for x in m.out(f"cat {bl}/brightness {bl}/max_brightness").split())
     bg = Background(ctx, f"xzt drm {drm_card(ctx)} 6000 0")
     deadline = time.time() + 10
-    # polled with no pause: the gap to the enable line is measured on the machine's clock, from a
-    # reading taken before the poll that found the PWM on (the PWM came on no earlier)
-    pwm_on = m.clock()
+    # polled with no pause: the gap to the enable line is measured on the machine's clock, from the
+    # reading taken before the last poll that found the PWM off (it came on no earlier). None if
+    # the first poll found it on: then nothing says when it came on
+    pwm_on, read = None, m.clock()
     while time.time() < deadline and not m.qmp.get("/machine/pwm1", "enabled"):
-        pwm_on = m.clock()
+        pwm_on, read = read, m.clock()
 
     def enable():
         line = re.findall(r"\|enable\s*\)\s+out\s+(hi|lo)", m.out("cat /sys/kernel/debug/gpio"))
@@ -658,10 +659,10 @@ def backlight_levels(ctx):
         return "hi" if m.qmp.word(0x020AC000) >> 19 & 1 else "lo"
     first = at_machine()
     hung = time.time() + HUNG_S
-    while time.time() < hung and m.clock() < pwm_on + 3 and at_machine() != "hi":
+    while time.time() < hung and m.clock() < read + 3 and at_machine() != "hi":
         pass
     # to a mark taken after the poll that found the line high (it was high no later)
-    gap = m.mark() - pwm_on
+    gap = m.mark() - pwm_on if pwm_on is not None else None
 
     def now(level):
         if level is not None:
@@ -674,14 +675,20 @@ def backlight_levels(ctx):
     bg.join()
     lit = lambda level: (True, PWM_SAMPLES.get(level), PWM_PERIOD, "hi")  # noqa: E731
     # turned on from off by the kernel (nothing hands the light over on the machine): the enable
-    # straight after the trim (the gap is from before the PWM was found on to after the line was found high: the polling can only make it seem longer)
-    delayed = frames >= 1 and gap <= 0.05
+    # no later than 50 ms after the trim (the gap is from before the PWM came on to after the line
+    # was found high: the polling can only make it seem longer). Not shown by polling: that the
+    # trim came first, unless the line was still low when the PWM was found on; and nothing of
+    # the gap when the PWM was on before the first poll. Both need the machine's own stamps of
+    # the two events (the notes: uncovered)
+    delayed = frames >= 1 and (gap is None or gap <= 0.05)
     ok = (default in PWM_SAMPLES and top in PWM_SAMPLES and seen["default"] == lit(default) and seen[top] == lit(top)
           and seen[10] == lit(10) and seen[0][0] is False and seen[0][3] == "lo" and seen[default] == lit(default) and delayed)
     said = "; ".join(f"level {default if k == 'default' else k}{' (as found)' if k == 'default' else ''}: "
                      + (f"sample {v[1]} of {v[2] + 2}" if v[0] else "the PWM off") + f", enable {v[3]}" for k, v in seen.items())
-    return ok, (f"default {default} of {top}; the enable line {first} as the PWM started, high {gap * 1000:.0f} ms after it "
-                f"(the panel after {frames} whole frame(s), the enable straight after the trim); {said}")
+    measured = ("the gap not measured: the PWM was on before the first poll" if gap is None else
+                f"the enable line high no later than {gap * 1000:.0f} ms after the PWM came on; "
+                + ("the trim first" if first == "lo" else "the order not shown: the line was high when the PWM was found on"))
+    return ok, f"default {default} of {top}; {measured} (the panel after {frames} whole frame(s)); {said}"
 
 
 SOUND_RECORD = struct.Struct("<QBBHII")
