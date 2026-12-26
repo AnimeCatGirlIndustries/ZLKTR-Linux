@@ -34,8 +34,8 @@ BOOT_S = 240
 # their firmware, their counts over the monitor), so a run takes that build and no other: a
 # checkout's build moves under its own project's work. A new tag is a change here, with the
 # cases that it moves.
-EMU_TAG = "v20261210-1"
-EMU_COMMIT = "5f32fc3"
+EMU_TAG = "v20261226-1"
+EMU_COMMIT = "d136aff"
 EMU_STORE = None     # the emulator's store, when a test names one: else emulator/ in the build directory
 
 
@@ -116,7 +116,7 @@ def run_boot(boot, names, ctx, wait):
     image = rd.path / "nand.img"
     nand.make(image)
     variant = ctx.variants[boot]
-    m = Machine(rd.path, ctx.emu, variant / "zImage", variant / "imx6q-xdj-xz-emu.dtb", ctx.initrd, image)
+    m = Machine(rd.path, ctx.emu, variant / "zImage", variant / "imx6q-xdj-xz-emu.dtb", ctx.initrd, image, counted=ctx.counted)
     ok = False
     try:
         m.start(wait)
@@ -171,6 +171,7 @@ def main(argv=None):
     p.add_argument("key", nargs="?", help="a key (or commit) of the kernel store")
     p.add_argument("cases", nargs="*", help="cases or groups to run (default: all)")
     p.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="queue this long for the emulator lease")
+    p.add_argument("--counted", action="store_true", help="the machines on the counted clock (an emulator build that has it), one of the emulator's places each")
     p.add_argument("--list", action="store_true", help="name every case and its property, and stop")
     a = p.parse_args(argv)
     if a.list:
@@ -192,7 +193,7 @@ def main(argv=None):
         source.hold(record["source"]["commit"], REPO)
     except store.Refused as refusal:
         sys.exit(f"xzemu: {refusal}")
-    ctx = Context(key=entry.name, record=record, variants=variants, repo=REPO, cache=CACHE)
+    ctx = Context(key=entry.name, record=record, variants=variants, repo=REPO, cache=CACHE, counted=a.counted)
     which = "no machine needed"
     if any(CASES[n].boot != "none" for n in names):
         ctx.emu, which = emulator()

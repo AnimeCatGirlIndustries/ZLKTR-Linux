@@ -6,6 +6,7 @@ tables."""
 import re
 import time
 
+from ..machine import HUNG_S
 from . import case
 
 OCOTP_SHADOW = 0x021BC400  # the fuse controller's shadow registers, a word each 0x10 apart
@@ -223,3 +224,36 @@ def probing_kprobe(ctx):
     alive = ctx.m.sh("true")[0] == 0
     ok = rc == 0 and len(words) == 2 and words[0].isdigit() and int(words[0]) >= 5 and words[1] == "0" and alive
     return ok, f"reads recorded from dd, probes left: {' '.join(words)}; the kernel goes on: {alive}"
+
+
+@case("machine.mark")
+def machine_mark(ctx):
+    """The machine's mark of its clock is the asker's own: asked of a stopped machine it does not
+    come, and reads as not come even when asked with the number the last mark came with; it comes
+    when the machine runs, at a time no earlier than the mark before; 0 is refused as a number.
+    (The machine's, not the kernel's: what every case's bracket of the guest's clock stands on.)"""
+    m = ctx.m
+    first = m.mark()
+    number = m.qmp.get("/machine", "clock-mark")
+    m.qmp.cmd("stop")
+    try:
+        m.qmp.set("/machine", "clock-mark", number)
+        time.sleep(0.2)
+        stopped = m.qmp.get("/machine", "clock-mark")
+        try:
+            m.qmp.set("/machine", "clock-mark", 0)
+            zero = "taken"
+        except RuntimeError:
+            zero = "refused"
+    finally:
+        m.qmp.cmd("cont")
+    hung = time.time() + HUNG_S
+    while time.time() < hung and m.qmp.get("/machine", "clock-mark") != number:
+        time.sleep(0.001)
+    came = m.qmp.get("/machine", "clock-mark")
+    second = m.qmp.get("/machine", "clock-mark-ns") / 1e9
+    after = m.mark()
+    ok = number != 0 and stopped == 0 and zero == "refused" and came == number and first <= second <= after
+    return ok, (f"asked again with the last mark's number of a stopped machine: reads {stopped} (0: not come); 0 as a number: {zero}; "
+                f"running again it came: {came == number}, {second - first:.3f} s of the machine's clock after the mark before and "
+                f"{after - second:.3f} s before the next")

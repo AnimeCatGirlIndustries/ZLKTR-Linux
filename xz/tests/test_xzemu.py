@@ -4,6 +4,7 @@ archive, the NAND page layout, the case table."""
 import gzip
 import io
 import json
+import threading
 
 import pytest
 from xzemu import cli, guest, nand
@@ -135,3 +136,42 @@ def test_cases_are_named_once_with_their_property():
     assert cli.chosen(["link"]) == [n for n in CASES if n.startswith("link.")]
     with pytest.raises(SystemExit):
         cli.chosen(["no.such.case"])
+
+
+def test_a_counted_machine_takes_one_place_and_the_emulators_counted_clock(tmp_path):
+    from xzemu.machine import Machine
+    files = [tmp_path / n for n in ("zlktr-emu", "zImage", "tree.dtb", "root.cpio.gz", "nand.img")]
+    as_today = Machine(tmp_path / "a", *files).argv(0)
+    counted = Machine(tmp_path / "b", *files, counted=True).argv(30)
+    # as today both of the emulator's places, the guest on the host's clock
+    assert as_today[-1] == "--sole" and "--counted" not in as_today
+    # counted: one place, and the wait for it
+    assert "--sole" not in counted and counted[-3:] == ["--counted", "--wait", "30"]
+
+
+def test_a_transfer_is_found_by_its_place_in_the_stream_not_by_where_a_forgetting_landed(tmp_path):
+    from xzemu.machine import Machine
+    m = Machine(tmp_path / "a", *[tmp_path / n for n in ("zlktr-emu", "zImage", "tree.dtb", "root.cpio.gz", "nand.img")])
+    m.heard["mixer"], m.dropped["mixer"] = bytearray(), 0
+    frames = [bytes([n]) * 4 for n in range(1, 6)]
+    # a forgetting lands two bytes into the second transfer
+    m.heard["mixer"] += frames[0] + frames[1][:2]
+    m.forget("mixer")
+    m.heard["mixer"] += frames[1][2:] + frames[2] + frames[3] + frames[4]
+    before, found = m.find_transfer("mixer", 4, lambda t: t == frames[3], timeout=0)
+    # the cut transfer's tail is no transfer; what came before the one found is whole transfers
+    assert (before, found) == (frames[2], frames[3])
+    assert m.find_transfer("mixer", 4, lambda t: t == frames[4], timeout=0) == (b"", frames[4])
+    # the cut transfer's tail still on its way when the search begins
+    m.heard["mixer"] += frames[0][:3]
+    m.forget("mixer")
+    late = threading.Timer(0.05, lambda: (m.hearing.acquire(), m.heard["mixer"].extend(frames[0][3:] + frames[1] + frames[2]),
+                                           m.hearing.notify_all(), m.hearing.release()))
+    late.start()
+    assert m.find_transfer("mixer", 4, lambda t: t == frames[2], timeout=2) == (frames[1], frames[2])
+    late.join()
+    # whole transfers only, from the first whole one kept
+    m.heard["mixer"] += frames[3][:1]
+    m.forget("mixer")
+    m.heard["mixer"] += frames[3][1:] + frames[4] + frames[0] + frames[1][:2]
+    assert m.recv_transfers("mixer", 4, 5, timeout=0) == frames[4] + frames[0]

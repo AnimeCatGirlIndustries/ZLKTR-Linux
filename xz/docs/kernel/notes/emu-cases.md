@@ -5,7 +5,7 @@ one property each, run on a key before it is handed to zlktr-xz. zlktr-xz's `tes
 what its programs need of the kernel, not the kernel itself. This note is how the cases are
 made and what each checks; the task is `kernel.emu-cases`.
 
-    uv run --project xz xzemu KEY [CASE...] [--wait SECONDS] [--list]
+    uv run --project xz xzemu KEY [CASE...] [--wait SECONDS] [--counted] [--list]
 
 Every case, or the named ones (a name, or a group such as `link` or `nand.ecc`). One `PASS` or
 `FAIL` line a case with what it read, then the counts, the host's load at the start and the
@@ -18,12 +18,14 @@ with its property.
 | Piece | What it is |
 |---|---|
 | Where | `xz/tests/emu/` in this repository: outside the key (like `xz/tests/`), so a case changes without a new kernel. `xzemu/` is the runner and the cases (a console script of `xz/pyproject.toml`), `guest/` the test root's own sources |
-| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `zlktr-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20261205-18`, xz-emu `9d9d279`: the panel's select read by its scan tick, as its firmware does), taken from the emulator's store (`$ZLKTR_BUILD_DIR/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$ZLKTR_EMU_DIR` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. `ZLKTR_SERVICES_DIR`, by which xz-emu finds its lease, is set to the checkout `xzk` uses if it is not set. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
+| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `zlktr-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20261226-1`, xz-emu `d136aff`: the machine's clock over the monitor, `clock-ns` and the mark, and the counted start), taken from the emulator's store (`$ZLKTR_BUILD_DIR/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$ZLKTR_EMU_DIR` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. `ZLKTR_SERVICES_DIR`, by which xz-emu finds its lease, is set to the checkout `xzk` uses if it is not set. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
 | The guest | the test root, built here and cached by the hash of its inputs in `xz/.cache/xzemu/` (below). No root of zlktr-xz's and no deck program: a case that needs the program's behaviour is zlktr-xz's |
 | Reaching the guest | the root's command agent on port 22, which xz-emu forwards: one shell command a connection, its output and exit status back. No login and no keys: it exists only in this root, on the emulator's user network |
 | The far ends | each case drives what it names of the machine: the five microcontrollers (below), the sound path's socket and `/machine/sound`, the touch controller, the NAND chip's cells and faults, the stick and the MIDI device on the hub, registers read over QMP |
 | What is read from where | what a device is (labels, buses, lines, partitions, LEDs, rails, the touch plate) from the tree the machine boots; the link lengths from the driver's own line at binding; the outputs call's frames from the key's `link.zig`; the fuse words and the revision from the machine's registers. Nothing restates another project's tables |
 | A case | one property, one name, pass or fail with what it read. The utility cases share one boot and run in a fixed order, each leaving the machine as it found it; the cases that end a run of the kernel (`cases/resets.py`) come last and each starts the machine again |
+| Time | no case asserts or reports a time of the host's clock: the host's clock only ends a wait on a machine that is hung (`HUNG_S`) or a poll. A time is the guest's own (its uptime, a console line's stamp, a tool's stamp) or the machine's: `reset-ns` and the controller's `mute-changes` are exact; `clock-ns` (`Machine.clock`) is never ahead and, on a counted machine, behind, so it serves only as a time no earlier than the read; `Machine.mark` is a time known on both sides, and `Machine.uptime_at_zero` places the guest's uptime on the machine's clock between two marks, with its width. `--counted` starts the machines on the emulator's counted clock, one place each in place of both. `clock-ns`, the mark and `--counted` are the emulator's from `v20261226-1` |
+| Uncovered | `backlight.levels`: that the trim comes before the enable line, and the gap between them, are shown only when a poll catches the PWM still off and the line still low; read 2026-12-26 on both clocks the line was already high when the PWM was found on, so the case then bounds only how late the line was, or says the gap was not measured. The property needs the machine's own stamps of the two events (the PWM's enable and the line's change, as the power controller's `mute-changes` is for the mute): an emulator change, not made |
 | A run | every case takes about five and a half minutes on the development host. A run directory under `xz/.cache/xzemu/runs/` is removed when its cases pass and kept, without its NAND image, when one fails |
 
 ## The microcontrollers' far ends
@@ -102,7 +104,7 @@ both.
 | `power.outputs` | the outputs call puts the running and wound-down frames on the link, and reads back (the state's bits 0 and 1); it wants a node open for writing, 0 or 1, and the power controller's node |
 | `power.state` | the state call composes the frame from its fields; stock's wound-down frame is the dark lights with the request; a reserved byte or a value out of range is refused |
 | `power.node-closed` | when the last file open for writing on the node is closed, by a stop or by a program killed, the starting frame stands again |
-| `power.mute-open` | from a cold start (the switch off and on again: the controller cuts the supply and starts the machine, a power-on reset, its 10 s timer anew) the outputs state reads the mute closed and no warm start, and GPR10 (`xp 0x020d8044`) the driver's cold mark (bit 0) without bit 1; the waiting outputs call with 2 (`xzt outputs ... up-open`) returns with bit 2, never before the controller's mute line went high (the line read over the monitor beside the call, as often as it answers; the call's return placed on the host's clock through the guest's `/proc/uptime` read between two of the host's) and not more than 1.0 s after it; the line's last change is high; GPR10 then has bit 1 too. The bound is set from the estimate, not yet measured: the driver places the release of the resets at its own clock's zero (later than the machine's start) and a request standing at the timer's end 0.24 s after it, which the model does not wait |
+| `power.mute-open` | from a cold start (the switch off and on again: the controller cuts the supply and starts the machine, a power-on reset, its 10 s timer anew) the outputs state reads the mute closed and no warm start, and GPR10 (`xp 0x020d8044`) the driver's cold mark (bit 0) without bit 1; the waiting outputs call with 2 (`xzt outputs ... up-open`) returns with bit 2, never before the controller's mute line went high (the rise by the controller's own record on the machine's clock, `mute-changes`; the call's return placed on that clock through the guest's `/proc/uptime` read between two marks of it) and not more than 3.0 s after it; the line's last change is high; GPR10 then has bit 1 too. The bound is set from the estimate, not yet measured: the driver places the release of the resets at its own clock's zero (later than the machine's start) and a request standing at the timer's end 0.24 s after it, which the model does not wait |
 | `power.mute-warm` | after the mute opened, a warm restart (`reboot -f`): the first outputs state read after it, before anything is asked, has bit 3 (a warm start) and bit 2 (the mute open); the line stays high with no change; the waiting call with 2 returns at once; GPR10 keeps both bits |
 | `power.off-switch-on` | a power-off with the switch on is a power-off all the same, in stock's order: the mixer's far end hears the standby request (`a0` on zeros, its check good), accepts it and becomes prepared by itself, and both jogs stand by (`display-dark`, `lights` 0, `backlight` 0, `ring` off); then the last frame goes to the power controller, which removes the supply. The order by the driver's lines on the console (the mixer and both jogs prepared, each before the last frame) and by the far ends read together (never a last frame at the controller with the mixer not prepared or a jog not standing by); no restart, no panic |
 | `power.off` | a power-off with the switch off: the mixer prepared and both jogs standing by before the last frame, on the console and at the far ends, then the machine shuts down |
@@ -136,6 +138,7 @@ both.
 | `pd.off-when-idle` | off when neither graphics core is used, on again for the next use |
 | `pd.untouched-off` | no graphics core register is touched while its supply is off |
 | `timers.isolated-wake` | a thread alone on core 3 at real-time priority, sleeping one period at a time, wakes on time |
+| `machine.mark` | the machine's own, on which every bracket of the guest's clock stands: a mark asked of a stopped machine does not come and reads 0, even asked with the number the last mark came with; it comes when the machine runs, no earlier than the mark before; 0 is refused as a number |
 | `irq.threads-placed` | every interrupt thread may run only where the kernel's interrupts are sent (the command line's `irqaffinity`), the threads of a chained domain's interrupts included: none on the isolated processor |
 | `probing.kprobe` | a kprobe event counts a function's calls through tracefs and the kernel goes on |
 | `probing.tracers` | the function tracer and the latency tracers are offered |
@@ -144,8 +147,8 @@ both.
 
 | Case | Property |
 |---|---|
-| `wdt.reset` | kicks that stop reset the machine one period later |
-| `panic.restart` | a panic restarts the machine 10 s later, and the kernel then finds the panic in pstore (the ramoops region, every variant) |
+| `wdt.reset` | kicks that stop reset the machine one period later: 4.5 to 5.5 s of the guest's clock from the last kick's own stamp to the machine's reset (`reset-ns`, placed on the guest's clock) |
+| `panic.restart` | a panic restarts the machine 10 s later (9.5 to 10.5 s of the guest's clock from the line's stamp to the machine's reset), and the kernel then finds the panic in pstore (the ramoops region, every variant) |
 | `ramoops.console` | the recovery kernel keeps the console of the boot before in the tree's ramoops region |
 
 ### Display, input, sound, USB, network
@@ -198,6 +201,22 @@ Not the kernel's, and left with zlktr-xz: what the supervisor and the deck progr
 stop, the heartbeat as the program runs it, the stick's configuration, identity, the screen's
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
+
+## On key 5673a1b1, xz-emu v20261226-1
+
+`5673a1b11964…`, 2026-12-26, the cases moved off the host's clock, on zlktr-emu `v20261226-1`
+(`d136aff`) from the store. On the host's clock: every case, 83 passed and none failed in 595 s;
+again with the host's load at 3, 82 of 83 in 754 s, `link.gated-pace` failing (the left jog 1,078
+transfers where the right had 1,448 and the mixer 1,543, one stall counted: a rate, on host
+time); the link and power groups twice after it, 26 of 26 each. Counted (`--counted`, shift 1):
+82 of 83 in 1,214 s, `boot.log-clean` failing on an SPI transfer in PIO that timed out at the
+boot (`mculink spi4.0: I/O Error in PIO`, -110), seen once and not in the counted run of the
+82 cases before it (82 of 82 in 1,347 s beside a second counted machine). Before the move, on
+`v20261210-1`: 81 of 82 in 374 s, `power.mute-open` failing by the host's clock.
+
+Failed and uncovered: `link.gated-pace` and the other rates still read host time on a machine
+that is not counted; the counted boot's SPI time-out is not explained; `backlight.levels` (the
+Uncovered row above); the cases' host bounds were sized for a machine on the host's clock.
 
 ## On key 2f0e990a
 

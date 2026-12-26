@@ -14,6 +14,7 @@ over the monitor: `far`."""
 import contextlib
 import json
 import re
+import secrets
 import selectors
 import socket
 import subprocess
@@ -99,29 +100,44 @@ class Qmp:
             self.s.close()
 
 
+HUNG_S = 300   # the host's seconds after which a machine that did not do what was awaited is taken for hung
+
+
 class Machine:
     """A started machine. `start` returns once QEMU runs (the lease taken) and its monitor and
     sockets are connected; `wait_agent` once the guest's agent answers."""
 
-    def __init__(self, run_dir, emu, kernel, dtb, initrd, nand):
+    def __init__(self, run_dir, emu, kernel, dtb, initrd, nand, counted=False):
         self.run = Path(run_dir)
+        self.counted = counted
         self.emu, self.kernel, self.dtb, self.initrd, self.nand = emu, kernel, dtb, initrd, nand
         self.port = free_port()
         self.proc = None
         self.qmp = None
         self.socks = {}
         self.heard = {}
+        # how many bytes of each socket's stream have been dropped from the front of what is
+        # kept: a socket is a stream of whole transfers with no marks between them, so a transfer's
+        # start is known only by its place in the stream, never by where a forgetting landed
+        self.dropped = {}
         self.hearing = threading.Condition()
 
     # ---- life ----
-    def start(self, wait):
+    def argv(self, wait):
+        """The emulator's command for this machine."""
         argv = [str(self.emu), "direct", "--run", str(self.run), "--kernel", str(self.kernel), "--dtb", str(self.dtb),
                 "--initrd", str(self.initrd), "--nand", str(self.nand), "--ssh-port", str(self.port),
-                # both of the emulator's places: the cases measure rates and times (the links,
-                # sound, page flips, wakes), which a second machine on the host's processors slows
-                "--sole"]
+                # counted: the guest's clock from its own instructions, on one host thread, so a
+                # second machine or a build beside it moves nothing a case reads on that clock.
+                # Otherwise both of the emulator's places: the cases measure rates and times (the
+                # links, sound, page flips, wakes), which a second machine on the host's processors slows
+                "--counted" if self.counted else "--sole"]
         if wait:
             argv += ["--wait", str(wait)]
+        return argv
+
+    def start(self, wait):
+        argv = self.argv(wait)
         self.stderr = open(self.run / "zlktr-emu.stderr", "wb")
         self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=self.stderr, stdin=subprocess.DEVNULL)
         while not (self.run / "qmp").exists():
@@ -143,6 +159,7 @@ class Machine:
             c.settimeout(SOCKET_S)
             self.socks[label] = c
             self.heard[label] = bytearray()
+            self.dropped[label] = 0
         threading.Thread(target=self._listen, daemon=True).start()
 
     def stderr_text(self):
@@ -219,13 +236,55 @@ class Machine:
     def status(self):
         return self.qmp.cmd("query-status").get("status", "")
 
-    def wait_reset(self, before, seconds):
-        """Wait until the machine has been reset more than `before` times: the host's time it
-        took, or None."""
+    def clock(self):
+        """The machine's time on its own clock (QEMU's virtual clock) as the monitor reads it, in
+        seconds: never ahead, and on a counted machine behind by what the guest has run or idled
+        since the clock was last brought up to date. A time no earlier than which the read
+        happened; for one no later, a mark."""
+        return self.qmp.get("/machine", "clock-ns") / 1e9
+
+    def mark(self):
+        """A time of the machine's clock known on both sides, in seconds: no earlier than the
+        machine's time when this was called and no later than its time when it returned. What a
+        case saw between two marks happened between their times. One asker at a time, and only
+        of a running machine: a stopped one's clock stands and no mark comes."""
+        mine = secrets.randbelow(2**32 - 1) + 1
+        self.qmp.set("/machine", "clock-mark", mine)
+        hung = time.time() + HUNG_S
+        while self.qmp.get("/machine", "clock-mark") != mine:
+            if time.time() > hung:
+                raise RuntimeError("the machine's clock did not move past a mark: stopped or hung")
+            time.sleep(0.001)
+        return self.qmp.get("/machine", "clock-mark-ns") / 1e9
+
+    def uptime_at_zero(self):
+        """The machine's time at which this start's guest uptime was 0: the kernel's clock begins
+        only once it has unpacked itself, seconds after the reset. The guest's uptime (which
+        /proc/uptime cuts to 10 ms) is read between two marks of the machine's clock, and the
+        closest of three pairs is taken: the answer, and how far off it may be either way (half
+        that pair's width and half the 10 ms)."""
+        best = None
+        for _ in range(3):
+            before = self.mark()
+            said = self.out("cut -d' ' -f1 /proc/uptime", timeout=HUNG_S)
+            after = self.mark()
+            try:
+                uptime = float(said)
+            except ValueError:
+                raise RuntimeError(f"the guest's uptime did not read: it said {said!r}") from None
+            if best is None or after - before < (best[1] - 0.005) * 2:
+                best = ((before + after) / 2 - uptime - 0.005, (after - before) / 2 + 0.005)
+        return best
+
+    def wait_reset(self, before, zero=0.0, seconds=HUNG_S):
+        """Wait until the machine has been reset more than `before` times: the guest's uptime
+        at which it was reset, by the machine's clock (`zero` from uptime_at_zero, taken before;
+        without it the answer only says that a reset came); or None if no reset came. `seconds` is the host's and only ends a wait on a machine that
+        is hung: no case reads it as a time."""
         t0 = time.time()
         while time.time() - t0 < seconds:
             if self.resets() > before:
-                return time.time() - t0
+                return self.qmp.get("/machine", "reset-ns") / 1e9 - zero
             time.sleep(0.1)
         return None
 
@@ -254,8 +313,16 @@ class Machine:
                     buf = self.heard[key.data]
                     buf += data
                     if len(buf) > KEPT:
-                        del buf[:len(buf) - KEPT // 2]
+                        self._drop(key.data, len(buf) - KEPT // 2)
                     self.hearing.notify_all()
+
+    def _drop(self, label, n=None):
+        """Forget the first n bytes a socket heard (all of them if not said), keeping the count
+        of the stream's place. Under `hearing`."""
+        buf = self.heard[label]
+        n = len(buf) if n is None else min(n, len(buf))
+        del buf[:n]
+        self.dropped[label] += n
 
     def send(self, label, data):
         """A whole reply for a microcontroller's model, which stands as its inputs: the model
@@ -287,7 +354,7 @@ class Machine:
                 at = buf.find(pattern)
                 if at >= 0:
                     before = bytes(buf[:at])
-                    del buf[:at + len(pattern)]
+                    self._drop(label, at + len(pattern))
                     return before
                 left = end - time.time()
                 if left <= 0:
@@ -300,26 +367,52 @@ class Machine:
         then forgotten; or (None, None) if none came within `timeout` seconds. For a written
         frame, whose counter and check the driver stamps, compared by its content."""
         end = time.time() + timeout
-        k = 0
         with self.hearing:
             buf = self.heard[label]
+            # by the stream's place, not the buffer's: a forgetting that landed inside a transfer
+            # leaves its tail, which is no transfer and may still be on its way
+            first = at = self._edge(label, size)
             while True:
-                while k + size <= len(buf):
+                first, at = max(first, self._edge(label, size)), max(at, self._edge(label, size))
+                while at + size <= self.dropped[label] + len(buf):
+                    k = at - self.dropped[label]
                     t = bytes(buf[k:k + size])
                     if match(t):
-                        before = bytes(buf[:k])
-                        del buf[:k + size]
+                        before = bytes(buf[first - self.dropped[label]:k])
+                        self._drop(label, k + size)
                         return before, t
-                    k += size
+                    at += size
                 left = end - time.time()
                 if left <= 0:
                     return None, None
                 self.hearing.wait(left)
 
+    def _edge(self, label, size):
+        """The stream's place of the first whole transfer of `size` bytes among what is kept."""
+        return self.dropped[label] + -self.dropped[label] % size
+
+    def recv_transfers(self, label, size, count, timeout=3):
+        """Up to `count` whole transfers of `size` bytes a socket heard, from the first whole
+        one kept, within `timeout` seconds; they and what was before them are then forgotten."""
+        deadline = time.time() + timeout
+        with self.hearing:
+            buf = self.heard[label]
+            while True:
+                k = self._edge(label, size) - self.dropped[label]
+                have = max(0, len(buf) - k) // size
+                left = deadline - time.time()
+                if have >= count or left <= 0:
+                    break
+                self.hearing.wait(left)
+            n = min(have, count)
+            data = bytes(buf[k:k + n * size])
+            self._drop(label, k + n * size if n else 0)
+        return data
+
     def forget(self, label):
         """Forget what one socket has heard so far."""
         with self.hearing:
-            self.heard[label].clear()
+            self._drop(label)
 
     def recv(self, label, n, timeout=3):
         """Up to n bytes the SoC clocked out to a microcontroller, within `timeout` seconds."""
@@ -329,7 +422,7 @@ class Machine:
             while len(buf) < n and self.hearing.wait(max(0.0, deadline - time.time())):
                 pass
             data = bytes(buf[:n])
-            del buf[:n]
+            self._drop(label, n)
         return data
 
     def take(self, label, timeout):
@@ -339,7 +432,7 @@ class Machine:
             if not buf:
                 self.hearing.wait_for(lambda: buf, timeout)
             data = bytes(buf)
-            buf.clear()
+            self._drop(label)
         return data
 
     def drain(self, quiet=0.1, limit=1.0):
@@ -352,5 +445,5 @@ class Machine:
                 self.hearing.wait_for(lambda s=sizes: s != [len(self.heard[k]) for k in SPARSE], quiet)
                 if sizes == [len(self.heard[k]) for k in SPARSE]:
                     break
-            for b in self.heard.values():
-                b.clear()
+            for label in self.heard:
+                self._drop(label)

@@ -570,11 +570,11 @@ def link_counter(ctx):
             break
         time.sleep(0.05)
     m.forget(label)
-    held = m.recv(label, 50 * w)
+    held = m.recv_transfers(label, w, 50)
     holder.join()
     time.sleep(0.3)
     m.forget(label)
-    rest = m.recv(label, 20 * w)
+    rest = m.recv_transfers(label, w, 20)
     after = m.out(f"cat /sys/class/misc/mcu-{node}/counter").strip()
     stats = counters(ctx, label)
     rebind(ctx, label)
@@ -705,12 +705,12 @@ def link_sequence(ctx):
     rebind(ctx, label)
     time.sleep(0.2)
     m.forget(label)
-    started = time.time()
+    started = m.mark()
     _, out = m.sh(f"xzt link sequence {NODE[label]} {w} {count}", timeout=120)
     # everything the far end heard up to the last frame
     last = sequence_frame(w, count - 1)
     before, at_last = m.find_transfer(label, wire, lambda t: content(label, t) == content(label, last), timeout=10)
-    took = time.time() - started
+    took = m.mark() - started
     whole, seen = distinct(label, before + at_last, wire, sequence_frame(w, 0), lambda n: sequence_frame(w, n),
                            lambda t: t[0] << 8 | t[1]) if before is not None else (False, [])
     rebind(ctx, label)
@@ -719,7 +719,7 @@ def link_sequence(ctx):
     ok = words[:2] == ["written", str(count)] and whole and seen == list(range(count)) and len(words) == 6 and int(words[5]) > 0
     missing = sorted(set(range(count)) - set(seen))[:5]
     return ok, (f"the writer: {out.strip()}; the far end: zeros, then whole written frames only: {whole}, {len(seen)} distinct, in order: "
-                f"{seen == list(range(count))}, missing {missing}; {took:.1f} s")
+                f"{seen == list(range(count))}, missing {missing}; {took:.1f} s of the machine's clock")
 
 
 @case("link.state")

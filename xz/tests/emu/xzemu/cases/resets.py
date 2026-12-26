@@ -3,11 +3,13 @@
 the two power-offs, a stuck NAND chip that only a reset brings back. They run last on the
 utility machine, each leaving it started again for the next; and the recovery variant's
 console kept over a restart, on its own machine."""
+import re
 import secrets
 import threading
 import time
 
 from .. import nand as image
+from ..machine import HUNG_S
 from . import case
 from .links import at_rest, content, facts, power_reply, stamp
 from .nand import mtds, scratch
@@ -80,13 +82,19 @@ def wdt_reset(ctx):
     apart, then none."""
     m = ctx.m
     resets = m.resets()
-    out = m.out("xzt wdt /dev/watchdog 5 3 1000", timeout=30)
+    zero, width = m.uptime_at_zero()
+    out = m.out("xzt wdt /dev/watchdog 5 3 1000", timeout=HUNG_S)
 
-    took = m.wait_reset(resets, 30)
+    # both ends on the guest's clock: the last kick's own stamp (CLOCK_MONOTONIC), and the uptime
+    # the machine was reset at
+    stamp = re.search(r"last kick at (\d+)", out)
+    kicked = int(stamp.group(1)) / 1e9 if stamp else None
+    at = m.wait_reset(resets, zero)
+    took = at - kicked if at is not None and kicked is not None else None
     up = back(ctx)
-    ok = "timeout 5" in out and took is not None and 4.5 <= took <= 7.5 and up
+    ok = "timeout 5" in out and took is not None and 4.5 <= took <= 5.5 and up
     return ok, (f"{' '.join(out.split()[:2])}; reset {took if took is None else round(took, 1)} s after the last kick "
-                f"(the host's clock, from the command's end); started again: {up}")
+                f"(the guest's clock, from the kick's own stamp, to {width * 1000:.0f} ms); started again: {up}")
 
 
 @case("panic.restart")
@@ -95,20 +103,25 @@ def panic_restart(ctx):
     utility kernel finds the panic in pstore after the restart (the ramoops region, every variant)."""
     m = ctx.m
     resets = m.resets()
+    zero, width = m.uptime_at_zero()
     seen = len(m.console())
     m.out("touch /tmp/panic")
-    deadline = time.time() + 20
+    deadline = time.time() + HUNG_S
     while time.time() < deadline and "Kernel panic" not in m.console()[seen:]:
         time.sleep(0.05)
 
     said = "Kernel panic" in m.console()[seen:]
-    took = m.wait_reset(resets, 30)
-    up = back(ctx)
+    at = m.wait_reset(resets, zero)
     line = next((x for x in m.console()[seen:].splitlines() if "Kernel panic" in x), "")
+    # both ends on the guest's clocks: the line's own stamp (the kernel's log clock, which starts
+    # within milliseconds of its uptime), and the uptime the machine was reset at
+    stamp = re.search(r"\[\s*(\d+\.\d+)\] Kernel panic", line)
+    took = at - float(stamp.group(1)) if at is not None and stamp else None
+    up = back(ctx)
     # the panic's record and the console before it, kept across the reset in the ramoops region
     kept = m.out("cat /sys/fs/pstore/dmesg-ramoops-0 /sys/fs/pstore/console-ramoops-0 2>/dev/null | grep -c 'Kernel panic'") if up else ""
-    ok = said and took is not None and 9.5 <= took <= 12.5 and up and kept.strip() not in ("", "0")
-    return ok, (f"{line.strip()[:100]}; reset {took if took is None else round(took, 1)} s after the line reached the console; started again: {up}; "
+    ok = said and took is not None and 9.5 <= took <= 10.5 and up and kept.strip() not in ("", "0")
+    return ok, (f"{line.strip()[:100]}; reset {took if took is None else round(took, 1)} s after the line's stamp, on the guest's clock to {width * 1000:.0f} ms; started again: {up}; "
                 f"the panic in pstore after: {kept.strip() or 'no file'} lines")
 
 
@@ -163,9 +176,9 @@ def nand_fault_busy(ctx):
     fired = m.qmp.get("/machine/gpmi", "fault-fired-stuck")
     seen = len(m.console())
     m.qmp.set("/machine/gpmi", "fault", f"stuck read {row}")
-    t0 = time.time()
+    t0 = m.mark()
     rc, out = m.sh(f"timeout 30 nanddump -n -s {offset} -l {image.PAGE} -f /tmp/stuck /dev/mtd{number} 2>&1; echo exit $?", timeout=60)
-    took = time.time() - t0
+    took = m.mark() - t0
     now = m.qmp.get("/machine/gpmi", "fault-fired-stuck")
     m.qmp.set("/machine/gpmi", "fault", "clear")
     time.sleep(0.5)
@@ -176,7 +189,7 @@ def nand_fault_busy(ctx):
         ctx.booted()
     again = m.sh(f"nanddump -n -s {offset} -l {image.PAGE} -f /tmp/page /dev/mtd{mtds(ctx)['kernel_b'][0]} 2>&1; echo exit $?")[1] if up else ""
     ok = now == fired + 1 and timed_out and up and m.resets() > resets and "exit 0" in again
-    return ok, (f"the fault fired {now - fired}; the driver's 'DMA timeout': {timed_out}, the read returned after {took:.1f} s; "
+    return ok, (f"the fault fired {now - fired}; the driver's 'DMA timeout': {timed_out}, the read returned after {took:.1f} s of the machine's clock; "
                 f"after a reset the same page reads: {' '.join(again.split())[-40:]}")
 
 
@@ -216,7 +229,7 @@ def ramoops_console(ctx):
     m.out(f"echo {marker} > /dev/kmsg")
     resets = m.resets()
     detached(ctx, "reboot -f")
-    took = m.wait_reset(resets, 30)
+    took = m.wait_reset(resets)
     up = back(ctx)
     kept = m.out("cat /sys/fs/pstore/console-ramoops-0 2>/dev/null | grep -c " + marker) if up else ""
     ok = found.strip() not in ("", "0") and took is not None and up and kept.strip() not in ("", "0")
