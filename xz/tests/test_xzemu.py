@@ -171,6 +171,7 @@ def test_the_command_starts_its_machine_counted_or_on_the_hosts_clock_as_asked(t
             pass
 
     monkeypatch.setattr(cli, "Machine", Recorded)
+    monkeypatch.setattr(cli, "CACHE", tmp_path / "cache")  # the run's directory is made under it
     monkeypatch.setattr(cli.store, "require", lambda key, variant: (tmp_path / key, {"source": {"commit": "c0ffee"}}))
     monkeypatch.setattr(cli.source, "hold", lambda commit, repo: None)
     monkeypatch.setattr(cli, "emulator", lambda: (tmp_path / "zlktr-emu", "a stand-in emulator"))
