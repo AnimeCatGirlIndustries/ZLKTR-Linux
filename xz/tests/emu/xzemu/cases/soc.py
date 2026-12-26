@@ -266,18 +266,19 @@ ROUND_PASS_S = 1.0  # the kernel's last stop_machine pass of boot on a counted c
 @case("machine.round")
 def machine_round(ctx):
     """A counted machine's processors take bounded rounds of turns: the machine's `round-ns` reads
-    what the start recorded and is not 0, a round of under 1,000 ns is refused and changes
+    what the start recorded and is at least 1,000 ns, a round of under 1,000 ns is refused and changes
     nothing, and the kernel's last stop_machine pass of boot (one processor flushing the TLB a page
     at a time, the others spinning: `Freeing unused kernel image` to `Run /init`) takes under a
-    second of the kernel's clock. A machine on the host's clock has no bound, and its pass's time is
-    the host's and only reported. (The machine's, not the kernel's: what makes a counted boot the
-    same boot twice.)"""
+    second of the kernel's clock. A machine on the host's clock has no bound and refuses the
+    same, and the pass's time by the kernel's stamps is reported, not asserted. (The machine's, not
+    the kernel's: without the bound a counted boot's clock differs from run to run.)"""
     m = ctx.m
     clock = json.loads((m.run / "machine.json").read_text())["clock"]
     reads = m.qmp.get("/machine", "round-ns")
     try:
         m.qmp.set("/machine", "round-ns", 999)
         small = "taken"
+        m.qmp.set("/machine", "round-ns", reads)  # the machine as it was found, for the cases after
     except RuntimeError:
         small = "refused"
     after = m.qmp.get("/machine", "round-ns")
@@ -293,7 +294,7 @@ def machine_round(ctx):
     took = at["init"] - at["freeing"]
     said = f"`round-ns` reads {reads} ns, 999 is {small} and it reads {after} after; the pass took {took:.3f} s of the kernel's clock"
     if not ctx.counted:
-        return (clock == {"kind": "host"} and reads == 0 and small == "refused" and after == 0,
+        return (clock.get("kind") == "host" and reads == 0 and small == "refused" and after == 0,
                 said + "; on the host's clock: no bound, the time not asserted")
     return (clock.get("kind") == "counted" and reads == clock.get("round_ns") and reads >= 1000 and small == "refused"
             and after == reads and took < ROUND_PASS_S, said + f"; the start recorded {clock}")

@@ -175,3 +175,26 @@ def test_a_transfer_is_found_by_its_place_in_the_stream_not_by_where_a_forgettin
     m.forget("mixer")
     m.heard["mixer"] += frames[3][1:] + frames[4] + frames[0] + frames[1][:2]
     assert m.recv_transfers("mixer", 4, 5, timeout=0) == frames[4] + frames[0]
+
+
+def test_a_wait_for_the_guests_uptime_is_hung_only_when_the_uptime_stands(tmp_path, monkeypatch):
+    from xzemu import machine
+    files = [tmp_path / n for n in ("zlktr-emu", "zImage", "tree.dtb", "root.cpio.gz", "nand.img")]
+    now = [0.0]
+    monkeypatch.setattr(machine.time, "time", lambda: now[0])
+    monkeypatch.setattr(machine.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+
+    # a guest far slower than the host: 36 s of uptime take ten times HUNG_S of the host's, and come
+    slow = machine.Machine(tmp_path / "a", *files)
+    slow.sh = lambda cmd, timeout=60: (0, str(int(now[0] * 36 / (10 * machine.HUNG_S))))
+    assert slow.wait_uptime(36) == 36
+    assert now[0] >= 10 * machine.HUNG_S
+
+    # a guest whose uptime stands, and one that stops answering: neither waits past HUNG_S
+    for answer in ((0, "7"), (255, "")):
+        now[0] = 0.0
+        stuck = machine.Machine(tmp_path / "b", *files)
+        stuck.sh = lambda cmd, timeout=60: answer
+        with pytest.raises(RuntimeError, match="hung"):
+            stuck.wait_uptime(36)
+        assert now[0] <= machine.HUNG_S + 61

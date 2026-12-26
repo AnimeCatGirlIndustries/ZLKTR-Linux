@@ -257,6 +257,23 @@ class Machine:
             time.sleep(0.001)
         return self.qmp.get("/machine", "clock-mark-ns") / 1e9
 
+    def wait_uptime(self, seconds):
+        """Wait until the guest's uptime is `seconds`, and return the whole seconds it then read.
+        The wait is the guest's, on its clock, however long the host takes over it: the machine is
+        taken for hung only when its uptime has not moved, or it has not answered, for HUNG_S of
+        the host's."""
+        last, hung = None, time.time() + HUNG_S
+        while True:
+            rc, said = self.sh("cut -d. -f1 /proc/uptime")
+            if rc == 0 and said.isdigit():
+                if int(said) >= seconds:
+                    return int(said)
+                if int(said) != last:
+                    last, hung = int(said), time.time() + HUNG_S
+            if time.time() > hung:
+                raise RuntimeError(f"the guest's uptime stood at {last} s, awaited {seconds} s: stopped or hung")
+            time.sleep(1)
+
     def uptime_at_zero(self):
         """The machine's time at which this start's guest uptime was 0: the kernel's clock begins
         only once it has unpacked itself, seconds after the reset. The guest's uptime (which

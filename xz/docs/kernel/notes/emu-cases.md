@@ -24,7 +24,7 @@ with its property.
 | The far ends | each case drives what it names of the machine: the five microcontrollers (below), the sound path's socket and `/machine/sound`, the touch controller, the NAND chip's cells and faults, the stick and the MIDI device on the hub, registers read over QMP |
 | What is read from where | what a device is (labels, buses, lines, partitions, LEDs, rails, the touch plate) from the tree the machine boots; the link lengths from the driver's own line at binding; the outputs call's frames from the key's `link.zig`; the fuse words and the revision from the machine's registers. Nothing restates another project's tables |
 | A case | one property, one name, pass or fail with what it read. The utility cases share one boot and run in a fixed order, each leaving the machine as it found it; the cases that end a run of the kernel (`cases/resets.py`) come last and each starts the machine again |
-| Time | no case asserts or reports a time of the host's clock: the host's clock only ends a wait on a machine that is hung (`HUNG_S`) or a poll. A time is the guest's own (its uptime, a console line's stamp, a tool's stamp) or the machine's: `reset-ns` and the controller's `mute-changes` are exact; `clock-ns` (`Machine.clock`) is never ahead and, on a counted machine, behind, so it serves only as a time no earlier than the read; `Machine.mark` is a time known on both sides, and `Machine.uptime_at_zero` places the guest's uptime on the machine's clock between two marks, with its width. `--counted` starts the machines on the emulator's counted clock, one place each in place of both. `clock-ns`, the mark and `--counted` are the emulator's from `v20261226-1` |
+| Time | no case asserts or reports a time of the host's clock: the host's clock only ends a wait on a machine that is hung (`HUNG_S`) or a poll. A time is the guest's own (its uptime, a console line's stamp, a tool's stamp) or the machine's: `reset-ns` and the controller's `mute-changes` are exact; `clock-ns` (`Machine.clock`) is never ahead and, on a counted machine, behind, so it serves only as a time no earlier than the read; `Machine.mark` is a time known on both sides, and `Machine.uptime_at_zero` places the guest's uptime on the machine's clock between two marks, with its width. `--counted` starts the machines on the emulator's counted clock, one place each in place of both. A wait for the guest's uptime (`Machine.wait_uptime`) is a poll: hung only when the uptime stands for `HUNG_S`. `clock-ns`, the mark and `--counted` are the emulator's from `v20261226-1`, `round-ns` from `v20261226-2` |
 | Uncovered | `backlight.levels`: that the trim comes before the enable line, and the gap between them, are shown only when a poll catches the PWM still off and the line still low; read 2026-12-26 on both clocks the line was already high when the PWM was found on, so the case then bounds only how late the line was, or says the gap was not measured. The property needs the machine's own stamps of the two events (the PWM's enable and the line's change, as the power controller's `mute-changes` is for the mute): an emulator change, not made |
 | A run | every case takes about six minutes on the host's clock and nine and a half counted on the development host. A run directory under `xz/.cache/xzemu/runs/` is removed when its cases pass and kept, without its NAND image, when one fails |
 
@@ -139,7 +139,7 @@ both.
 | `pd.untouched-off` | no graphics core register is touched while its supply is off |
 | `timers.isolated-wake` | a thread alone on core 3 at real-time priority, sleeping one period at a time, wakes on time |
 | `machine.mark` | the machine's own, on which every bracket of the guest's clock stands: a mark asked of a stopped machine does not come and reads 0, even asked with the number the last mark came with; it comes when the machine runs, no earlier than the mark before; 0 is refused as a number |
-| `machine.round` | the machine's own, which makes a counted boot the same boot twice: a counted machine's `round-ns` reads what its start recorded in `machine.json` and is not 0, a round under 1,000 ns is refused and changes nothing, and the kernel's last `stop_machine` pass of boot (`Freeing unused kernel image` to `Run /init`: one processor flushing the TLB a page at a time, the others spinning) takes under 1 s of the kernel's clock (0.06 s read; 8.9 to 22.8 s on v20261226-1, which had no bound and charged each spinning processor a whole turn a page). On the host's clock: no bound (`round-ns` 0), the pass's time reported and not asserted |
+| `machine.round` | the machine's own, without which a counted boot's clock differs from run to run (no case compares two boots): a counted machine's `round-ns` reads what its start recorded in `machine.json` and is at least 1,000 ns, a round under 1,000 ns is refused and changes nothing, and the kernel's last `stop_machine` pass of boot (`Freeing unused kernel image` to `Run /init`: one processor flushing the TLB a page at a time, the others spinning) takes under 1 s of the kernel's clock (0.06 s read; 8.9 to 22.8 s on v20261226-1, which had no bound and charged each spinning processor a whole turn a page). The second tells a bounded round from none, not one bound from another: the first does that. On the host's clock: the start recorded the host's clock, no bound (`round-ns` 0), a round under 1,000 ns refused all the same, the pass's time by the kernel's stamps reported and not asserted |
 | `irq.threads-placed` | every interrupt thread may run only where the kernel's interrupts are sent (the command line's `irqaffinity`), the threads of a chained domain's interrupts included: none on the isolated processor |
 | `probing.kprobe` | a kprobe event counts a function's calls through tracefs and the kernel goes on |
 | `probing.tracers` | the function tracer and the latency tracers are offered |
@@ -210,12 +210,17 @@ machine's processors take rounds of turns bounded at 20 µs (`machine.round`). O
 clock: every case, 84 passed and none failed in 343 s. Counted (`--counted`): 83 of 84 in 601 s,
 `pmic.unused-off` failing: it waits in the guest for 36 s of the guest's uptime and gave the
 host 96 s for that, which a counted boot on v20261226-1 met only because the boot itself had
-taken most of the 36 s; the wait is now ended by the host only on a machine that is hung
-(`HUNG_S`). With that: every case counted, 84 passed and none failed in 557 s on one machine
-(1,214 s, 82 of 83, on v20261226-1). The boot's last `stop_machine` pass: 0.061 s counted,
+taken most of the 36 s. With that one wait given 300 s of the host's: every case counted, 84
+passed and none failed in 557 s on one machine (1,214 s, 82 of 83, on v20261226-1). How many of
+the host's seconds the 36 take was not read (over 96, under 300), so the case now polls the
+guest's uptime and takes the machine for hung only when the uptime stands (`Machine.wait_uptime`).
+So, the two cases alone: counted, both pass in 102 s of the host's with the boot (the sweep read
+at 36 s); on the host's clock in 41 s.
+The host's clock run is 343 s against 595 s on v20261226-1 with nothing changed on that clock:
+the host's load at either run was not recorded, and the difference is not explained. The boot's last `stop_machine` pass: 0.061 s counted,
 0.028 s on the host's clock. The SPI transfer in PIO that timed out at one counted boot on
 v20261226-1 did not recur in these runs; its cause is not shown. Not sized again for a counted
-machine: the host's bound on the other guest commands the cases run (25 of them), all met here.
+machine: the host's bounds on the cases' other guest commands, all met here.
 
 ## On key 5673a1b1, xz-emu v20261226-1
 
