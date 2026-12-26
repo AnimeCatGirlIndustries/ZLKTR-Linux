@@ -116,6 +116,10 @@ class Machine:
         self.qmp = None
         self.socks = {}
         self.heard = {}
+        # how many bytes of each socket's stream have been dropped from the front of what is
+        # kept: a socket is a stream of whole transfers with no marks between them, so a transfer's
+        # start is known only by its place in the stream, never by where a forgetting landed
+        self.dropped = {}
         self.hearing = threading.Condition()
 
     # ---- life ----
@@ -155,6 +159,7 @@ class Machine:
             c.settimeout(SOCKET_S)
             self.socks[label] = c
             self.heard[label] = bytearray()
+            self.dropped[label] = 0
         threading.Thread(target=self._listen, daemon=True).start()
 
     def stderr_text(self):
@@ -308,8 +313,16 @@ class Machine:
                     buf = self.heard[key.data]
                     buf += data
                     if len(buf) > KEPT:
-                        del buf[:len(buf) - KEPT // 2]
+                        self._drop(key.data, len(buf) - KEPT // 2)
                     self.hearing.notify_all()
+
+    def _drop(self, label, n=None):
+        """Forget the first n bytes a socket heard (all of them if not said), keeping the count
+        of the stream's place. Under `hearing`."""
+        buf = self.heard[label]
+        n = len(buf) if n is None else min(n, len(buf))
+        del buf[:n]
+        self.dropped[label] += n
 
     def send(self, label, data):
         """A whole reply for a microcontroller's model, which stands as its inputs: the model
@@ -341,7 +354,7 @@ class Machine:
                 at = buf.find(pattern)
                 if at >= 0:
                     before = bytes(buf[:at])
-                    del buf[:at + len(pattern)]
+                    self._drop(label, at + len(pattern))
                     return before
                 left = end - time.time()
                 if left <= 0:
@@ -354,15 +367,18 @@ class Machine:
         then forgotten; or (None, None) if none came within `timeout` seconds. For a written
         frame, whose counter and check the driver stamps, compared by its content."""
         end = time.time() + timeout
-        k = 0
         with self.hearing:
+            # from the first whole transfer kept: a forgetting that landed inside a transfer
+            # leaves its tail, which is no transfer
+            self._drop(label, -self.dropped[label] % size)
+            k = 0
             buf = self.heard[label]
             while True:
                 while k + size <= len(buf):
                     t = bytes(buf[k:k + size])
                     if match(t):
                         before = bytes(buf[:k])
-                        del buf[:k + size]
+                        self._drop(label, k + size)
                         return before, t
                     k += size
                 left = end - time.time()
@@ -373,7 +389,7 @@ class Machine:
     def forget(self, label):
         """Forget what one socket has heard so far."""
         with self.hearing:
-            self.heard[label].clear()
+            self._drop(label)
 
     def recv(self, label, n, timeout=3):
         """Up to n bytes the SoC clocked out to a microcontroller, within `timeout` seconds."""
@@ -383,7 +399,7 @@ class Machine:
             while len(buf) < n and self.hearing.wait(max(0.0, deadline - time.time())):
                 pass
             data = bytes(buf[:n])
-            del buf[:n]
+            self._drop(label, n)
         return data
 
     def take(self, label, timeout):
@@ -393,7 +409,7 @@ class Machine:
             if not buf:
                 self.hearing.wait_for(lambda: buf, timeout)
             data = bytes(buf)
-            buf.clear()
+            self._drop(label)
         return data
 
     def drain(self, quiet=0.1, limit=1.0):
@@ -406,5 +422,5 @@ class Machine:
                 self.hearing.wait_for(lambda s=sizes: s != [len(self.heard[k]) for k in SPARSE], quiet)
                 if sizes == [len(self.heard[k]) for k in SPARSE]:
                     break
-            for b in self.heard.values():
-                b.clear()
+            for label in self.heard:
+                self._drop(label)

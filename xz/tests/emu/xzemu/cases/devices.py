@@ -699,7 +699,7 @@ def sound_capture(ctx, cmd, timeout=60):
     """What the far end of the DSP's two links saw while `cmd` ran on the guest: (records, output)."""
     m = ctx.m
     with m.hearing:
-        m.heard["sound"].clear()
+        m._drop("sound")
     m.qmp.set("/machine/sound", "capture", True)
     try:
         status, out = m.sh(cmd, timeout)
