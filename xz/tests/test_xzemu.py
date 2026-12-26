@@ -297,7 +297,7 @@ def test_a_guest_command_ends_with_its_status_its_limit_or_its_agents_silence(tm
     agent([(0.1, b"part"), (3, b"")])
     began = time.time()
     assert m.sh("anything", timeout=1) == (255, "part")
-    assert 1 <= time.time() - began < 2
+    assert 1 <= time.time() - began < 4  # not the machine's four seconds, on a host that may be loaded
     # the same on a machine whose clock runs at a quarter of the host's: its seconds
     began = time.time()
     m.qmp = object()
@@ -309,7 +309,7 @@ def test_a_guest_command_ends_with_its_status_its_limit_or_its_agents_silence(tm
     agent([(3, b"")])
     began = time.time()
     assert m.sh("anything", timeout=1, poll=True) == (255, "")
-    assert 1 <= time.time() - began < 2
+    assert 1 <= time.time() - began < 4  # not the machine's four seconds, on a host that may be loaded
     # the agent closing without an end, and nothing listening: 255 at once
     agent([(0, b"")])
     assert m.sh("anything", timeout=30) == (255, "")

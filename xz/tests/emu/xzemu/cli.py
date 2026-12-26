@@ -133,7 +133,7 @@ def run_boot(boot, names, ctx, wait):
             results.append(run_case(name, ctx))
             if not m.alive():
                 break
-            if m.sh("true", 10, poll=True)[0] != 0:
+            if m.sh("true", 10)[0] != 0:
                 # a case left the machine without its agent: start it again for the next
                 if not m.reboot(BOOT_S):
                     break
