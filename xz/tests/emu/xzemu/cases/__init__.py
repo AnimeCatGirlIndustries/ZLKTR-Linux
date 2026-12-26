@@ -47,6 +47,7 @@ class Context:
     initrd: Path = None
     machine: object = None
     boot: str = ""
+    counted: bool = False
     facts: dict = field(default_factory=dict)
 
     @property

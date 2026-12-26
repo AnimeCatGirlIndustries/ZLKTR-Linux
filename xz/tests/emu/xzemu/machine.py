@@ -118,7 +118,8 @@ class Machine:
         self.hearing = threading.Condition()
 
     # ---- life ----
-    def start(self, wait):
+    def argv(self, wait):
+        """The emulator's command for this machine."""
         argv = [str(self.emu), "direct", "--run", str(self.run), "--kernel", str(self.kernel), "--dtb", str(self.dtb),
                 "--initrd", str(self.initrd), "--nand", str(self.nand), "--ssh-port", str(self.port),
                 # counted: the guest's clock from its own instructions, on one host thread, so a
@@ -128,6 +129,10 @@ class Machine:
                 "--counted" if self.counted else "--sole"]
         if wait:
             argv += ["--wait", str(wait)]
+        return argv
+
+    def start(self, wait):
+        argv = self.argv(wait)
         self.stderr = open(self.run / "zlktr-emu.stderr", "wb")
         self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=self.stderr, stdin=subprocess.DEVNULL)
         while not (self.run / "qmp").exists():
@@ -226,24 +231,41 @@ class Machine:
         return self.qmp.cmd("query-status").get("status", "")
 
     def clock(self):
-        """The machine's time now, on its own clock (QEMU's virtual clock), in seconds. On a counted
-        machine never ahead, and behind by what the guest has run since its processors' last turn
-        ended (at most to its next timer, no more than 100 ms): exact once the guest idles."""
+        """The machine's time on its own clock (QEMU's virtual clock) as the monitor reads it, in
+        seconds: never ahead, and on a counted machine behind by what the guest has run or idled
+        since the clock was last brought up to date. A time no earlier than which the read
+        happened; for one no later, a mark."""
         return self.qmp.get("/machine", "clock-ns") / 1e9
+
+    def mark(self):
+        """A time of the machine's clock known on both sides, in seconds: no earlier than the
+        machine's time when this was called and no later than its time when it returned. What a
+        case saw between two marks happened between their times."""
+        count = self.qmp.get("/machine", "clock-marks")
+        self.qmp.set("/machine", "clock-mark", True)
+        hung = time.time() + HUNG_S
+        while self.qmp.get("/machine", "clock-marks") == count:
+            if time.time() > hung:
+                raise RuntimeError("the machine's clock did not move past a mark: stopped or hung")
+        return self.qmp.get("/machine", "clock-mark-ns") / 1e9
 
     def uptime_at_zero(self):
         """The machine's time at which this start's guest uptime was 0: the kernel's clock begins
         only once it has unpacked itself, seconds after the reset. The guest's uptime (which
-        /proc/uptime cuts to 10 ms) is read between two readings of the machine's clock, and the
+        /proc/uptime cuts to 10 ms) is read between two marks of the machine's clock, and the
         closest of three pairs is taken: the answer, and how far off it may be either way (half
         that pair's width and half the 10 ms)."""
         best = None
         for _ in range(3):
-            before = self.clock()
+            before = self.mark()
             said = self.out("cut -d' ' -f1 /proc/uptime", timeout=HUNG_S)
-            after = self.clock()
-            if best is None or after - before < best[1] * 2:
-                best = ((before + after) / 2 - float(said) - 0.005, (after - before) / 2 + 0.005)
+            after = self.mark()
+            try:
+                uptime = float(said)
+            except ValueError:
+                raise RuntimeError(f"the guest's uptime did not read: it said {said!r}") from None
+            if best is None or after - before < (best[1] - 0.005) * 2:
+                best = ((before + after) / 2 - uptime - 0.005, (after - before) / 2 + 0.005)
         return best
 
     def wait_reset(self, before, zero=0.0, seconds=HUNG_S):

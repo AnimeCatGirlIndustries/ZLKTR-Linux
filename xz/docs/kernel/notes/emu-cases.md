@@ -5,7 +5,7 @@ one property each, run on a key before it is handed to zlktr-xz. zlktr-xz's `tes
 what its programs need of the kernel, not the kernel itself. This note is how the cases are
 made and what each checks; the task is `kernel.emu-cases`.
 
-    uv run --project xz xzemu KEY [CASE...] [--wait SECONDS] [--list]
+    uv run --project xz xzemu KEY [CASE...] [--wait SECONDS] [--counted] [--list]
 
 Every case, or the named ones (a name, or a group such as `link` or `nand.ecc`). One `PASS` or
 `FAIL` line a case with what it read, then the counts, the host's load at the start and the
@@ -24,6 +24,7 @@ with its property.
 | The far ends | each case drives what it names of the machine: the five microcontrollers (below), the sound path's socket and `/machine/sound`, the touch controller, the NAND chip's cells and faults, the stick and the MIDI device on the hub, registers read over QMP |
 | What is read from where | what a device is (labels, buses, lines, partitions, LEDs, rails, the touch plate) from the tree the machine boots; the link lengths from the driver's own line at binding; the outputs call's frames from the key's `link.zig`; the fuse words and the revision from the machine's registers. Nothing restates another project's tables |
 | A case | one property, one name, pass or fail with what it read. The utility cases share one boot and run in a fixed order, each leaving the machine as it found it; the cases that end a run of the kernel (`cases/resets.py`) come last and each starts the machine again |
+| Time | no case asserts or reports a time of the host's clock: the host's clock only ends a wait on a machine that is hung (`HUNG_S`) or a poll. A time is the guest's own (its uptime, a console line's stamp, a tool's stamp) or the machine's: `reset-ns` and the controller's `mute-changes` are exact; `clock-ns` (`Machine.clock`) is never ahead and, on a counted machine, behind, so it serves only as a time no earlier than the read; `Machine.mark` is a time known on both sides, and `Machine.uptime_at_zero` places the guest's uptime on the machine's clock between two marks, with its width. `--counted` starts the machines on the emulator's counted clock, one place each in place of both. These need an emulator build with `clock-ns`, the marks and `--counted`: xz-emu `topic/counted-clock` through `ZLKTR_EMU_DIR` until it is tagged and `EMU_TAG` moves to that tag in the same change |
 | A run | every case takes about five and a half minutes on the development host. A run directory under `xz/.cache/xzemu/runs/` is removed when its cases pass and kept, without its NAND image, when one fails |
 
 ## The microcontrollers' far ends
@@ -102,7 +103,7 @@ both.
 | `power.outputs` | the outputs call puts the running and wound-down frames on the link, and reads back (the state's bits 0 and 1); it wants a node open for writing, 0 or 1, and the power controller's node |
 | `power.state` | the state call composes the frame from its fields; stock's wound-down frame is the dark lights with the request; a reserved byte or a value out of range is refused |
 | `power.node-closed` | when the last file open for writing on the node is closed, by a stop or by a program killed, the starting frame stands again |
-| `power.mute-open` | from a cold start (the switch off and on again: the controller cuts the supply and starts the machine, a power-on reset, its 10 s timer anew) the outputs state reads the mute closed and no warm start, and GPR10 (`xp 0x020d8044`) the driver's cold mark (bit 0) without bit 1; the waiting outputs call with 2 (`xzt outputs ... up-open`) returns with bit 2, never before the controller's mute line went high (the line read over the monitor beside the call, as often as it answers; the call's return placed on the host's clock through the guest's `/proc/uptime` read between two of the host's) and not more than 1.0 s after it; the line's last change is high; GPR10 then has bit 1 too. The bound is set from the estimate, not yet measured: the driver places the release of the resets at its own clock's zero (later than the machine's start) and a request standing at the timer's end 0.24 s after it, which the model does not wait |
+| `power.mute-open` | from a cold start (the switch off and on again: the controller cuts the supply and starts the machine, a power-on reset, its 10 s timer anew) the outputs state reads the mute closed and no warm start, and GPR10 (`xp 0x020d8044`) the driver's cold mark (bit 0) without bit 1; the waiting outputs call with 2 (`xzt outputs ... up-open`) returns with bit 2, never before the controller's mute line went high (the rise by the controller's own record on the machine's clock, `mute-changes`; the call's return placed on that clock through the guest's `/proc/uptime` read between two marks of it) and not more than 3.0 s after it; the line's last change is high; GPR10 then has bit 1 too. The bound is set from the estimate, not yet measured: the driver places the release of the resets at its own clock's zero (later than the machine's start) and a request standing at the timer's end 0.24 s after it, which the model does not wait |
 | `power.mute-warm` | after the mute opened, a warm restart (`reboot -f`): the first outputs state read after it, before anything is asked, has bit 3 (a warm start) and bit 2 (the mute open); the line stays high with no change; the waiting call with 2 returns at once; GPR10 keeps both bits |
 | `power.off-switch-on` | a power-off with the switch on is a power-off all the same, in stock's order: the mixer's far end hears the standby request (`a0` on zeros, its check good), accepts it and becomes prepared by itself, and both jogs stand by (`display-dark`, `lights` 0, `backlight` 0, `ring` off); then the last frame goes to the power controller, which removes the supply. The order by the driver's lines on the console (the mixer and both jogs prepared, each before the last frame) and by the far ends read together (never a last frame at the controller with the mixer not prepared or a jog not standing by); no restart, no panic |
 | `power.off` | a power-off with the switch off: the mixer prepared and both jogs standing by before the last frame, on the console and at the far ends, then the machine shuts down |
@@ -144,8 +145,8 @@ both.
 
 | Case | Property |
 |---|---|
-| `wdt.reset` | kicks that stop reset the machine one period later |
-| `panic.restart` | a panic restarts the machine 10 s later, and the kernel then finds the panic in pstore (the ramoops region, every variant) |
+| `wdt.reset` | kicks that stop reset the machine one period later: 4.5 to 5.5 s of the guest's clock from the last kick's own stamp to the machine's reset (`reset-ns`, placed on the guest's clock) |
+| `panic.restart` | a panic restarts the machine 10 s later (9.5 to 10.5 s of the guest's clock from the line's stamp to the machine's reset), and the kernel then finds the panic in pstore (the ramoops region, every variant) |
 | `ramoops.console` | the recovery kernel keeps the console of the boot before in the tree's ramoops region |
 
 ### Display, input, sound, USB, network

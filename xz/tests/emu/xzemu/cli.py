@@ -193,8 +193,7 @@ def main(argv=None):
         source.hold(record["source"]["commit"], REPO)
     except store.Refused as refusal:
         sys.exit(f"xzemu: {refusal}")
-    ctx = Context(key=entry.name, record=record, variants=variants, repo=REPO, cache=CACHE)
-    ctx.counted = a.counted
+    ctx = Context(key=entry.name, record=record, variants=variants, repo=REPO, cache=CACHE, counted=a.counted)
     which = "no machine needed"
     if any(CASES[n].boot != "none" for n in names):
         ctx.emu, which = emulator()

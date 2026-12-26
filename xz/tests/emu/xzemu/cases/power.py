@@ -2,7 +2,6 @@
 """The power controller's link: the power switch read from its reply, as a level and as a key,
 and the outputs call. The power-off cases come last (resets.py): they stop the machine."""
 import re
-import threading
 import time
 
 from . import case
@@ -283,35 +282,6 @@ def mute_changes(m):
     return out
 
 
-class LineWatch:
-    """The mute line read over the monitor as often as it answers, beside the case, each reading
-    between two of the machine's clock: the machine's time before the last reading that found it
-    low (it was low no earlier than that) and after the first that found it high (it was high
-    by then)."""
-
-    def __init__(self, m):
-        self.m, self.stop_ = m, False
-        self.last_low = self.first_high = None
-        self.t = threading.Thread(target=self.run, daemon=True)
-        self.t.start()
-
-    def run(self):
-        before = self.m.clock()
-        while not self.stop_:
-            high = bool(self.m.qmp.get("/machine/mcu-power", "mute-line"))
-            after = self.m.clock()
-            if high and self.first_high is None:
-                self.first_high = after
-            if not high:
-                self.last_low = before
-            before = after
-            time.sleep(0.002)
-
-    def stop(self):
-        self.stop_ = True
-        self.t.join()
-
-
 def up_open(ctx, timeout=40):
     """The waiting outputs call with 2, held open after: (ms the call took, CLOCK_MONOTONIC s it
     returned at, the state just after), or None with what it said."""
@@ -340,39 +310,32 @@ def power_mute_open(ctx):
     gpr_before = m.qmp.word(GPR10)
     line_before = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
     # the guest's CLOCK_MONOTONIC (its uptime, with no suspend) placed on the machine's clock
-    try:
-        zero, width = m.uptime_at_zero()
-        offset = (zero - width, zero + width)
-    except ValueError:
-        offset = None
-    watch = LineWatch(m)
-    time.sleep(0.05)
+    zero, width = m.uptime_at_zero()
     got, said = up_open(ctx)
-    time.sleep(0.05)
-    watch.stop()
     gpr_after = m.qmp.word(GPR10)
     changes = mute_changes(m)
     line_after = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
-    if got is None or offset is None or watch.first_high is None:
+    if got is None or not changes or changes[-1][1] != 1:
         return False, (f"after the cold start: state {fresh}, line high {line_before}; the waiting call with 2: {said!r}; "
-                       f"the guest's clock read: {offset is not None}; the line seen going high: {watch.first_high is not None}")
+                       f"the line's last change {changes[-1] if changes else None}")
     took_ms, at_s, after = got
-    # the moment bit 2 was set, on the machine's clock: the call's return, by the guest's clock and
-    # the offset's range
-    set_lo, set_hi = at_s + offset[0], at_s + offset[1]
-    not_before = watch.last_low is None or set_hi >= watch.last_low
-    lag = set_lo - watch.first_high
+    # the line's rise, by the controller's own record on the machine's clock; and the moment bit 2
+    # was set on that clock: the call's return, by the guest's clock, to the offset's width
+    rise = changes[-1][0] / 1e9
+    set_lo, set_hi = at_s + zero - width, at_s + zero + width
+    not_before = set_hi >= rise
+    lag = set_lo - rise
     within = lag <= BOUND_S
     asked_guest = at_s - took_ms / 1000
     ok = fresh is not None and fresh & (OPEN | WARM) == 0 and not line_before \
         and gpr_before & (COLD_SEEN | RELEASED) == COLD_SEEN and after & OPEN and not after & WARM \
-        and not_before and within and line_after and changes and changes[-1][1] == 1 \
+        and not_before and within and line_after \
         and gpr_after & (COLD_SEEN | RELEASED) == (COLD_SEEN | RELEASED)
     return ok, (f"after the cold start: state {fresh} (bit 2 {bool(fresh is not None and fresh & OPEN)}, bit 3 {bool(fresh is not None and fresh & WARM)}), "
                 f"the line high {line_before}, GPR10 {gpr_before:#010x}; asked at {asked_guest:.3f} s on the guest's clock, the call took {took_ms} ms, "
-                f"state after {after}; the line last seen low {0 if watch.last_low is None else watch.first_high - watch.last_low:.3f} s before first seen high; "
-                f"bit 2 {lag:+.3f} s after the line was first seen high (no sooner than the line: {not_before}; within {BOUND_S} s: {within}); "
-                f"the line's last change {changes[-1] if changes else None}; GPR10 after {gpr_after:#010x}")
+                f"state after {after}; the line rose at {rise - zero:.3f} s on the guest's clock (the controller's record); "
+                f"bit 2 {set_lo - rise:+.3f} to {set_hi - rise:+.3f} s after it (no sooner than the line: {not_before}; within {BOUND_S} s: {within}); "
+                f"GPR10 after {gpr_after:#010x}")
 
 
 @case("power.mute-warm")

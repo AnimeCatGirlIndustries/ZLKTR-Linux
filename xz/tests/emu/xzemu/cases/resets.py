@@ -83,19 +83,18 @@ def wdt_reset(ctx):
     m = ctx.m
     resets = m.resets()
     zero, width = m.uptime_at_zero()
-    out = m.out("xzt wdt /dev/watchdog 5 3 1000; cut -d' ' -f1 /proc/uptime", timeout=HUNG_S)
+    out = m.out("xzt wdt /dev/watchdog 5 3 1000", timeout=HUNG_S)
 
-    # both ends on the guest's clock: its uptime at the command's end, and the uptime it was reset at
-    try:
-        kicked = float(out.split()[-1])
-    except (IndexError, ValueError):
-        kicked = None
+    # both ends on the guest's clock: the last kick's own stamp (CLOCK_MONOTONIC), and the uptime
+    # the machine was reset at
+    stamp = re.search(r"last kick at (\d+)", out)
+    kicked = int(stamp.group(1)) / 1e9 if stamp else None
     at = m.wait_reset(resets, zero)
     took = at - kicked if at is not None and kicked is not None else None
     up = back(ctx)
     ok = "timeout 5" in out and took is not None and 4.5 <= took <= 5.5 and up
     return ok, (f"{' '.join(out.split()[:2])}; reset {took if took is None else round(took, 1)} s after the last kick "
-                f"(the guest's clock, from the command's end, to {width * 1000:.0f} ms); started again: {up}")
+                f"(the guest's clock, from the kick's own stamp, to {width * 1000:.0f} ms); started again: {up}")
 
 
 @case("panic.restart")
@@ -114,7 +113,8 @@ def panic_restart(ctx):
     said = "Kernel panic" in m.console()[seen:]
     at = m.wait_reset(resets, zero)
     line = next((x for x in m.console()[seen:].splitlines() if "Kernel panic" in x), "")
-    # both ends on the guest's clock: the line's own stamp, and the uptime the machine was reset at
+    # both ends on the guest's clocks: the line's own stamp (the kernel's log clock, which starts
+    # within milliseconds of its uptime), and the uptime the machine was reset at
     stamp = re.search(r"\[\s*(\d+\.\d+)\] Kernel panic", line)
     took = at - float(stamp.group(1)) if at is not None and stamp else None
     up = back(ctx)

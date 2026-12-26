@@ -135,3 +135,14 @@ def test_cases_are_named_once_with_their_property():
     assert cli.chosen(["link"]) == [n for n in CASES if n.startswith("link.")]
     with pytest.raises(SystemExit):
         cli.chosen(["no.such.case"])
+
+
+def test_a_counted_machine_takes_one_place_and_the_emulators_counted_clock(tmp_path):
+    from xzemu.machine import Machine
+    files = [tmp_path / n for n in ("zlktr-emu", "zImage", "tree.dtb", "root.cpio.gz", "nand.img")]
+    as_today = Machine(tmp_path / "a", *files).argv(0)
+    counted = Machine(tmp_path / "b", *files, counted=True).argv(30)
+    # as today both of the emulator's places, the guest on the host's clock
+    assert as_today[-1] == "--sole" and "--counted" not in as_today
+    # counted: one place, and the wait for it
+    assert "--sole" not in counted and counted[-3:] == ["--counted", "--wait", "30"]
