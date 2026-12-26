@@ -171,7 +171,8 @@ def main(argv=None):
     p.add_argument("key", nargs="?", help="a key (or commit) of the kernel store")
     p.add_argument("cases", nargs="*", help="cases or groups to run (default: all)")
     p.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="queue this long for the emulator lease")
-    p.add_argument("--counted", action="store_true", help="the machines on the counted clock (an emulator build that has it), one of the emulator's places each")
+    p.add_argument("--host-clock", action="store_true", help="the machines on the host's clock, both of the emulator's places for each: to compare with; "
+                   "as it comes a machine is on the emulator's counted clock and takes one place")
     p.add_argument("--list", action="store_true", help="name every case and its property, and stop")
     a = p.parse_args(argv)
     if a.list:
@@ -193,7 +194,7 @@ def main(argv=None):
         source.hold(record["source"]["commit"], REPO)
     except store.Refused as refusal:
         sys.exit(f"xzemu: {refusal}")
-    ctx = Context(key=entry.name, record=record, variants=variants, repo=REPO, cache=CACHE, counted=a.counted)
+    ctx = Context(key=entry.name, record=record, variants=variants, repo=REPO, cache=CACHE, counted=not a.host_clock)
     which = "no machine needed"
     if any(CASES[n].boot != "none" for n in names):
         ctx.emu, which = emulator()
