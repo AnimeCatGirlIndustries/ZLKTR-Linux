@@ -271,7 +271,8 @@ class Machine:
                 if int(said) != last:
                     last, hung = int(said), time.time() + HUNG_S
             if time.time() > hung:
-                raise RuntimeError(f"the guest's uptime stood at {last} s, awaited {seconds} s: stopped or hung")
+                stood = "the guest did not answer" if last is None else f"the guest's uptime stood at {last} s"
+                raise RuntimeError(f"{stood}, awaited {seconds} s: stopped or hung")
             time.sleep(1)
 
     def uptime_at_zero(self):

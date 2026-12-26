@@ -277,7 +277,7 @@ def machine_round(ctx):
     reads = m.qmp.get("/machine", "round-ns")
     try:
         m.qmp.set("/machine", "round-ns", 999)
-        small = "taken"
+        small = f"taken (it then read {m.qmp.get('/machine', 'round-ns')} and was put back)"
         m.qmp.set("/machine", "round-ns", reads)  # the machine as it was found, for the cases after
     except RuntimeError:
         small = "refused"

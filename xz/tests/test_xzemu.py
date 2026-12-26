@@ -191,10 +191,10 @@ def test_a_wait_for_the_guests_uptime_is_hung_only_when_the_uptime_stands(tmp_pa
     assert now[0] >= 10 * machine.HUNG_S
 
     # a guest whose uptime stands, and one that stops answering: neither waits past HUNG_S
-    for answer in ((0, "7"), (255, "")):
+    for answer, said in (((0, "7"), "stood at 7 s"), ((255, ""), "did not answer")):
         now[0] = 0.0
         stuck = machine.Machine(tmp_path / "b", *files)
         stuck.sh = lambda cmd, timeout=60: answer
-        with pytest.raises(RuntimeError, match="hung"):
+        with pytest.raises(RuntimeError, match=said + ".*hung"):
             stuck.wait_uptime(36)
         assert now[0] <= machine.HUNG_S + 61
