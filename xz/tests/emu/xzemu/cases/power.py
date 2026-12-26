@@ -397,7 +397,7 @@ def power_mute_warm(ctx):
     changes_before = mute_changes(m)
     resets = m.resets()
     detached(ctx, "reboot -f")
-    took = m.wait_reset(resets, 30)
+    took = m.wait_reset(resets)
     up = m.wait_agent(time.time() + BOOT_S)
     first = bits(m.out("xzt outputs /dev/mcu-power r get")) if up else None
     if up:

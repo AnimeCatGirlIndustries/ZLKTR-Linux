@@ -82,19 +82,20 @@ def wdt_reset(ctx):
     apart, then none."""
     m = ctx.m
     resets = m.resets()
-    out = m.out("xzt wdt /dev/watchdog 5 3 1000; cut -d' ' -f1 /proc/uptime", timeout=120)
+    zero, width = m.uptime_at_zero()
+    out = m.out("xzt wdt /dev/watchdog 5 3 1000; cut -d' ' -f1 /proc/uptime", timeout=HUNG_S)
 
     # both ends on the guest's clock: its uptime at the command's end, and the uptime it was reset at
     try:
         kicked = float(out.split()[-1])
     except (IndexError, ValueError):
         kicked = None
-    at = m.wait_reset(resets)
+    at = m.wait_reset(resets, zero)
     took = at - kicked if at is not None and kicked is not None else None
     up = back(ctx)
-    ok = "timeout 5" in out and took is not None and 4.5 <= took <= 7.5 and up
+    ok = "timeout 5" in out and took is not None and 4.5 <= took <= 5.5 and up
     return ok, (f"{' '.join(out.split()[:2])}; reset {took if took is None else round(took, 1)} s after the last kick "
-                f"(the guest's clock, from the command's end); started again: {up}")
+                f"(the guest's clock, from the command's end, to {width * 1000:.0f} ms); started again: {up}")
 
 
 @case("panic.restart")
@@ -103,6 +104,7 @@ def panic_restart(ctx):
     utility kernel finds the panic in pstore after the restart (the ramoops region, every variant)."""
     m = ctx.m
     resets = m.resets()
+    zero, width = m.uptime_at_zero()
     seen = len(m.console())
     m.out("touch /tmp/panic")
     deadline = time.time() + HUNG_S
@@ -110,7 +112,7 @@ def panic_restart(ctx):
         time.sleep(0.05)
 
     said = "Kernel panic" in m.console()[seen:]
-    at = m.wait_reset(resets)
+    at = m.wait_reset(resets, zero)
     line = next((x for x in m.console()[seen:].splitlines() if "Kernel panic" in x), "")
     # both ends on the guest's clock: the line's own stamp, and the uptime the machine was reset at
     stamp = re.search(r"\[\s*(\d+\.\d+)\] Kernel panic", line)
@@ -118,8 +120,8 @@ def panic_restart(ctx):
     up = back(ctx)
     # the panic's record and the console before it, kept across the reset in the ramoops region
     kept = m.out("cat /sys/fs/pstore/dmesg-ramoops-0 /sys/fs/pstore/console-ramoops-0 2>/dev/null | grep -c 'Kernel panic'") if up else ""
-    ok = said and took is not None and 9.5 <= took <= 12.5 and up and kept.strip() not in ("", "0")
-    return ok, (f"{line.strip()[:100]}; reset {took if took is None else round(took, 1)} s after the line's stamp, on the guest's clock; started again: {up}; "
+    ok = said and took is not None and 9.5 <= took <= 10.5 and up and kept.strip() not in ("", "0")
+    return ok, (f"{line.strip()[:100]}; reset {took if took is None else round(took, 1)} s after the line's stamp, on the guest's clock to {width * 1000:.0f} ms; started again: {up}; "
                 f"the panic in pstore after: {kept.strip() or 'no file'} lines")
 
 
@@ -227,7 +229,7 @@ def ramoops_console(ctx):
     m.out(f"echo {marker} > /dev/kmsg")
     resets = m.resets()
     detached(ctx, "reboot -f")
-    took = m.wait_reset(resets, 30)
+    took = m.wait_reset(resets)
     up = back(ctx)
     kept = m.out("cat /sys/fs/pstore/console-ramoops-0 2>/dev/null | grep -c " + marker) if up else ""
     ok = found.strip() not in ("", "0") and took is not None and up and kept.strip() not in ("", "0")

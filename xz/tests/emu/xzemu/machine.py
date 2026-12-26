@@ -106,8 +106,9 @@ class Machine:
     """A started machine. `start` returns once QEMU runs (the lease taken) and its monitor and
     sockets are connected; `wait_agent` once the guest's agent answers."""
 
-    def __init__(self, run_dir, emu, kernel, dtb, initrd, nand):
+    def __init__(self, run_dir, emu, kernel, dtb, initrd, nand, counted=False):
         self.run = Path(run_dir)
+        self.counted = counted
         self.emu, self.kernel, self.dtb, self.initrd, self.nand = emu, kernel, dtb, initrd, nand
         self.port = free_port()
         self.proc = None
@@ -120,9 +121,11 @@ class Machine:
     def start(self, wait):
         argv = [str(self.emu), "direct", "--run", str(self.run), "--kernel", str(self.kernel), "--dtb", str(self.dtb),
                 "--initrd", str(self.initrd), "--nand", str(self.nand), "--ssh-port", str(self.port),
-                # both of the emulator's places: the cases measure rates and times (the links,
-                # sound, page flips, wakes), which a second machine on the host's processors slows
-                "--sole"]
+                # counted: the guest's clock from its own instructions, on one host thread, so a
+                # second machine or a build beside it moves nothing a case reads on that clock.
+                # Otherwise both of the emulator's places: the cases measure rates and times (the
+                # links, sound, page flips, wakes), which a second machine on the host's processors slows
+                "--counted" if self.counted else "--sole"]
         if wait:
             argv += ["--wait", str(wait)]
         self.stderr = open(self.run / "zlktr-emu.stderr", "wb")
@@ -222,21 +225,33 @@ class Machine:
     def status(self):
         return self.qmp.cmd("query-status").get("status", "")
 
-    def reset_ns(self):
-        """When the machine was last reset, on its own clock (QEMU's virtual clock), in ns."""
-        return self.qmp.get("/machine", "reset-ns")
+    def clock(self):
+        """The machine's time now, on its own clock (QEMU's virtual clock), in seconds."""
+        return self.qmp.get("/machine", "clock-ns") / 1e9
 
-    def wait_reset(self, before, seconds=HUNG_S):
-        """Wait until the machine has been reset more than `before` times: how long that start
-        of the machine had run when it was reset, in seconds of the machine's own clock, which
-        is the guest's uptime at the reset to within its first moments; or None if no reset
-        came. `seconds` is the host's and only ends a wait on a machine that is hung: no case
-        reads it as a time."""
-        started = self.reset_ns()
+    def uptime_at_zero(self):
+        """The machine's time at which this start's guest uptime was 0: the kernel's clock begins
+        only once it has unpacked itself, seconds after the reset. The guest's uptime is read
+        between two readings of the machine's clock, and the closest of three pairs is taken:
+        the answer and half that pair's width, which is how far off it may be."""
+        best = None
+        for _ in range(3):
+            before = self.clock()
+            said = self.out("cut -d' ' -f1 /proc/uptime", timeout=HUNG_S)
+            after = self.clock()
+            if best is None or after - before < best[1] * 2:
+                best = ((before + after) / 2 - float(said), (after - before) / 2)
+        return best
+
+    def wait_reset(self, before, zero=0.0, seconds=HUNG_S):
+        """Wait until the machine has been reset more than `before` times: the guest's uptime
+        at which it was reset, by the machine's clock (`zero` from uptime_at_zero, taken before;
+        without it the answer only says that a reset came); or None if no reset came. `seconds` is the host's and only ends a wait on a machine that
+        is hung: no case reads it as a time."""
         t0 = time.time()
         while time.time() - t0 < seconds:
             if self.resets() > before:
-                return (self.reset_ns() - started) / 1e9
+                return self.qmp.get("/machine", "reset-ns") / 1e9 - zero
             time.sleep(0.1)
         return None
 
