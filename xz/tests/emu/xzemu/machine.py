@@ -244,8 +244,6 @@ class Machine:
         case saw between two marks happened between their times. One asker at a time, and only
         of a running machine: a stopped one's clock stands and no mark comes."""
         mine = secrets.randbelow(2**32 - 1) + 1
-        while mine == self.qmp.get("/machine", "clock-mark"):
-            mine = secrets.randbelow(2**32 - 1) + 1
         self.qmp.set("/machine", "clock-mark", mine)
         hung = time.time() + HUNG_S
         while self.qmp.get("/machine", "clock-mark") != mine:

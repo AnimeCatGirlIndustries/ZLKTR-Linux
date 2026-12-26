@@ -138,6 +138,7 @@ both.
 | `pd.off-when-idle` | off when neither graphics core is used, on again for the next use |
 | `pd.untouched-off` | no graphics core register is touched while its supply is off |
 | `timers.isolated-wake` | a thread alone on core 3 at real-time priority, sleeping one period at a time, wakes on time |
+| `machine.mark` | the machine's own, on which every bracket of the guest's clock stands: a mark asked of a stopped machine does not come and reads 0, even asked with the number the last mark came with; it comes when the machine runs, no earlier than the mark before; 0 is refused as a number |
 | `irq.threads-placed` | every interrupt thread may run only where the kernel's interrupts are sent (the command line's `irqaffinity`), the threads of a chained domain's interrupts included: none on the isolated processor |
 | `probing.kprobe` | a kprobe event counts a function's calls through tracefs and the kernel goes on |
 | `probing.tracers` | the function tracer and the latency tracers are offered |
