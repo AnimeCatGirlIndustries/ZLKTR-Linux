@@ -99,6 +99,9 @@ class Qmp:
             self.s.close()
 
 
+HUNG_S = 300   # the host's seconds after which a machine that did not do what was awaited is taken for hung
+
+
 class Machine:
     """A started machine. `start` returns once QEMU runs (the lease taken) and its monitor and
     sockets are connected; `wait_agent` once the guest's agent answers."""
@@ -219,13 +222,21 @@ class Machine:
     def status(self):
         return self.qmp.cmd("query-status").get("status", "")
 
-    def wait_reset(self, before, seconds):
-        """Wait until the machine has been reset more than `before` times: the host's time it
-        took, or None."""
+    def reset_ns(self):
+        """When the machine was last reset, on its own clock (QEMU's virtual clock), in ns."""
+        return self.qmp.get("/machine", "reset-ns")
+
+    def wait_reset(self, before, seconds=HUNG_S):
+        """Wait until the machine has been reset more than `before` times: how long that start
+        of the machine had run when it was reset, in seconds of the machine's own clock, which
+        is the guest's uptime at the reset to within its first moments; or None if no reset
+        came. `seconds` is the host's and only ends a wait on a machine that is hung: no case
+        reads it as a time."""
+        started = self.reset_ns()
         t0 = time.time()
         while time.time() - t0 < seconds:
             if self.resets() > before:
-                return time.time() - t0
+                return (self.reset_ns() - started) / 1e9
             time.sleep(0.1)
         return None
 

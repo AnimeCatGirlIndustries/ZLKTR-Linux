@@ -3,11 +3,13 @@
 the two power-offs, a stuck NAND chip that only a reset brings back. They run last on the
 utility machine, each leaving it started again for the next; and the recovery variant's
 console kept over a restart, on its own machine."""
+import re
 import secrets
 import threading
 import time
 
 from .. import nand as image
+from ..machine import HUNG_S
 from . import case
 from .links import at_rest, content, facts, power_reply, stamp
 from .nand import mtds, scratch
@@ -80,13 +82,19 @@ def wdt_reset(ctx):
     apart, then none."""
     m = ctx.m
     resets = m.resets()
-    out = m.out("xzt wdt /dev/watchdog 5 3 1000", timeout=30)
+    out = m.out("xzt wdt /dev/watchdog 5 3 1000; cut -d' ' -f1 /proc/uptime", timeout=120)
 
-    took = m.wait_reset(resets, 30)
+    # both ends on the guest's clock: its uptime at the command's end, and the uptime it was reset at
+    try:
+        kicked = float(out.split()[-1])
+    except (IndexError, ValueError):
+        kicked = None
+    at = m.wait_reset(resets)
+    took = at - kicked if at is not None and kicked is not None else None
     up = back(ctx)
     ok = "timeout 5" in out and took is not None and 4.5 <= took <= 7.5 and up
     return ok, (f"{' '.join(out.split()[:2])}; reset {took if took is None else round(took, 1)} s after the last kick "
-                f"(the host's clock, from the command's end); started again: {up}")
+                f"(the guest's clock, from the command's end); started again: {up}")
 
 
 @case("panic.restart")
@@ -97,18 +105,21 @@ def panic_restart(ctx):
     resets = m.resets()
     seen = len(m.console())
     m.out("touch /tmp/panic")
-    deadline = time.time() + 20
+    deadline = time.time() + HUNG_S
     while time.time() < deadline and "Kernel panic" not in m.console()[seen:]:
         time.sleep(0.05)
 
     said = "Kernel panic" in m.console()[seen:]
-    took = m.wait_reset(resets, 30)
-    up = back(ctx)
+    at = m.wait_reset(resets)
     line = next((x for x in m.console()[seen:].splitlines() if "Kernel panic" in x), "")
+    # both ends on the guest's clock: the line's own stamp, and the uptime the machine was reset at
+    stamp = re.search(r"\[\s*(\d+\.\d+)\] Kernel panic", line)
+    took = at - float(stamp.group(1)) if at is not None and stamp else None
+    up = back(ctx)
     # the panic's record and the console before it, kept across the reset in the ramoops region
     kept = m.out("cat /sys/fs/pstore/dmesg-ramoops-0 /sys/fs/pstore/console-ramoops-0 2>/dev/null | grep -c 'Kernel panic'") if up else ""
     ok = said and took is not None and 9.5 <= took <= 12.5 and up and kept.strip() not in ("", "0")
-    return ok, (f"{line.strip()[:100]}; reset {took if took is None else round(took, 1)} s after the line reached the console; started again: {up}; "
+    return ok, (f"{line.strip()[:100]}; reset {took if took is None else round(took, 1)} s after the line's stamp, on the guest's clock; started again: {up}; "
                 f"the panic in pstore after: {kept.strip() or 'no file'} lines")
 
 
