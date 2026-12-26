@@ -5,6 +5,7 @@ import json
 import re
 
 from .. import tree
+from ..machine import HUNG_S
 from . import case
 
 # What every variant's configuration must say, and who relies on it.
@@ -156,7 +157,8 @@ def pmic_unused_off(ctx):
     out = ctx.m.out(f"while [ $(cut -d. -f1 /proc/uptime) -lt {SWEEP_S} ]; do sleep 1; done; cut -d. -f1 /proc/uptime; "
                     "for d in /sys/bus/i2c/drivers/pfuze100-regulator/*-*; do echo bound ${d##*/}; done; "
                     "for r in /sys/class/regulator/*; do echo $(basename $(readlink $r/device)) $(cat $r/name) "
-                    "$(cat $r/state 2>/dev/null || echo none); done", timeout=SWEEP_S + 60)
+                    "$(cat $r/state 2>/dev/null || echo none); done",
+                    timeout=HUNG_S)  # the wait is the guest's, on its clock: the host's only ends it on a hung machine
     lines = [line.split() for line in out.splitlines()]
     bound = [w[1] for w in lines if len(w) == 2 and w[0] == "bound"]
     state = {w[1].lower(): w[2] for w in lines if len(w) == 3 and bound and w[0] == bound[0]}

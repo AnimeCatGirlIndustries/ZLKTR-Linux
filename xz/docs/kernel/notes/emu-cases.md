@@ -18,7 +18,7 @@ with its property.
 | Piece | What it is |
 |---|---|
 | Where | `xz/tests/emu/` in this repository: outside the key (like `xz/tests/`), so a case changes without a new kernel. `xzemu/` is the runner and the cases (a console script of `xz/pyproject.toml`), `guest/` the test root's own sources |
-| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `zlktr-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20261226-1`, xz-emu `d136aff`: the machine's clock over the monitor, `clock-ns` and the mark, and the counted start), taken from the emulator's store (`$ZLKTR_BUILD_DIR/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$ZLKTR_EMU_DIR` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. `ZLKTR_SERVICES_DIR`, by which xz-emu finds its lease, is set to the checkout `xzk` uses if it is not set. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
+| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `zlktr-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20261226-2`, xz-emu `003e311`: the machine's clock over the monitor, `clock-ns` and the mark, the counted start, and on a counted start the bound on a round of the processors' turns, `round-ns`), taken from the emulator's store (`$ZLKTR_BUILD_DIR/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$ZLKTR_EMU_DIR` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. `ZLKTR_SERVICES_DIR`, by which xz-emu finds its lease, is set to the checkout `xzk` uses if it is not set. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
 | The guest | the test root, built here and cached by the hash of its inputs in `xz/.cache/xzemu/` (below). No root of zlktr-xz's and no deck program: a case that needs the program's behaviour is zlktr-xz's |
 | Reaching the guest | the root's command agent on port 22, which xz-emu forwards: one shell command a connection, its output and exit status back. No login and no keys: it exists only in this root, on the emulator's user network |
 | The far ends | each case drives what it names of the machine: the five microcontrollers (below), the sound path's socket and `/machine/sound`, the touch controller, the NAND chip's cells and faults, the stick and the MIDI device on the hub, registers read over QMP |
@@ -26,7 +26,7 @@ with its property.
 | A case | one property, one name, pass or fail with what it read. The utility cases share one boot and run in a fixed order, each leaving the machine as it found it; the cases that end a run of the kernel (`cases/resets.py`) come last and each starts the machine again |
 | Time | no case asserts or reports a time of the host's clock: the host's clock only ends a wait on a machine that is hung (`HUNG_S`) or a poll. A time is the guest's own (its uptime, a console line's stamp, a tool's stamp) or the machine's: `reset-ns` and the controller's `mute-changes` are exact; `clock-ns` (`Machine.clock`) is never ahead and, on a counted machine, behind, so it serves only as a time no earlier than the read; `Machine.mark` is a time known on both sides, and `Machine.uptime_at_zero` places the guest's uptime on the machine's clock between two marks, with its width. `--counted` starts the machines on the emulator's counted clock, one place each in place of both. `clock-ns`, the mark and `--counted` are the emulator's from `v20261226-1` |
 | Uncovered | `backlight.levels`: that the trim comes before the enable line, and the gap between them, are shown only when a poll catches the PWM still off and the line still low; read 2026-12-26 on both clocks the line was already high when the PWM was found on, so the case then bounds only how late the line was, or says the gap was not measured. The property needs the machine's own stamps of the two events (the PWM's enable and the line's change, as the power controller's `mute-changes` is for the mute): an emulator change, not made |
-| A run | every case takes about five and a half minutes on the development host. A run directory under `xz/.cache/xzemu/runs/` is removed when its cases pass and kept, without its NAND image, when one fails |
+| A run | every case takes about six minutes on the host's clock and nine and a half counted on the development host. A run directory under `xz/.cache/xzemu/runs/` is removed when its cases pass and kept, without its NAND image, when one fails |
 
 ## The microcontrollers' far ends
 
@@ -139,6 +139,7 @@ both.
 | `pd.untouched-off` | no graphics core register is touched while its supply is off |
 | `timers.isolated-wake` | a thread alone on core 3 at real-time priority, sleeping one period at a time, wakes on time |
 | `machine.mark` | the machine's own, on which every bracket of the guest's clock stands: a mark asked of a stopped machine does not come and reads 0, even asked with the number the last mark came with; it comes when the machine runs, no earlier than the mark before; 0 is refused as a number |
+| `machine.round` | the machine's own, which makes a counted boot the same boot twice: a counted machine's `round-ns` reads what its start recorded in `machine.json` and is not 0, a round under 1,000 ns is refused and changes nothing, and the kernel's last `stop_machine` pass of boot (`Freeing unused kernel image` to `Run /init`: one processor flushing the TLB a page at a time, the others spinning) takes under 1 s of the kernel's clock (0.06 s read; 8.9 to 22.8 s on v20261226-1, which had no bound and charged each spinning processor a whole turn a page). On the host's clock: no bound (`round-ns` 0), the pass's time reported and not asserted |
 | `irq.threads-placed` | every interrupt thread may run only where the kernel's interrupts are sent (the command line's `irqaffinity`), the threads of a chained domain's interrupts included: none on the isolated processor |
 | `probing.kprobe` | a kprobe event counts a function's calls through tracefs and the kernel goes on |
 | `probing.tracers` | the function tracer and the latency tracers are offered |
@@ -201,6 +202,20 @@ Not the kernel's, and left with zlktr-xz: what the supervisor and the deck progr
 stop, the heartbeat as the program runs it, the stick's configuration, identity, the screen's
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
+
+## On key 5673a1b1, xz-emu v20261226-2
+
+`5673a1b11964…`, 2026-12-26, on zlktr-emu `v20261226-2` (`003e311`) from the store: a counted
+machine's processors take rounds of turns bounded at 20 µs (`machine.round`). On the host's
+clock: every case, 84 passed and none failed in 343 s. Counted (`--counted`): 83 of 84 in 601 s,
+`pmic.unused-off` failing: it waits in the guest for 36 s of the guest's uptime and gave the
+host 96 s for that, which a counted boot on v20261226-1 met only because the boot itself had
+taken most of the 36 s; the wait is now ended by the host only on a machine that is hung
+(`HUNG_S`). With that: every case counted, 84 passed and none failed in 557 s on one machine
+(1,214 s, 82 of 83, on v20261226-1). The boot's last `stop_machine` pass: 0.061 s counted,
+0.028 s on the host's clock. The SPI transfer in PIO that timed out at one counted boot on
+v20261226-1 did not recur in these runs; its cause is not shown. Not sized again for a counted
+machine: the host's bound on the other guest commands the cases run (25 of them), all met here.
 
 ## On key 5673a1b1, xz-emu v20261226-1
 

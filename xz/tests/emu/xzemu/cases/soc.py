@@ -3,6 +3,7 @@
 timers on the isolated core, and looking inside the kernel with tracefs. What the machine
 holds is read from the machine itself over its monitor, so nothing here restates xz-emu's
 tables."""
+import json
 import re
 import time
 
@@ -257,3 +258,42 @@ def machine_mark(ctx):
     return ok, (f"asked again with the last mark's number of a stopped machine: reads {stopped} (0: not come); 0 as a number: {zero}; "
                 f"running again it came: {came == number}, {second - first:.3f} s of the machine's clock after the mark before and "
                 f"{after - second:.3f} s before the next")
+
+
+ROUND_PASS_S = 1.0  # the kernel's last stop_machine pass of boot on a counted clock: 0.06 s with the round bounded, 8.9 s and more without
+
+
+@case("machine.round")
+def machine_round(ctx):
+    """A counted machine's processors take bounded rounds of turns: the machine's `round-ns` reads
+    what the start recorded and is not 0, a round of under 1,000 ns is refused and changes
+    nothing, and the kernel's last stop_machine pass of boot (one processor flushing the TLB a page
+    at a time, the others spinning: `Freeing unused kernel image` to `Run /init`) takes under a
+    second of the kernel's clock. A machine on the host's clock has no bound, and its pass's time is
+    the host's and only reported. (The machine's, not the kernel's: what makes a counted boot the
+    same boot twice.)"""
+    m = ctx.m
+    clock = json.loads((m.run / "machine.json").read_text())["clock"]
+    reads = m.qmp.get("/machine", "round-ns")
+    try:
+        m.qmp.set("/machine", "round-ns", 999)
+        small = "taken"
+    except RuntimeError:
+        small = "refused"
+    after = m.qmp.get("/machine", "round-ns")
+    rc, log = m.sh("dmesg", 60)
+    at = {}
+    for line in log.splitlines():
+        for key, text in (("freeing", "Freeing unused kernel image"), ("init", "Run /init as init process")):
+            found = re.match(r"\[\s*([0-9.]+)\]", line)
+            if text in line and found and key not in at:
+                at[key] = float(found[1])
+    if rc != 0 or len(at) != 2:
+        return False, f"the kernel's log does not hold both lines of the pass (dmesg ended {rc}; found {sorted(at)})"
+    took = at["init"] - at["freeing"]
+    said = f"`round-ns` reads {reads} ns, 999 is {small} and it reads {after} after; the pass took {took:.3f} s of the kernel's clock"
+    if not ctx.counted:
+        return (clock == {"kind": "host"} and reads == 0 and small == "refused" and after == 0,
+                said + "; on the host's clock: no bound, the time not asserted")
+    return (clock.get("kind") == "counted" and reads == clock.get("round_ns") and reads >= 1000 and small == "refused"
+            and after == reads and took < ROUND_PASS_S, said + f"; the start recorded {clock}")
