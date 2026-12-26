@@ -151,8 +151,39 @@ def test_a_machine_is_counted_and_takes_one_place_unless_the_hosts_clock_is_aske
     assert Context.__dataclass_fields__["counted"].default is True
     # the command: the host's clock is the one to name
     assert cli.main(["--host-clock", "--list"]) == 0
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as refused:
         cli.main(["--counted", "--list"])
+    assert refused.value.code == 2
+    capsys.readouterr()
+
+
+def test_the_command_starts_its_machine_counted_or_on_the_hosts_clock_as_asked(tmp_path, monkeypatch, capsys):
+    from xzemu import machine
+
+    class Started(Exception):
+        pass
+
+    class Recorded(machine.Machine):
+        def start(self, wait):
+            raise Started(self.argv(wait))
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(cli, "Machine", Recorded)
+    monkeypatch.setattr(cli.store, "require", lambda key, variant: (tmp_path / key, {"source": {"commit": "c0ffee"}}))
+    monkeypatch.setattr(cli.source, "hold", lambda commit, repo: None)
+    monkeypatch.setattr(cli, "emulator", lambda: (tmp_path / "zlktr-emu", "a stand-in emulator"))
+    monkeypatch.setattr(cli.guest, "initramfs", lambda cache: (tmp_path / "root.cpio.gz", "a stand-in root"))
+    monkeypatch.setattr(cli.nand, "make", lambda image: None)
+
+    def started(*options):
+        with pytest.raises(Started) as at:
+            cli.main(["key", "machine.round", "--wait", "30", *options])
+        return at.value.args[0]
+
+    assert started()[-3:] == ["--counted", "--wait", "30"] and "--sole" not in started()
+    assert started("--host-clock")[-3:] == ["--sole", "--wait", "30"] and "--counted" not in started("--host-clock")
     capsys.readouterr()
 
 

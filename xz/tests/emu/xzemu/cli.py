@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """xzemu: the kernel's own cases on the emulator, one property each, on a key of the store.
 
-    uv run --project xz xzemu KEY [CASE...] [--wait SECONDS] [--list]
+    uv run --project xz xzemu KEY [CASE...] [--wait SECONDS] [--host-clock] [--list]
 
 Every case, or the named ones (a name or a group: `link`, `nand.ecc`, ...). One PASS or FAIL line
 a case with what it read, then the counts, the host's load at the start and the time taken;
