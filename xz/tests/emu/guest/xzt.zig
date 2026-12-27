@@ -41,7 +41,11 @@
 //!                                         the node is then kept open HOLD ms
 //!   xzt uevents MS PREFIX                 the kernel's device events whose DEVNAME starts
 //!                                         with PREFIX: "ACTION SUBSYSTEM DEVNAME" each
-//!   xzt input PATH MS                     an input device's events: "TYPE CODE VALUE" each
+//!   xzt input PATH MS [COUNT]             an input device's events: "TYPE CODE VALUE" each,
+//!                                         after "listening" once it is open; for MS, or until
+//!                                         the device is gone, or with COUNT until that many
+//!                                         have come (the ends of reports and a held key's
+//!                                         repeats not counted) and a second more is quiet
 //!   xzt spi DEV HZ HEX                    one full-duplex transfer, mode 1: "rx HEX"
 //!   xzt ubi mkvol CTRL NAME BYTES         a dynamic volume: "vol ID"
 //!   xzt ubi rmvol CTRL ID
@@ -174,6 +178,7 @@ const O_SYNC = 0o4010000;
 const F_SETFL = 4;
 const POLLIN: i16 = 1;
 const POLLOUT: i16 = 4;
+const POLLHUP: i16 = 16;
 const CLOCK_MONOTONIC = 1;
 const TIMER_ABSTIME = 1;
 const SIGCHLD = 17;
@@ -649,12 +654,20 @@ fn uevents(ms: i64, prefix: [*:0]const u8) u8 {
 }
 
 // ---- input events (struct input_event on 32-bit ARM: two longs, u16, u16, s32) ----
-fn input(path: [*:0]const u8, ms: i64) u8 {
+const EV_SYN = 0;
+const EV_KEY = 1;
+const KEY_REPEAT = 2;
+/// How long nothing more must come after the last event asked for: one that should not
+/// have come at all is still heard.
+const input_quiet_ms = 1000;
+
+fn input(path: [*:0]const u8, ms: i64, count: ?u32) u8 {
     const fd = C.open(path, O_RDONLY | O_NONBLOCK);
     if (fd < 0) return fail("open {s}", .{errName(errno())});
     say("listening\n", .{});
     flush();
-    const deadline = now() + ms * 1_000_000;
+    var deadline = now() + ms * 1_000_000;
+    var got: u32 = 0;
     var e: [16]u8 = undefined;
     while (true) {
         const left = @divTrunc(deadline - now(), 1_000_000);
@@ -662,9 +675,18 @@ fn input(path: [*:0]const u8, ms: i64) u8 {
         var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
         if (C.poll(&p, 1, @intCast(left)) <= 0) continue;
         while (C.read(fd, &e, 16) == 16) {
-            say("{d} {d} {d}\n", .{ le(u16, e[8..]), le(u16, e[10..]), le(i32, e[12..]) });
+            const kind = le(u16, e[8..]);
+            const value = le(i32, e[12..]);
+            say("{d} {d} {d}\n", .{ kind, le(u16, e[10..]), value });
             flush();
+            if (kind == EV_SYN or (kind == EV_KEY and value == KEY_REPEAT)) continue;
+            got += 1;
+            if (count) |want| {
+                if (got >= want) deadline = now() + input_quiet_ms * 1_000_000;
+            }
         }
+        // the device is gone: nothing more can come
+        if (p[0].revents & POLLHUP != 0) break;
     }
     flush();
     return 0;
@@ -1341,7 +1363,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "outputs") and (rest.len == 3 or rest.len == 4)) return outputs(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
     if (eql(verb, "power") and (rest.len == 3 or rest.len == 4)) return powerState(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
     if (eql(verb, "uevents") and rest.len == 2) return uevents(num(i64, rest[0]), rest[1]);
-    if (eql(verb, "input") and rest.len == 2) return input(rest[0], num(i64, rest[1]));
+    if (eql(verb, "input") and (rest.len == 2 or rest.len == 3)) return input(rest[0], num(i64, rest[1]), if (rest.len == 3) num(u32, rest[2]) else null);
     if (eql(verb, "spi") and rest.len == 3) return spi(rest[0], num(u32, rest[1]), rest[2]);
     if (eql(verb, "ubi")) return ubi(rest);
     if (eql(verb, "sleeps") and rest.len == 4) return sleeps(num(u8, rest[0]), num(c_int, rest[1]), num(usize, rest[2]), num(i64, rest[3]));

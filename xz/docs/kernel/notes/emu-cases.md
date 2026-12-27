@@ -173,8 +173,8 @@ both.
 | `usb.hub` | the hub driver releases the hub; 0451:8027 at high speed |
 | `usb.stick` | a stick behind the hub is a disk at high speed; pulled and plugged again |
 | `usb.midi-host` | a MIDI device behind the hub is a raw MIDI node, bytes both ways (`kernel.usb-midi`) |
-| `usb.keyboard` | a keyboard plugged behind the hub is an event node with letter keys, found by its capability bits; a key pressed and released is read there, the kernel's repeats aside; pulled with a key held, the key is released to the reader and the node goes |
-| `usb.pointer` | a relative pointer plugged beside a keyboard is an event node of its own with X and Y; motion, a button and a wheel step are read there and a key on the keyboard's node, neither on the other's; pulled, its node goes and the keyboard's stays |
+| `usb.keyboard` | a keyboard plugged behind the hub is an event node with letter keys, found by its capability bits; a key pressed and released is read there, the kernel's repeats aside; pulled with a key held, the key is released to the reader and the node goes. What is sent is ordered after the reader's own word that it has the node open, and the reader ends on the count of events and a quiet second, not after a time |
+| `usb.pointer` | a relative pointer plugged beside a keyboard is an event node of its own with X and Y; motion, a button and a wheel step are read there and a key on the keyboard's node, neither on the other's (the key is sent between the pointer's events, both readers open); pulled, its node goes and the keyboard's stays |
 | `net.fec` | the FEC comes up on its fixed link and passes packets |
 
 ### Not built
