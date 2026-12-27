@@ -44,7 +44,7 @@ likely the queue for its place; not established), so about 750 s of work. One sa
 | `pmic` | 2 | 91 | | `ramoops` | 1 | 13 |
 | `wdt` | 1 | 49 | | `boot` | 3 | 15 |
 | `usb` | 5 | 40 | | `backlight` | 1 | 15 |
-| `display` | 6 | 40 | | the other eleven | 19 | 10 |
+| `display` | 6 | 40 | | the other twelve | 19 | 10 |
 | `nand` | 12 | 21 | | | | |
 
 A run of one group adds its machine's start, 20 to 35 s. So no group is near ten minutes, and what
