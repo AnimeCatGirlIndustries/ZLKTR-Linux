@@ -297,8 +297,8 @@ def rel(axis, value):
 
 
 class Reader:
-    """`xzt input` on a node, beside the case, until `count` events have come and a second more
-    was quiet. `open` waits for the reader's own word that it has the node open, so what the
+    """`xzt input` on a node, beside the case, until `count` keys and relative moves have come
+    (`xzt` says what counts) and a second more was quiet. `open` waits for the reader's own word that it has the node open, so what the
     case sends is ordered after it; `ms` ends a reader whose events never come."""
 
     def __init__(self, ctx, node, count, ms=30000):
@@ -354,14 +354,17 @@ def usb_keyboard(ctx):
         if node and node != "?":
             at = port_of(ctx, node)
             r = Reader(ctx, node, 2)
-            r.open()
+            if not r.open():
+                return False, f"the reader never had the keyboard's node {node} open"
             send(ctx, key("a", True))
-            ctx.m.passes(0.2)
+            # longer than the reader's quiet second: the release is waited for, not timed
+            ctx.m.passes(1.5)
             send(ctx, key("a", False))
             open1, read = r.read()
             typed = presses(read)
             r = Reader(ctx, node, 2)
-            r.open()
+            if not r.open():
+                return False, f"the second reader never had the keyboard's node {node} open"
             send(ctx, key("b", True))
             ctx.m.passes(0.5)
             m.qmp.cmd("device_del", id="xzkbd")
@@ -398,8 +401,10 @@ def usb_pointer(ctx):
             at, at_keys = port_of(ctx, node), port_of(ctx, keys)
             # the key is sent between the pointer's events, so each reader is still open for
             # events that are the other's
+            # six on the pointer: X, Y, the button twice, the wheel's step and its finer count
             rp, rk = Reader(ctx, node, 6), Reader(ctx, keys, 2)
-            rp.open(), rk.open()
+            if not (rp.open() and rk.open()):
+                return False, f"a reader never had its node open: the pointer's {node}, the keyboard's {keys}"
             send(ctx, rel("x", 7), rel("y", -3))
             ctx.m.passes(0.3)
             send(ctx, button("left", True))

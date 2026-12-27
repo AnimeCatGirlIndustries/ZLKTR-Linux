@@ -44,8 +44,9 @@
 //!   xzt input PATH MS [COUNT]             an input device's events: "TYPE CODE VALUE" each,
 //!                                         after "listening" once it is open; for MS, or until
 //!                                         the device is gone, or with COUNT until that many
-//!                                         have come (the ends of reports and a held key's
-//!                                         repeats not counted) and a second more is quiet
+//!                                         keys and relative moves have come (a held key's
+//!                                         repeats not counted, nor any other type: a key's
+//!                                         scan code) and a second more is quiet
 //!   xzt spi DEV HZ HEX                    one full-duplex transfer, mode 1: "rx HEX"
 //!   xzt ubi mkvol CTRL NAME BYTES         a dynamic volume: "vol ID"
 //!   xzt ubi rmvol CTRL ID
@@ -654,8 +655,8 @@ fn uevents(ms: i64, prefix: [*:0]const u8) u8 {
 }
 
 // ---- input events (struct input_event on 32-bit ARM: two longs, u16, u16, s32) ----
-const EV_SYN = 0;
 const EV_KEY = 1;
+const EV_REL = 2;
 const KEY_REPEAT = 2;
 /// How long nothing more must come after the last event asked for: one that should not
 /// have come at all is still heard.
@@ -679,7 +680,7 @@ fn input(path: [*:0]const u8, ms: i64, count: ?u32) u8 {
             const value = le(i32, e[12..]);
             say("{d} {d} {d}\n", .{ kind, le(u16, e[10..]), value });
             flush();
-            if (kind == EV_SYN or (kind == EV_KEY and value == KEY_REPEAT)) continue;
+            if (kind != EV_REL and (kind != EV_KEY or value == KEY_REPEAT)) continue;
             got += 1;
             if (count) |want| {
                 if (got >= want) deadline = now() + input_quiet_ms * 1_000_000;
