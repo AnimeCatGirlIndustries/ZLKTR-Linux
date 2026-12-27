@@ -28,6 +28,63 @@ with its property.
 | Uncovered | `backlight.levels`: that the trim comes before the enable line, and the gap between them, are shown only when a poll catches the PWM still off and the line still low; read 2026-12-26 on both clocks the line was already high when the PWM was found on, so the case then bounds only how late the line was, or says the gap was not measured. The property needs the machine's own stamps of the two events (the PWM's enable and the line's change, as the power controller's `mute-changes` is for the mute): an emulator change, not made |
 | A run | every case takes about nine and a half minutes on a quiet development host (six with `--host-clock`), and up to twenty beside other sessions' machines. A run directory under `xz/.cache/xzemu/runs/` is removed when its cases pass and kept, without its NAND image, when one fails |
 
+## Targeted runs (proposed 2026-12-27, not built)
+
+A change to the kernel runs the cases it can break, in under ten minutes; every case runs before
+a key is qualified. What one run of all 84 took, on one counted machine beside two machines of
+other sessions (key 5673a1b1, v20261226-2, 1542bd508, one-minute load 5 on average, all passing):
+932 s, 181 s of it between the utility machine's end and the recovery machine's start (most
+likely the queue for its place; not established), so about 750 s of work. One sample.
+
+| Group | Cases | Host seconds | | Group | Cases | Host seconds |
+|---|---|---|---|---|---|---|
+| `power` | 10 | 178 | | `touch` | 2 | 15 |
+| `panic` | 1 | 106 | | `sound` | 4 | 14 |
+| `link` | 16 | 99 | | `timers` | 1 | 14 |
+| `pmic` | 2 | 91 | | `ramoops` | 1 | 13 |
+| `wdt` | 1 | 49 | | `boot` | 3 | 15 |
+| `usb` | 5 | 40 | | `backlight` | 1 | 15 |
+| `display` | 6 | 40 | | the other eleven | 19 | 10 |
+| `nand` | 12 | 21 | | | | |
+
+A run of one group adds its machine's start, 20 to 35 s. So no group is near ten minutes, and what
+is missing is not smaller groups but knowing which ones a change needs. Four cases are 287 s of it:
+`panic.restart` and `wdt.reset` wait out the kernel's own 10 s and 5 s and start the machine again,
+`power.mute-open` starts it cold; those waits are the property. `pmic.unused-off` waits for the
+guest's 36th second and is run early, so it pays for the wait by itself.
+
+| # | Change | Shown by |
+|---|---|---|
+| 1 | Each `PASS` or `FAIL` line ends with the case's host seconds, and the run's last line with the seconds spent waiting for a place. They are the run's cost, never what a case claims | host test: a stand-in case and a stand-in wait, both in their lines |
+| 2 | `pmic.unused-off` runs last of the cases that share the first boot, before those that end it: by then the guest's 36th second has most likely passed | the whole set, before and after, by row 1's figures |
+| 3 | `--changed BASE`: the cases for the files changed since that commit, the working tree's included, by the table below; the run says which file chose which group. It joins named cases, and says so and runs nothing where no file needs a machine. A file with no row chooses every case: never fewer than it should in silence | host tests: each row, two rows joined, a file with no row, a change of notes alone; a test that every group of `--list` is named by a row, so a new group is not left out |
+| 4 | `--machines N`: every case over N machines at once, one place each, N at most three, so one place is left for others; one by default. The cases that end a boot are together on one machine, in their order; the rest are dealt by row 1's figures, whole groups. Each machine prints with its number; the run fails if any does | host test: every case dealt once, for N of 1 to 3; then the whole set at N 1 and 3, the same cases passing |
+
+| Changed | Cases |
+|---|---|
+| `drivers/misc/mculink/` | `link`, `power`, `probing`, `drivers` |
+| `drivers/mtd/` | `nand` |
+| `drivers/gpu/` | `display`, `backlight` |
+| `sound/` | `sound` |
+| `drivers/usb/`, `drivers/hid/` | `usb` |
+| `drivers/input/` | `touch`, `usb` |
+| `drivers/regulator/` | `pmic`, `pd` |
+| `drivers/pinctrl/`, `drivers/gpio/` | `pads`, `gpio`, `link` |
+| `drivers/leds/`, `drivers/video/backlight/`, `drivers/pwm/` | `leds`, `backlight` |
+| `drivers/thermal/`, `drivers/nvmem/` | `thermal`, `fuses` |
+| `drivers/net/` | `net` |
+| `drivers/watchdog/`, `fs/pstore/` | `wdt`, `panic`, `ramoops` |
+| `xz/tests/emu/xzemu/cases/NAME.py` | that file's cases |
+| `xz/docs/`, `xz/src/`, `xz/tests/` outside `emu/`, `.github/`, the pages at the root | none: host tests |
+| Anything else: `arch/`, the configurations, the device trees, `kernel/`, `include/`, the runner, `guest/` | every case |
+
+The table is by reading of what each group exercises; no mutation has shown that a row's groups
+catch a fault in its files. The device trees and configurations choose every case although a
+change there is often small, because what it reaches cannot be told from the file's name.
+
+With rows 2 and 4 every case over three machines is estimated at four to six minutes on a quiet
+host, bounded below by the machine that has the restarts; to be measured, not promised.
+
 ## The microcontrollers' far ends
 
 xz-emu's five microcontrollers are models of their firmware, as
