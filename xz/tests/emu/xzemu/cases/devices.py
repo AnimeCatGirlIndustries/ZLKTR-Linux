@@ -2,6 +2,7 @@
 """The board's other devices as the kernel's own drivers take them on the machine: the display
 path, the touch controller, the panel's LEDs, the sound card, the USB-A hub and what is plugged
 behind it, the Ethernet controller."""
+import itertools
 import re
 import socket
 import struct
@@ -298,31 +299,43 @@ def rel(axis, value):
 
 class Reader:
     """`xzt input` on a node, beside the case, until `count` keys and relative moves have come
-    (`xzt` says what counts) and a second more was quiet. `open` waits for the reader's own word that it has the node open, so what the
-    case sends is ordered after it; `ms` ends a reader whose events never come."""
+    (`xzt` says what counts) and a second more was quiet; `ms` ends one whose events never
+    come. What the case does next is ordered by `has`: what the reader has written so far."""
+
+    made = itertools.count()
 
     def __init__(self, ctx, node, count, ms=30000):
-        self.ctx, self.said = ctx, f"/tmp/input-{node}"
-        ctx.m.out(f"rm -f {self.said}")
-        self.bg = Background(ctx, f"xzt input /dev/input/{node} {ms} {count} > {self.said}; s=$?; cat {self.said}; exit $s")
+        self.ctx, self.said = ctx, f"/tmp/input-{next(self.made)}"
+        self.bg = Background(ctx, f"xzt input /dev/input/{node} {ms} {count} > {self.said}; s=$?; cat {self.said}; rm {self.said}; exit $s")
 
-    def open(self, seconds=20):
-        """Whether the reader has said it has the node open."""
+    def has(self, line, seconds=20):
+        """Whether the reader has written this line; no once it has ended without it."""
         for _ in range(int(seconds / 0.2)):
-            if self.ctx.m.sh(f"grep -q listening {self.said}")[0] == 0:
+            if self.ctx.m.sh(f"grep -qx '{line}' {self.said}")[0] == 0:
                 return True
+            if not self.bg.t.is_alive():
+                return line in self.bg.result[1].splitlines()
             self.ctx.m.passes(0.2)
         return False
 
+    def open(self):
+        return self.has("listening")
+
+    def why(self):
+        """What a reader that did not open its node said."""
+        if self.bg.t.is_alive():
+            return "still running, nothing written"
+        return f"ended {self.bg.result[0]}: {self.bg.result[1].strip() or 'nothing'}"
+
     def read(self):
-        """(whether the reader had the node open, its events)."""
+        """(whether the reader ended well, its events)."""
         status, out = self.bg.join()
-        return status == 0 and "listening" in out, events(out)
+        return status == 0, events(out)
 
 
 def presses(read):
     """Key events without the kernel's repeats (value 2), which come for as long as a key is
-    held on the machine's clock, however short the case's wait was on the host's."""
+    held."""
     return [e for e in read if e[0] == EV_KEY and e[2] != 2]
 
 
@@ -355,7 +368,7 @@ def usb_keyboard(ctx):
             at = port_of(ctx, node)
             r = Reader(ctx, node, 2)
             if not r.open():
-                return False, f"the reader never had the keyboard's node {node} open"
+                return False, f"the reader never had the keyboard's node {node} open ({r.why()})"
             send(ctx, key("a", True))
             # longer than the reader's quiet second: the release is waited for, not timed
             ctx.m.passes(1.5)
@@ -364,9 +377,9 @@ def usb_keyboard(ctx):
             typed = presses(read)
             r = Reader(ctx, node, 2)
             if not r.open():
-                return False, f"the second reader never had the keyboard's node {node} open"
+                return False, f"the second reader never had the keyboard's node {node} open ({r.why()})"
             send(ctx, key("b", True))
-            ctx.m.passes(0.5)
+            r.has(f"{EV_KEY} {KEY_B} 1")
             m.qmp.cmd("device_del", id="xzkbd")
             open2, read = r.read()
             held = presses(read)
@@ -377,8 +390,8 @@ def usb_keyboard(ctx):
     ok = (before is None and bool(node) and at.startswith("1-1.") and open1 and open2
           and typed == [(EV_KEY, KEY_A, 1), (EV_KEY, KEY_A, 0)] and held == [(EV_KEY, KEY_B, 1), (EV_KEY, KEY_B, 0)] and gone is True)
     return ok, (f"a keyboard's node before the plug: {before or 'none'}; after: {node or 'none'} at {at or 'no USB port'}; A pressed and released, "
-                f"read: {typed if open1 else 'the reader did not open the node'}; B held at the pull, read: "
-                f"{held if open2 else 'the reader did not open the node'}; the node gone after: {gone}")
+                f"read: {typed if open1 else 'the reader failed'}; B held at the pull, read: "
+                f"{held if open2 else 'the reader failed'}; the node gone after: {gone}")
 
 
 @case("usb.pointer")
@@ -399,12 +412,13 @@ def usb_pointer(ctx):
         keys = wait_node(ctx, is_keyboard)
         if node and keys and "?" not in (node, keys):
             at, at_keys = port_of(ctx, node), port_of(ctx, keys)
-            # the key is sent between the pointer's events, so each reader is still open for
-            # events that are the other's
-            # six on the pointer: X, Y, the button twice, the wheel's step and its finer count
+            # each device's last event is sent after all but the last of the other's, so each
+            # reader is open for what is the other's. Six on the pointer: X, Y, the button
+            # twice, the wheel's step and its finer count
             rp, rk = Reader(ctx, node, 6), Reader(ctx, keys, 2)
-            if not (rp.open() and rk.open()):
-                return False, f"a reader never had its node open: the pointer's {node}, the keyboard's {keys}"
+            for r, what in ((rp, f"pointer's node {node}"), (rk, f"keyboard's node {keys}")):
+                if not r.open():
+                    return False, f"the reader never had the {what} open ({r.why()})"
             send(ctx, rel("x", 7), rel("y", -3))
             ctx.m.passes(0.3)
             send(ctx, button("left", True))
@@ -412,11 +426,11 @@ def usb_pointer(ctx):
             send(ctx, button("left", False))
             ctx.m.passes(0.3)
             send(ctx, key("a", True))
-            ctx.m.passes(0.2)
-            send(ctx, key("a", False))
             ctx.m.passes(0.3)
             send(ctx, button("wheel-up", True))
             send(ctx, button("wheel-up", False))
+            ctx.m.passes(0.3)
+            send(ctx, key("a", False))
             open_p, got_p = rp.read()
             open_k, got_k = rk.read()
             opened = open_p and open_k
@@ -434,8 +448,8 @@ def usb_pointer(ctx):
     ok = (before is None and two and opened and read == want and other == [(EV_KEY, KEY_A, 1), (EV_KEY, KEY_A, 0)]
           and gone is True and stays is True)
     return ok, (f"a pointer's node before the plug: {before or 'none'}; after: {node or 'none'} at {at or 'no USB port'}, the keyboard's "
-                f"{keys or 'none'} at {at_keys or 'no USB port'}; both readers had their nodes open: {opened}; motion 7 and -3, the left button, "
-                f"A, then one wheel step up: read on the pointer: {read}; on the keyboard: {other}; the pointer pulled, its node gone: {gone}, "
+                f"{keys or 'none'} at {at_keys or 'no USB port'}; both readers ended well: {opened}; motion 7 and -3, the left button, "
+                f"A pressed, one wheel step up, A released: read on the pointer: {read}; on the keyboard: {other}; the pointer pulled, its node gone: {gone}, "
                 f"the keyboard's still there: {stays}")
 
 

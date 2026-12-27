@@ -46,7 +46,8 @@
 //!                                         the device is gone, or with COUNT until that many
 //!                                         keys and relative moves have come (a held key's
 //!                                         repeats not counted, nor any other type: a key's
-//!                                         scan code) and a second more is quiet
+//!                                         scan code) and a second more is quiet,
+//!                                         which may pass MS; MS ends one short of COUNT
 //!   xzt spi DEV HZ HEX                    one full-duplex transfer, mode 1: "rx HEX"
 //!   xzt ubi mkvol CTRL NAME BYTES         a dynamic volume: "vol ID"
 //!   xzt ubi rmvol CTRL ID
