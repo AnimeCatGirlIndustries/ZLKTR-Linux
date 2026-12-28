@@ -138,26 +138,7 @@ def test_cases_are_named_once_with_their_property():
         cli.chosen(["no.such.case"])
 
 
-def test_a_machine_is_counted_and_takes_one_place_unless_the_hosts_clock_is_asked_for(tmp_path, capsys):
-    from xzemu.cases import Context
-    from xzemu.machine import Machine
-    files = [tmp_path / n for n in ("zlktr-emu", "zImage", "tree.dtb", "root.cpio.gz", "nand.img")]
-    counted = Machine(tmp_path / "a", *files).argv(30)
-    hosts = Machine(tmp_path / "b", *files, counted=False).argv(0)
-    # as it comes: the emulator's counted clock, one place, and the wait for it
-    assert "--sole" not in counted and counted[-3:] == ["--counted", "--wait", "30"]
-    # asked for the host's clock: both of the emulator's places
-    assert hosts[-1] == "--sole" and "--counted" not in hosts
-    assert Context.__dataclass_fields__["counted"].default is True
-    # the command: the host's clock is the one to name
-    assert cli.main(["--host-clock", "--list"]) == 0
-    with pytest.raises(SystemExit) as refused:
-        cli.main(["--counted", "--list"])
-    assert refused.value.code == 2
-    capsys.readouterr()
-
-
-def test_the_command_starts_its_machine_counted_or_on_the_hosts_clock_as_asked(tmp_path, monkeypatch, capsys):
+def test_every_machine_is_counted_and_takes_one_place(tmp_path, monkeypatch, capsys):
     from xzemu import machine
 
     class Started(Exception):
@@ -184,7 +165,11 @@ def test_the_command_starts_its_machine_counted_or_on_the_hosts_clock_as_asked(t
         return at.value.args[0]
 
     assert started()[-3:] == ["--counted", "--wait", "30"] and "--sole" not in started()
-    assert started("--host-clock")[-3:] == ["--sole", "--wait", "30"] and "--counted" not in started("--host-clock")
+    # no option names a clock
+    for option in ("--host-clock", "--counted"):
+        with pytest.raises(SystemExit) as refused:
+            cli.main([option, "--list"])
+        assert refused.value.code == 2
     capsys.readouterr()
 
 

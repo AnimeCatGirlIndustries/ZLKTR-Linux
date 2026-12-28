@@ -269,9 +269,7 @@ def machine_round(ctx):
     what the start recorded and is at least 1,000 ns, a round of under 1,000 ns is refused and changes
     nothing, and the kernel's last stop_machine pass of boot (one processor flushing the TLB a page
     at a time, the others spinning: `Freeing unused kernel image` to `Run /init`) takes under a
-    second of the kernel's clock. A machine on the host's clock has no bound and refuses the
-    same, and the pass's time by the kernel's stamps is reported, not asserted. (The machine's, not
-    the kernel's: without the bound a counted boot's clock differs from run to run.)"""
+    second of the kernel's clock. (The machine's, not the kernel's: without the bound a counted boot's clock differs from run to run.)"""
     m = ctx.m
     clock = json.loads((m.run / "machine.json").read_text())["clock"]
     reads = m.qmp.get("/machine", "round-ns")
@@ -293,8 +291,5 @@ def machine_round(ctx):
         return False, f"the kernel's log does not hold both lines of the pass (dmesg ended {rc}; found {sorted(at)})"
     took = at["init"] - at["freeing"]
     said = f"`round-ns` reads {reads} ns, 999 is {small} and it reads {after} after; the pass took {took:.3f} s of the kernel's clock"
-    if not ctx.counted:
-        return (clock.get("kind") == "host" and reads == 0 and small == "refused" and after == 0,
-                said + "; on the host's clock: no bound, the time not asserted")
     return (clock.get("kind") == "counted" and reads == clock.get("round_ns") and reads >= 1000 and small == "refused"
             and after == reads and took < ROUND_PASS_S, said + f"; the start recorded {clock}")

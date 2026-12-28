@@ -107,9 +107,8 @@ class Machine:
     """A started machine. `start` returns once QEMU runs (the lease taken) and its monitor and
     sockets are connected; `wait_agent` once the guest's agent answers."""
 
-    def __init__(self, run_dir, emu, kernel, dtb, initrd, nand, counted=True):
+    def __init__(self, run_dir, emu, kernel, dtb, initrd, nand):
         self.run = Path(run_dir)
-        self.counted = counted
         self.emu, self.kernel, self.dtb, self.initrd, self.nand = emu, kernel, dtb, initrd, nand
         self.port = free_port()
         self.proc = None
@@ -127,11 +126,9 @@ class Machine:
         """The emulator's command for this machine."""
         argv = [str(self.emu), "direct", "--run", str(self.run), "--kernel", str(self.kernel), "--dtb", str(self.dtb),
                 "--initrd", str(self.initrd), "--nand", str(self.nand), "--ssh-port", str(self.port),
-                # counted, as it comes: the guest's clock from its own instructions, on one host
-                # thread, so a second machine or a build beside it moves nothing a case reads on
-                # that clock. On the host's clock, when asked for: both of the emulator's places,
-                # since a second machine on the host's processors slows what its cases read
-                "--counted" if self.counted else "--sole"]
+                # the guest's clock from its own instructions, on one host thread, so a second
+                # machine or a build beside it moves nothing a case reads on that clock
+                "--counted"]
         if wait:
             argv += ["--wait", str(wait)]
         return argv

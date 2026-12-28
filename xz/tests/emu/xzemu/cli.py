@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """xzemu: the kernel's own cases on the emulator, one property each, on a key of the store.
 
-    uv run --project xz xzemu KEY [CASE...] [--wait SECONDS] [--host-clock] [--list]
+    uv run --project xz xzemu KEY [CASE...] [--changed BASE] [--wait SECONDS] [--list]
 
 Every case, or the named ones (a name or a group: `link`, `nand.ecc`, ...). One PASS or FAIL line
 a case with what it read, then the counts, the host's load at the start and the time taken;
@@ -143,7 +143,7 @@ def run_boot(boot, names, ctx, wait):
     image = rd.path / "nand.img"
     nand.make(image)
     variant = ctx.variants[boot]
-    m = Machine(rd.path, ctx.emu, variant / "zImage", variant / "imx6q-xdj-xz-emu.dtb", ctx.initrd, image, counted=ctx.counted)
+    m = Machine(rd.path, ctx.emu, variant / "zImage", variant / "imx6q-xdj-xz-emu.dtb", ctx.initrd, image)
     ok = False
     try:
         asked = time.time()
@@ -203,8 +203,6 @@ def main(argv=None):
     p.add_argument("key", nargs="?", help="a key (or commit) of the kernel store")
     p.add_argument("cases", nargs="*", help="cases or groups to run (default: all)")
     p.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="queue this long for the emulator lease")
-    p.add_argument("--host-clock", action="store_true", help="the machines on the host's clock, both of the emulator's places for each: to compare with; "
-                   "as it comes a machine is on the emulator's counted clock and takes one place")
     p.add_argument("--changed", metavar="BASE", help="the cases that the files changed since BASE need (changed.py), beside any that are named")
     p.add_argument("--list", action="store_true", help="name every case and its property, and stop")
     a = p.parse_args(argv)
@@ -245,7 +243,7 @@ def main(argv=None):
             sys.exit(f"xzemu: the change is not in key {entry.name[:12]}: {why}")
     except store.Refused as refusal:
         sys.exit(f"xzemu: {refusal}")
-    ctx = Context(key=entry.name, record=record, variants=variants, repo=REPO, cache=CACHE, counted=not a.host_clock)
+    ctx = Context(key=entry.name, record=record, variants=variants, repo=REPO, cache=CACHE)
     which = "no machine needed"
     if any(CASES[n].boot != "none" for n in names):
         ctx.emu, which = emulator()
