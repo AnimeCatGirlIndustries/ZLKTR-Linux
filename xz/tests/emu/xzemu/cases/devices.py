@@ -11,7 +11,7 @@ import threading
 
 from .. import tree
 from . import case
-from .links import Background
+from .links import Asking, Background
 from .soc import cpu_list, irqs_sent_to
 
 EV_KEY, EV_REL, EV_ABS = 1, 2, 3
@@ -52,15 +52,16 @@ def events(out):
 
 
 def touch(ctx, *steps):
-    """Set the model's touch to each value in turn, a second apart, with one reader of the
-    driver's input device open from before the first to after the last (the driver starts
-    reading at an open and reports the touch standing then)."""
+    """Set the model's touch to each value in turn, each when the reader asks for it: one reader
+    of the driver's input device, open from before the first to after the last (the driver
+    starts reading at an open and reports the touch standing then), which asks for the next
+    once a key has come and a second was quiet."""
     node = touch_node(ctx)
-    bg = Background(ctx, f"xzt input {node} {len(steps) * 1000 + 1000}")
-    ctx.m.passes(0.5)
+    bg = Asking(ctx, f"xzt input {node} asked {len(steps)}", timeout=200)
     for value in steps:
+        bg.asked()
         ctx.m.qmp.set("/machine/tsc2007", "touch", value)
-        ctx.m.passes(1.0)
+        bg.done()
     _, out = bg.join()
     return node, events(out)
 
@@ -207,10 +208,13 @@ def usb_midi_host(ctx):
             heard += peer.recv(16)
         return len(heard) >= 3
     m.until(three, 5)
-    bg = Background(ctx, f"timeout 5 dd if=/dev/snd/{node} bs=3 count=1 2>/dev/null | od -An -tx1")
-    ctx.m.passes(0.8)
-    threading.Thread(target=lambda: peer.sendall(bytes([0x80, 0x3C, 0x00])), daemon=True).start()
-    _, got = bg.join()
+    got = ""
+    if node:
+        bg = Asking(ctx, f"xzt midi /dev/snd/{node} 3")
+        bg.asked()
+        threading.Thread(target=lambda: peer.sendall(bytes([0x80, 0x3C, 0x00])), daemon=True).start()
+        bg.done()
+        _, got = bg.join()
     peer.close()
     m.qmp.cmd("device_del", id="xzmidi")
     ctx.m.passes(1)
@@ -218,7 +222,7 @@ def usb_midi_host(ctx):
         m.qmp.cmd("chardev-remove", id="xzmidi")
     except RuntimeError:
         pass
-    ok = bool(node) and heard[:3] == out_bytes and got.split() == ["80", "3c", "00"]
+    ok = bool(node) and heard[:3] == out_bytes and got.strip() == "803c00"
     return ok, f"node {node or 'none'}; written on the guest, at the device: {heard.hex() or 'nothing'}; sent by the device, read on the guest: {got.strip() or 'nothing'}"
 
 
@@ -500,12 +504,13 @@ def display_scanout(ctx):
     frame's, pixel for pixel where looked at."""
     m = ctx.m
     card = drm_card(ctx)
-    bg = Background(ctx, f"xzt drm {card} 3000 0")
+    bg = Asking(ctx, f"xzt drm {card} asked 0")
+    bg.asked()
     m.until(lambda: m.qmp.get("/machine/ipu1", "scanning"), 10, 0.2)
-    ctx.m.passes(0.5)
     scanning = m.qmp.get("/machine/ipu1", "scanning")
     dump = m.run / "scanout.ppm"
     m.qmp.cmd("screendump", filename=str(dump), device="ipu1")
+    bg.done()
     _, out = bg.join()
     w, h, img = read_ppm(dump)
     points = [(0, 0), (17, 3), (200, 100), (w - 1, h - 1), (w // 2, h // 3)]
@@ -663,7 +668,7 @@ def backlight_levels(ctx):
     m = ctx.m
     bl = "/sys/class/backlight/backlight"
     default, top = (int(x) for x in m.out(f"cat {bl}/brightness {bl}/max_brightness").split())
-    bg = Background(ctx, f"xzt drm {drm_card(ctx)} 6000 0")
+    bg = Asking(ctx, f"xzt drm {drm_card(ctx)} asked 0")
     over = m.limit(10)
     # polled with no pause: the gap to the enable line is measured on the machine's clock, from the
     # reading taken before the last poll that found the PWM off (it came on no earlier). None if
@@ -694,7 +699,9 @@ def backlight_levels(ctx):
         return (m.qmp.get("/machine/pwm1", "enabled"), m.qmp.get("/machine/pwm1", "sample"),
                 m.qmp.get("/machine/pwm1", "period"), line[0] if len(line) == 1 else f"{len(line)} lines")
 
+    bg.asked()  # the display is on, and stays on until the levels are read
     seen = {"default": now(None), top: now(top), 10: now(10), 0: now(0), default: now(default)}
+    bg.done()
     bg.join()
     lit = lambda level: (True, PWM_SAMPLES.get(level), PWM_PERIOD, "hi")  # noqa: E731
     # turned on from off by the kernel (nothing hands the light over on the machine): the enable

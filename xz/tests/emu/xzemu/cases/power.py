@@ -4,7 +4,7 @@ and the outputs call. The power-off cases come last (resets.py): they stop the m
 import re
 
 from . import case
-from .links import Background, at_rest, facts, first_records, power_reply, rebind, stamp
+from .links import Asking, Background, at_rest, facts, first_records, power_reply, rebind, stamp
 
 SWITCH = "/sys/class/misc/mcu-power/switch"
 EV_KEY, KEY_POWER = 1, 116
@@ -110,14 +110,15 @@ def power_switch_key(ctx):
     node = switch_node(ctx)
     if not node.startswith("/dev/input/event"):
         return False, f"no input device named 'xdj-xz power switch' ({node!r})"
-    bg = Background(ctx, f"xzt input {node} 2500")
-    ctx.m.passes(0.4)
+    bg = Asking(ctx, f"xzt input {node} asked 1")
+    bg.asked()
     m.send("power", power_reply(ctx, on=False))
+    bg.done()
     _, off = bg.join()
     again = switched_on_again(ctx)
     got = [tuple(map(int, line.split())) for line in off.splitlines()[1:] if len(line.split()) == 3 and line.split()[0] == str(EV_KEY)]
     ok = got == [(EV_KEY, KEY_POWER, 1), (EV_KEY, KEY_POWER, 0)] and again
-    return ok, f"{node}: switched off, key events in 2 s {got}; switched on, the controller started the machine again: {again}"
+    return ok, f"{node}: switched off, key events until a second was quiet {got}; switched on, the controller started the machine again: {again}"
 
 
 @case("power.starting-frame")

@@ -207,6 +207,39 @@ class Background:
         return self.result
 
 
+class Asking(Background):
+    """A guest command that asks the case to act and waits for its answer (`xzt ask` and the
+    verbs' `asked`): `asked` returns once it has, the case acts, `done` lets it go on. The
+    guest's part is then ordered by what the case did and not by a time it was given."""
+
+    def __init__(self, ctx, cmd, timeout=120):
+        self.m, self.number = ctx.m, ctx.m.qmp.get("/machine", "asked")
+        super().__init__(ctx, cmd, timeout)
+
+    def asked(self, seconds=60):
+        want = self.number + 1
+        now = lambda: self.m.qmp.get("/machine", "asked")  # noqa: E731
+        self.m.until(lambda: now() == want or not self.t.is_alive(), seconds)
+        if now() != want:
+            status, out = self.result
+            raise RuntimeError("the guest's program did not ask: " + ("still running" if self.t.is_alive() else f"ended {status}: {out.strip() or 'nothing'}"))
+        self.number, self.resets = want, self.m.resets()
+
+    def done(self):
+        if self.m.resets() != self.resets:
+            raise RuntimeError("the machine was reset between the guest's request and its answer")
+        self.m.qmp.set("/machine", "done", self.number)
+
+
+def carried(ctx, label, reply):
+    """A gated device given a reply, once its link has carried it: whether it did. (A jog has no
+    link for the first 6 s after its supply comes.)"""
+    m = ctx.m
+    n = m.far(label, "handed")["handed"] + 1
+    m.send(label, on_wire(ctx, label, reply))
+    return m.far_reaches(label, "carried", n, timeout=20) >= n
+
+
 def frame_of(n, first):
     return bytes((first + k) & 0xFF for k in range(n))
 
@@ -382,14 +415,13 @@ def link_changes_only(ctx):
     rebind(ctx, "jog-l")
     m.out(f"xzt link write jog-l {good(ctx, 'jog-l', 0x12).hex()}")
     rest, x, y = (jog_reply(ctx, "jog-l", **at) for at in ({}, {"b4": 1}, {"b4": 1, "b5": 1}))
-    m.send("jog-l", on_wire(ctx, "jog-l", rest))
-    ctx.m.passes(0.3)
+    went = [carried(ctx, "jog-l", rest)]
     read(ctx, "jog-l", 70, 300)  # what was queued since binding, before any reader
     far0 = m.far("jog-l", "accepted")["accepted"]
-    bg = Background(ctx, "xzt link read jog-l 20 2500")
-    for inputs in (x, x, y):
-        ctx.m.passes(0.5)
-        m.send("jog-l", on_wire(ctx, "jog-l", inputs))
+    bg = Asking(ctx, "xzt link asked jog-l")
+    bg.asked()
+    went += [carried(ctx, "jog-l", inputs) for inputs in (x, x, y)]
+    bg.done()
     _, out = bg.join()
     answered = m.far("jog-l", "accepted")["accepted"] - far0
     gated = [(r[0], r[1:3]) if r[0] == "state" else ("frame", r[4]) for r in records(out)]
@@ -397,9 +429,9 @@ def link_changes_only(ctx):
     rebind(ctx, "jog-l")
     m.drain()
     want_gated = [("state", (0, 0)), ("frame", rest), ("frame", x), ("frame", y)]
-    ok = gated == want_gated and answered >= 3
+    ok = gated == want_gated and answered >= 3 and all(went)
     return ok, (f"jog-l, answering {answered} transfers, its inputs set, the same again, then others: "
-                + ", ".join(k if k == 'frame' else f"state {v[0]} {v[1]}" for k, v in gated)
+                + ", ".join(f"state {v[0]} {v[1]}" if k == "state" else {rest: "as it stood", x: "the first", y: "the other"}.get(v, v.hex()) for k, v in gated)
                 + f" ({'the three replies' if gated == want_gated else 'not the three replies'})")
 
 
@@ -448,14 +480,15 @@ def link_calls(ctx):
     f = facts(ctx)
     rebind(ctx, "jog-r")
     m.out(f"xzt link write jog-r {good(ctx, 'jog-r', 0x13).hex()}")
-    m.send("jog-r", on_wire(ctx, "jog-r", jog_reply(ctx, "jog-r")))
-    ctx.m.passes(0.3)
+    went = [carried(ctx, "jog-r", jog_reply(ctx, "jog-r"))]
     far0 = m.far("jog-r", "accepted")["accepted"]
     idle = m.out("xzt link wait jog-r 300")
     clocked = m.far("jog-r", "accepted")["accepted"] - far0
-    bg = Background(ctx, "xzt link wait jog-r 3000")
-    ctx.m.passes(0.8)
-    m.send("jog-r", on_wire(ctx, "jog-r", jog_reply(ctx, "jog-r", b5=1)))
+    bg = Asking(ctx, "xzt link wait jog-r asked")
+    bg.asked()
+    ctx.m.passes(0.1)  # asked just before its poll: into it, so that the poll is woken. One not yet there finds the record: the same word
+    went.append(carried(ctx, "jog-r", jog_reply(ctx, "jog-r", b5=1)))
+    bg.done()
     _, woke = bg.join()
     short = m.out("xzt link short jog-r")
     # a node that takes writes (the power controller's refuses every write: power.outputs)
@@ -464,7 +497,7 @@ def link_calls(ctx):
     m.send("jog-r", on_wire(ctx, "jog-r", jog_reply(ctx, "jog-r")))
     rebind(ctx, "jog-r")
     m.drain()
-    ok = idle == "timeout" and clocked >= 2 and woke == "readable" and short == "EINVAL" and wrong == ["EINVAL"] * 3
+    ok = idle == "timeout" and clocked >= 2 and woke == "readable" and all(went) and short == "EINVAL" and wrong == ["EINVAL"] * 3
     return ok, (f"poll with the reply unchanged over {clocked} transfers the far end accepted: {idle}; with its inputs changing: {woke}; "
                 f"a short buffer: {short}; writes to jog-r of {w - 1}, {w + 1}, {f['jog-r']['read']} bytes: {wrong}")
 
@@ -561,7 +594,8 @@ def link_counter(ctx):
     frame = bytearray(good(ctx, label, 0x27))
     frame[8:10] = b"\xee\xee"
     frame[w - 4:] = b"\x5a\x5a\x5a\x5a"
-    holder = Background(ctx, f"exec 3>/dev/mcu-{node}; xzt link write {node} {bytes(frame).hex()} > /dev/null; sleep 3")
+    holder = Asking(ctx, f"exec 3>/dev/mcu-{node}; xzt link write {node} {bytes(frame).hex()} > /dev/null; xzt ask")
+    holder.asked()
     # the frame has gone out once the counter attribute names a counter: no fixed wait, which a
     # loaded host outlasts
     for _ in range(100):
@@ -570,6 +604,7 @@ def link_counter(ctx):
         ctx.m.passes(0.05)
     m.forget(label)
     held = m.recv_transfers(label, w, 50)
+    holder.done()
     holder.join()
     ctx.m.passes(0.3)
     m.forget(label)

@@ -7,6 +7,8 @@ import json
 import re
 import sys
 import threading
+import time
+import types
 
 import pytest
 from xzemu import cli, guest, nand
@@ -889,3 +891,62 @@ def test_no_case_ends_a_wait_by_the_hosts_clock():
             # a pause between two askings is all the cases have of the host's; nor a try's or a limit's host seconds
             other = re.findall(r"(?<![.\w])time\.(?!sleep\()\w+|from time|import datetime|host=|limit\([^)]*,", line)
             assert not other, f"{file.name}:{number}: {line.strip()}"
+
+
+class Asked:
+    """A machine's two words and a guest's program that asks: `steps` requests, each answered
+    before the next, then its output."""
+
+    def __init__(self, asked=0, resets=1):
+        self.words, self.count = {"asked": asked, "done": asked}, resets
+        self.qmp, self.let = self, threading.Event()
+
+    def get(self, _path, name):
+        return self.words[name]
+
+    def set(self, _path, name, value):
+        assert name == "done" and self.words["done"] <= value <= self.words["asked"]
+        self.words["done"] = value
+        self.let.set()
+
+    def resets(self):
+        return self.count
+
+    def until(self, test, _seconds):
+        end = time.time() + 10
+        while not (got := test()) and time.time() < end:
+            time.sleep(0.001)
+        return got
+
+    def sh(self, cmd, _timeout):
+        for _ in range(int(cmd)):
+            self.let.clear()
+            self.words["asked"] += 1
+            if not self.let.wait(10):
+                return 1, "not acknowledged"
+        return 0, "ended"
+
+
+def test_a_case_acts_on_a_guests_request_and_lets_it_go_on_by_its_number():
+    from xzemu.cases.links import Asking
+    m = Asked(asked=4)  # requests before this case, all answered
+    bg = Asking(types.SimpleNamespace(m=m), "2")
+    for number in (5, 6):
+        bg.asked()
+        assert m.words == {"asked": number, "done": number - 1} and bg.t.is_alive()
+        bg.done()
+    assert bg.join() == (0, "ended") and m.words == {"asked": 6, "done": 6}
+
+
+def test_a_guests_program_that_ends_without_asking_is_said_and_a_reset_is_not_answered():
+    from xzemu.cases.links import Asking
+    with pytest.raises(RuntimeError, match="did not ask: ended 0: ended"):
+        Asking(types.SimpleNamespace(m=Asked()), "0").asked()
+    m = Asked()
+    bg = Asking(types.SimpleNamespace(m=m), "1")
+    bg.asked()
+    m.count += 1
+    with pytest.raises(RuntimeError, match="reset between"):
+        bg.done()
+    assert m.words["done"] == 0
+    m.let.set()

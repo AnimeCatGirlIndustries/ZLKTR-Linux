@@ -11,9 +11,14 @@
 //!                                         then "end N" with how many it read
 //!   xzt link write LABEL HEX [nb]         one write; "sent" or the error's name, then
 //!                                         "writable" or "full" as poll says after it
-//!   xzt link wait LABEL MS                the state record every open begins with and what
+//!   xzt link asked LABEL                  the node's records, as `read` prints them, up to
+//!                                         the first frame; then asks, and once answered
+//!                                         reads on until 200 ms bring none: "end N"
+//!   xzt link wait LABEL MS|asked          the state record every open begins with and what
 //!                                         else arrives in 200 ms (the reply standing), then
 //!                                         poll for a record: "readable" or "timeout"
+//!                                         (asked: asks as it begins to poll, for as long as
+//!                                         an answer may take, and waits for the answer after)
 //!   xzt link short LABEL                  a read one byte too small for the smallest record
 //!   xzt link second LABEL                 a second open for reading while one is open, then
 //!                                         an open for writing: the two results
@@ -41,9 +46,19 @@
 //!                                         the node is then kept open HOLD ms
 //!   xzt uevents MS PREFIX                 the kernel's device events whose DEVNAME starts
 //!                                         with PREFIX: "ACTION SUBSYSTEM DEVNAME" each
-//!   xzt input PATH MS [COUNT]             an input device's events: "TYPE CODE VALUE" each,
+//!   xzt ask                               asks the case to act and returns once it has: the
+//!                                         machine's two words, asked and done (xz-emu's
+//!                                         interface, "acknowledgement"). Nothing is printed
+//!                                         but why it was not answered. One asker at a time
+//!   xzt midi PATH N                       N bytes from a raw MIDI node, asked for once its
+//!                                         input runs (the kernel starts it at the first read
+//!                                         or poll, not at the open): "HEX"
+//!   xzt input PATH asked N                an input device's events, as below: N times, asks
+//!                                         and reads until a key has come and a second more
+//!                                         is quiet
+//!   xzt input PATH MS COUNT               an input device's events: "TYPE CODE VALUE" each,
 //!                                         after "listening" once it is open; for MS, or until
-//!                                         the device is gone, or with COUNT until that many
+//!                                         the device is gone, or until COUNT
 //!                                         keys and relative moves have come (a held key's
 //!                                         repeats not counted, nor any other type: a key's
 //!                                         scan code) and a second more is quiet,
@@ -55,10 +70,11 @@
 //!   xzt ubi write VOL OFFSET HEXBYTE LEN  LEN bytes of one value at OFFSET, by pwrite
 //!   xzt sleeps CPU PRIO COUNT MS          COUNT sleeps of MS, pinned and SCHED_FIFO:
 //!                                         "pinned P fifo F count N median_us M worst_us W over10ms K"
-//!   xzt drm CARD HOLD_MS FLIPS          the first connected connector's preferred mode on the
+//!   xzt drm CARD HOLD_MS|asked FLIPS          the first connected connector's preferred mode on the
 //!                                         first CRTC, from a dumb buffer of a known picture
 //!                                         (pixel x, y: x & 255 red, y & 255 green, 0x40 blue),
-//!                                         held HOLD_MS, then FLIPS page flips between it and a
+//!                                         held HOLD_MS (asked: asks, and holds until
+//!                                         answered), then FLIPS page flips between it and a
 //!                                         second buffer, each waiting for its event:
 //!                                           mode W H VREFRESH crtc C connector N
 //!                                           flip SEQUENCE SEC USEC ASKED_US (one an event;
@@ -420,7 +436,33 @@ fn linkWrite(label: [*:0]const u8, hx: [*:0]const u8, nonblock: bool) u8 {
     return 0;
 }
 
-fn linkWait(label: [*:0]const u8, ms: c_int) u8 {
+/// `linkRead`'s records about a request to the case: the reply standing, the request, and what
+/// the case's answer brought.
+fn linkAsked(label: [*:0]const u8) u8 {
+    var pb: [64]u8 = undefined;
+    const fd = C.open(node(label, &pb), O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var r: [HEADER + 512]u8 = undefined;
+    var total: u32 = 0;
+    var answered = false;
+    while (true) {
+        var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
+        if (C.poll(&p, 1, if (answered) 200 else answer_ms) <= 0) break;
+        const got = C.read(fd, &r, r.len);
+        if (got < HEADER or @as(usize, @intCast(got)) != HEADER + le(u16, r[12..])) return fail("bad read {d}", .{got});
+        printRecord(r[0..@intCast(got)]);
+        total += 1;
+        if (!answered and le(u16, r[14..]) != KIND_STATE) {
+            if (!answer(ask() orelse return 1)) return 1;
+            answered = true;
+        }
+    }
+    say("end {d}\n", .{total});
+    flush();
+    return 0;
+}
+/// `ms` null: asks as the wait begins.
+fn linkWait(label: [*:0]const u8, ms: ?c_int) u8 {
     var pb: [64]u8 = undefined;
     const fd = C.open(node(label, &pb), O_RDONLY | O_NONBLOCK);
     if (fd < 0) return fail("open {s}", .{errName(errno())});
@@ -434,9 +476,11 @@ fn linkWait(label: [*:0]const u8, ms: c_int) u8 {
         if (C.poll(&p, 1, 20) > 0) _ = C.read(fd, &r, r.len);
     }
     p[0].revents = 0;
-    const n = C.poll(&p, 1, ms);
+    const asked = if (ms == null) ask() orelse return 1 else null;
+    const n = C.poll(&p, 1, ms orelse answer_ms);
     say("{s}\n", .{if (n > 0 and (p[0].revents & POLLIN) != 0) "readable" else "timeout"});
     flush();
+    if (asked) |a| if (!answer(a)) return 1;
     return 0;
 }
 
@@ -663,7 +707,91 @@ const KEY_REPEAT = 2;
 /// have come at all is still heard.
 const input_quiet_ms = 1000;
 
-fn input(path: [*:0]const u8, ms: i64, count: ?u32) u8 {
+/// The machine's acknowledgement: a guest program asks by the next number, and what drives the
+/// machine sets `done` to it once it has acted. The machine drops any other write.
+const Ack = extern struct { asked: u32, done: u32 };
+const ack_at = 0x02301000;
+/// How long a case may take to answer, and an event it has already made to come: a bound on a
+/// case that is gone, in the guest's time.
+const answer_ms = 60_000;
+var ack_words: ?*volatile Ack = null;
+
+/// Asks: the request's number, or null, said why, where the machine has no acknowledgement.
+fn ask() ?u32 {
+    const words = ack_words orelse blk: {
+        const mem = C.open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
+        const page = if (mem < 0) std.math.maxInt(usize) else C.mmap(null, 4096, 3, 1, mem, ack_at); // PROT_READ|WRITE, MAP_SHARED
+        if (page == std.math.maxInt(usize)) {
+            _ = fail("the acknowledgement's words {s}", .{errName(errno())});
+            return null;
+        }
+        ack_words = @ptrFromInt(page);
+        break :blk ack_words.?;
+    };
+    const n = words.asked + 1;
+    words.asked = n;
+    if (words.asked == n) return n;
+    _ = fail("the machine took no request {d}", .{n});
+    return null;
+}
+
+/// Whether request `n` was answered in time; said if not.
+fn answer(n: u32) bool {
+    const deadline = now() + answer_ms * 1_000_000;
+    while (ack_words.?.done < n) {
+        if (now() > deadline) {
+            _ = fail("not acknowledged: asked {d}, done {d}", .{ n, ack_words.?.done });
+            return false;
+        }
+        hold(1);
+    }
+    return true;
+}
+
+fn midi(path: [*:0]const u8, want: usize) u8 {
+    var buf: [64]u8 = undefined;
+    if (want > buf.len) return fail("at most {d} bytes", .{buf.len});
+    const fd = C.open(path, O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
+    _ = C.poll(&p, 1, 0);
+    if (!answer(ask() orelse return 1)) return 1;
+    var got: usize = 0;
+    while (got < want and C.poll(&p, 1, answer_ms) > 0) {
+        const n = C.read(fd, buf[got..].ptr, want - got);
+        if (n <= 0) return fail("read {s}", .{errName(errno())});
+        got += @intCast(n);
+    }
+    hex(buf[0..got]);
+    say("\n", .{});
+    flush();
+    return 0;
+}
+
+fn inputAsked(path: [*:0]const u8, asks: u32) u8 {
+    const fd = C.open(path, O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    say("listening\n", .{});
+    var e: [16]u8 = undefined;
+    for (0..asks) |_| {
+        if (!answer(ask() orelse return 1)) return 1;
+        var deadline = now() + answer_ms * 1_000_000;
+        while (now() < deadline) {
+            var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
+            if (C.poll(&p, 1, @intCast(@divTrunc(deadline - now(), 1_000_000) + 1)) <= 0) continue;
+            while (C.read(fd, &e, 16) == 16) {
+                const kind = le(u16, e[8..]);
+                const value = le(i32, e[12..]);
+                say("{d} {d} {d}\n", .{ kind, le(u16, e[10..]), value });
+                if (kind == EV_KEY and value != KEY_REPEAT) deadline = now() + input_quiet_ms * 1_000_000;
+            }
+            if (p[0].revents & POLLHUP != 0) return fail("the device is gone", .{});
+        }
+    }
+    flush();
+    return 0;
+}
+fn input(path: [*:0]const u8, ms: i64, count: u32) u8 {
     const fd = C.open(path, O_RDONLY | O_NONBLOCK);
     if (fd < 0) return fail("open {s}", .{errName(errno())});
     say("listening\n", .{});
@@ -683,9 +811,7 @@ fn input(path: [*:0]const u8, ms: i64, count: ?u32) u8 {
             flush();
             if (kind != EV_REL and (kind != EV_KEY or value == KEY_REPEAT)) continue;
             got += 1;
-            if (count) |want| {
-                if (got >= want) deadline = now() + input_quiet_ms * 1_000_000;
-            }
+            if (got >= count) deadline = now() + input_quiet_ms * 1_000_000;
         }
         // the device is gone: nothing more can come
         if (p[0].revents & POLLHUP != 0) break;
@@ -1111,9 +1237,10 @@ fn flipEvent(s: Screen) ?FlipEvent {
     return .{ .sequence = get32(&ev, 24), .sec = get32(&ev, 16), .usec = get32(&ev, 20) };
 }
 
-fn drm(card: [*:0]const u8, hold_ms: i64, flips: u32) u8 {
+/// `hold_ms` null: held until the case has answered.
+fn drm(card: [*:0]const u8, hold_ms: ?i64, flips: u32) u8 {
     const s = screen(card) orelse return 1;
-    sleepUntil(now() + hold_ms * 1_000_000);
+    if (hold_ms) |ms| sleepUntil(now() + ms * 1_000_000) else if (!answer(ask() orelse return 1)) return 1;
     var before: i64 = 0; // the time of the event before
     for (0..flips) |i| {
         if (!flipTo(s, if (i % 2 == 0) s.fb_b else s.fb_a)) return fail("flip {s}", .{errName(errno())});
@@ -1355,7 +1482,8 @@ pub fn main(init: std.process.Init.Minimal) u8 {
         const label = rest[1];
         if (eql(what, "read") and rest.len >= 4) return linkRead(label, num(u32, rest[2]), num(i64, rest[3]), rest.len > 4);
         if (eql(what, "write") and rest.len >= 3) return linkWrite(label, rest[2], rest.len > 3);
-        if (eql(what, "wait") and rest.len == 3) return linkWait(label, num(c_int, rest[2]));
+        if (eql(what, "asked")) return linkAsked(label);
+        if (eql(what, "wait") and rest.len == 3) return linkWait(label, if (eql(rest[2], "asked")) null else num(c_int, rest[2]));
         if (eql(what, "short")) return linkShort(label);
         if (eql(what, "second")) return linkSecond(label);
         if (eql(what, "sequence") and rest.len == 4) return linkSequence(label, num(usize, rest[2]), num(u32, rest[3]));
@@ -1365,12 +1493,14 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "outputs") and (rest.len == 3 or rest.len == 4)) return outputs(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
     if (eql(verb, "power") and (rest.len == 3 or rest.len == 4)) return powerState(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
     if (eql(verb, "uevents") and rest.len == 2) return uevents(num(i64, rest[0]), rest[1]);
-    if (eql(verb, "input") and (rest.len == 2 or rest.len == 3)) return input(rest[0], num(i64, rest[1]), if (rest.len == 3) num(u32, rest[2]) else null);
+    if (eql(verb, "ask") and rest.len == 0) return if (answer(ask() orelse return 1)) 0 else 1;
+    if (eql(verb, "midi") and rest.len == 2) return midi(rest[0], num(usize, rest[1]));
+    if (eql(verb, "input") and rest.len == 3) return if (eql(rest[1], "asked")) inputAsked(rest[0], num(u32, rest[2])) else input(rest[0], num(i64, rest[1]), num(u32, rest[2]));
     if (eql(verb, "spi") and rest.len == 3) return spi(rest[0], num(u32, rest[1]), rest[2]);
     if (eql(verb, "ubi")) return ubi(rest);
     if (eql(verb, "sleeps") and rest.len == 4) return sleeps(num(u8, rest[0]), num(c_int, rest[1]), num(usize, rest[2]), num(i64, rest[3]));
     if (eql(verb, "pcm") and rest.len == 3) return pcm(rest[0], rest[1], num(u32, rest[2]));
-    if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], num(i64, rest[1]), num(u32, rest[2]));
+    if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], if (eql(rest[1], "asked")) null else num(i64, rest[1]), num(u32, rest[2]));
     if (eql(verb, "flips") and (rest.len == 9 or rest.len == 10)) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]), num(u32, rest[7]), num(u32, rest[8]), if (rest.len == 10) num(i64, rest[9]) else 0);
     if (eql(verb, "gpio") and rest.len == 1) return gpio(rest[0]);
     if (eql(verb, "wdt") and rest.len == 4) return wdt(rest[0], num(i32, rest[1]), num(u32, rest[2]), num(i64, rest[3]));
