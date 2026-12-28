@@ -162,6 +162,7 @@ struct mculink_erp_state {
 /* link.zig */
 int mculink_link_add(u32 index, const struct mculink_kind *kind, u64 now);
 void mculink_link_opened(u32 index);
+void mculink_link_gate(u32 index, u32 period_ns, bool grid);
 void mculink_link_remove(u32 index);
 int mculink_link_step(u32 index, u64 now, bool line, bool anew, u8 *tx_out, s64 *wake_ns, bool *stalled);
 int mculink_link_done(u32 index, bool ok, const u8 *rx, u64 start, u64 edge, u64 after);
@@ -185,9 +186,20 @@ bool mculink_link_readable(u32 index);
 void mculink_link_counters(u32 index, u64 out[6]);
 void mculink_link_realigned(u32 index, bool ok, u64 after);
 
+/*
+ * A gated link's pace, as set in debugfs: it is the label's, so it stands while the link is
+ * unbound and bound again, until the next boot (the driver is built in).
+ */
+struct mculink_gate {
+	char label[MCULINK_LABEL];	/* empty: the slot is free */
+	u32 period_us;			/* 0: none, each assertion of the line at once */
+	u32 grid;			/* 1: a grid of marks; 0: the least time from start to start */
+};
+
 struct mculink_dev {
 	struct spi_device *spi;		/* NULL: the slot is free */
 	struct gpio_desc *line;		/* the ready line; NULL on a polled or a written device */
+	struct mculink_gate *gate;	/* a gated device's pace; NULL on another */
 	int irq;
 	struct input_dev *key;		/* the power switch; NULL but on the power controller */
 	u32 index;
@@ -228,6 +240,7 @@ struct mculink_dev {
 };
 
 static struct mculink_dev devs[MCULINK_MAX];
+static struct mculink_gate mculink_gates[MCULINK_MAX];	/* under devs_lock */
 static DEFINE_MUTEX(devs_lock);		/* probe and remove pick and release slots */
 static struct workqueue_struct *mculink_wq;
 static struct dentry *mculink_debugfs;
@@ -404,6 +417,9 @@ static void mculink_run(struct mculink_dev *d)
 		waiting = !mculink_link_writable(d->index);
 		/* an asserting edge since the last transfer began: the line was asserted anew */
 		anew = atomic_read(&d->asserts) != d->asserts_at_transfer;
+		if (d->gate)
+			mculink_link_gate(d->index, READ_ONCE(d->gate->period_us) * NSEC_PER_USEC,
+					  READ_ONCE(d->gate->grid));
 		len = mculink_link_step(d->index, start, mculink_line(d), anew, d->tx, &wake, &stalled);
 		/* no transfer, but the device's state may have changed: that is a record too */
 		queued = !len && mculink_link_readable(d->index);
@@ -492,6 +508,64 @@ static void mculink_work(struct work_struct *work)
 static void mculink_kwork(struct kthread_work *work)
 {
 	mculink_run(container_of(work, struct mculink_dev, kwork));
+}
+
+/* ---- a gated link's pace, for the measurement that is to choose it ------------------------ */
+
+#define MCULINK_GATE_MAX_US	100000
+
+static int mculink_gate_period_get(void *data, u64 *val)
+{
+	*val = READ_ONCE(((struct mculink_gate *)data)->period_us);
+	return 0;
+}
+
+/* holds from the link's next transfer */
+static int mculink_gate_period_set(void *data, u64 val)
+{
+	if (val > MCULINK_GATE_MAX_US)
+		return -EINVAL;
+	WRITE_ONCE(((struct mculink_gate *)data)->period_us, val);
+	return 0;
+}
+DEFINE_DEBUGFS_ATTRIBUTE(mculink_gate_period_fops, mculink_gate_period_get, mculink_gate_period_set, "%llu\n");
+
+static int mculink_gate_grid_get(void *data, u64 *val)
+{
+	*val = READ_ONCE(((struct mculink_gate *)data)->grid);
+	return 0;
+}
+
+static int mculink_gate_grid_set(void *data, u64 val)
+{
+	if (val > 1)
+		return -EINVAL;
+	WRITE_ONCE(((struct mculink_gate *)data)->grid, val);
+	return 0;
+}
+DEFINE_DEBUGFS_ATTRIBUTE(mculink_gate_grid_fops, mculink_gate_grid_get, mculink_gate_grid_set, "%llu\n");
+
+/* The label's pace, with its two files the first time the label is bound. Under devs_lock. */
+static struct mculink_gate *mculink_gate_of(const char *label)
+{
+	char name[MCULINK_LABEL + 8];
+	int i;
+
+	for (i = 0; i < MCULINK_MAX; i++) {
+		struct mculink_gate *g = &mculink_gates[i];
+
+		if (!strcmp(g->label, label))
+			return g;
+		if (g->label[0])
+			continue;
+		strscpy(g->label, label, sizeof(g->label));
+		snprintf(name, sizeof(name), "%s.period", label);
+		debugfs_create_file_unsafe(name, 0600, mculink_debugfs, g, &mculink_gate_period_fops);
+		snprintf(name, sizeof(name), "%s.grid", label);
+		debugfs_create_file_unsafe(name, 0600, mculink_debugfs, g, &mculink_gate_grid_fops);
+		return g;
+	}
+	return NULL;	/* more labels than links, over many bindings: unpaced */
 }
 
 /* ---- the first transfers after binding, for looking at how a microcontroller starts ------- */
@@ -1117,6 +1191,8 @@ static int mculink_probe(struct spi_device *spi)
 	d->counter = kind->counter_at != 0;
 	d->src = NULL;
 	d->writers = 0;
+	/* a gated device: neither polled nor written */
+	d->gate = kind->period_ns || kind->written ? NULL : mculink_gate_of(label);
 	strscpy(d->label, label, sizeof(d->label));
 	snprintf(d->name, sizeof(d->name), "mcu-%s", label);
 	mutex_unlock(&devs_lock);
