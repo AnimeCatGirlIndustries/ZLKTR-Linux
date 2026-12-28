@@ -66,7 +66,7 @@ pub const Kind = extern struct {
     /// it is armed. 0 for a gated device, which says so with its line.
     rearm_ns: u32 = 0,
     /// The power controller: its reply carries the power switch, and it takes the last frame.
-    power: bool,
+    erp: bool,
     /// A kind that takes the standby request before the machine's power goes (the mixer and
     /// the jogs): byte 0 of the frame of zeros that carries it when no program ever wrote a
     /// frame. 0: the kind has no standby request.
@@ -122,8 +122,8 @@ pub const switch_bit: u8 = 0x01;
 /// they neither mute nor release, the state before them stands. So the driver sends an
 /// accepted frame from its binding, and the mute is a field, not a matter of which frame.
 pub const lights_len = 52;
-pub const power_frame_len = 116;
-pub const power_standby_light_at = 104;
+pub const erp_frame_len = 116;
+pub const standby_light_at = 104;
 pub const light_level_at = 105;
 pub const light_level: u8 = 0x80;
 pub const mute_off_at = 109;
@@ -143,8 +143,8 @@ pub const lights_dark: [lights_len]u8 = blk: {
 };
 
 /// What the program sets of the power controller's frame: the argument of the node's state
-/// calls, field for field (dev.c's struct mculink_power_state).
-pub const PowerState = extern struct {
+/// calls, field for field (dev.c's struct mculink_erp_state).
+pub const ErpState = extern struct {
     /// the two decks' light blocks, sent bytes 0..51 and 52..103
     lights: [2][lights_len]u8,
     /// byte 109 bit 0, bMuteOff. 1: the analogue mute's release is requested; 0: it is not
@@ -156,7 +156,7 @@ pub const PowerState = extern struct {
 
     /// Unheld: the state the driver holds by itself, from binding and whenever no program
     /// holds the node open for writing. The mute's release not requested, every light dark.
-    pub const unheld: PowerState = .{ .lights = .{ lights_dark, lights_dark }, .mute_off = 0, .standby_light = 0, .reserved = .{ 0, 0 } };
+    pub const unheld: ErpState = .{ .lights = .{ lights_dark, lights_dark }, .mute_off = 0, .standby_light = 0, .reserved = .{ 0, 0 } };
 };
 
 /// The analogue mute as the power controller's firmware times it (power-controller.md, "The
@@ -251,16 +251,16 @@ pub const Mute = struct {
 };
 
 /// The power controller's frame for a state, with its check.
-pub fn powerFrame(state: *const PowerState, out: *[power_frame_len]u8) void {
+pub fn erpFrame(state: *const ErpState, out: *[erp_frame_len]u8) void {
     @memset(out, 0);
     @memcpy(out[0..lights_len], &state.lights[0]);
     @memcpy(out[lights_len..][0..lights_len], &state.lights[1]);
-    out[power_standby_light_at] = @intFromBool(state.standby_light != 0);
+    out[standby_light_at] = @intFromBool(state.standby_light != 0);
     out[light_level_at] = light_level;
     out[mute_off_at] = @intFromBool(state.mute_off != 0);
-    const c = crc16(out[0 .. power_frame_len - 4]);
-    out[power_frame_len - 4] = @truncate(c >> 8);
-    out[power_frame_len - 3] = @truncate(c);
+    const c = crc16(out[0 .. erp_frame_len - 4]);
+    out[erp_frame_len - 4] = @truncate(c >> 8);
+    out[erp_frame_len - 3] = @truncate(c);
 }
 
 /// Stock's frames as captured on the unit (their first 112 bytes), kept for the tests: the
@@ -274,7 +274,7 @@ const stock_running = [_]u8{
     0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01, 0x15, 0x1e, 0x01, 0x01,
     0x15, 0x1e, 0x01, 0x01, 0x00, 0x48, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
 };
-/// The two decks' lights of that frame: what the outputs call lights until the program sets
+/// The two decks' lights of that frame: what the mute call lights until the program sets
 /// lights of its own.
 pub const lights_stock_settled: [2][lights_len]u8 = .{ stock_running[0..lights_len].*, stock_running[lights_len..][0..lights_len].* };
 /// The first frame stock sends after the power switch goes off, which it holds about 140 ms
@@ -504,7 +504,7 @@ pub const Link = struct {
     read_len: usize = 0,
     write_len: usize = 0,
     check_len: usize = 0,
-    power: bool = false,
+    erp: bool = false,
     /// The mixer, a jog: byte 0 of a frame of zeros with the standby request (`Kind`); 0 for
     /// a kind without one.
     standby_byte0: u8 = 0,
@@ -536,10 +536,10 @@ pub const Link = struct {
     /// reply), and whether the kernel is powering off (the last frame is what is sent).
     switch_on: ?bool = null,
     powering_off: bool = false,
-    /// The power controller: the fields its frame is composed from (`setPower`).
+    /// The power controller: the fields its frame is composed from (`setErp`).
     /// `lights_set`: the program has set a state of its own since it opened the node, so the
-    /// outputs call leaves the lights alone.
-    state: PowerState = PowerState.unheld,
+    /// mute call leaves the lights alone.
+    state: ErpState = ErpState.unheld,
     /// When a transfer first carried the state's frame; null until one has.
     state_sent_ns: ?u64 = null,
     /// The mute's release request in the frame the transfer on the bus carries (null: that
@@ -582,7 +582,7 @@ pub const Link = struct {
             .read_len = kind.read_len,
             .write_len = kind.write_len,
             .check_len = kind.check_len,
-            .power = kind.power,
+            .erp = kind.erp,
             .standby_byte0 = kind.standby_byte0,
             .counter_at = kind.counter_at,
             .pace = .{ .period_ns = kind.period_ns, .rearm_ns = kind.rearm_ns, .written = kind.written },
@@ -592,20 +592,20 @@ pub const Link = struct {
         };
         // the power controller is sent a frame it accepts from the first transfer: the mute's
         // release not requested, the lights dark
-        if (l.power) l.setPower(PowerState.unheld, now);
+        if (l.erp) l.setErp(ErpState.unheld, now);
     }
 
     /// The power controller's state becomes `state`: its frame is composed and is what is
     /// sent from the next transfer, in place of whatever stood before. Until a transfer has
     /// carried it the node is not writable, as after a write: a program that waits for
     /// `writable` knows the state has gone out.
-    pub fn setPower(l: *Link, state: PowerState, now: u64) void {
+    pub fn setErp(l: *Link, state: ErpState, now: u64) void {
         l.state = state;
         l.state.mute_off = @intFromBool(state.mute_off != 0);
         l.state.standby_light = @intFromBool(state.standby_light != 0);
         l.state.reserved = .{ 0, 0 };
         l.state_sent_ns = null;
-        powerFrame(&l.state, l.tx[0..power_frame_len]);
+        erpFrame(&l.state, l.tx[0..erp_frame_len]);
         l.written = true;
         l.pace.tx_since_ns = now;
         l.pace.tx_pending = true;
@@ -617,9 +617,9 @@ pub const Link = struct {
     /// microcontroller accepts).
     pub fn released(l: *Link, now: u64) void {
         l.held = false;
-        if (!l.power) return;
+        if (!l.erp) return;
         l.lights_set = false;
-        l.setPower(PowerState.unheld, now);
+        l.setErp(ErpState.unheld, now);
     }
 
     /// The device answers, or does not for this reason: a change is one state record for
@@ -664,7 +664,7 @@ pub const Link = struct {
     /// What the device does now. `line` is whether its ready line is asserted (a polled
     /// device has none: false). For a transfer, what to send is put in `tx_out`: the power
     /// controller's last frame when the kernel is powering off; else the frame last written
-    /// or asked for by `outputs`, or zeros before either; clocked for the longer of the two
+    /// or asked for by `askMute`, or zeros before either; clocked for the longer of the two
     /// lengths.
     pub fn step(l: *Link, now: u64, line: bool, tx_out: []u8) Step {
         l.pace.line_asserted = line;
@@ -698,9 +698,9 @@ pub const Link = struct {
                 @memset(tx_out[0..n], 0);
                 if (l.written) {
                     @memcpy(tx_out[0..l.write_len], l.tx[0..l.write_len]);
-                    if (!l.power) l.stamp(tx_out[0..l.write_len]);
+                    if (!l.erp) l.stamp(tx_out[0..l.write_len]);
                 }
-                if (l.power and l.written) l.sent_mute_off = l.tx[mute_off_at] & 1 != 0;
+                if (l.erp and l.written) l.sent_mute_off = l.tx[mute_off_at] & 1 != 0;
                 return .{ .transfer = n };
             },
             .wait => |wake| return .{ .idle = wake },
@@ -733,13 +733,13 @@ pub const Link = struct {
         // the waiting frame has gone out only if this transfer carried it and worked; a frame
         // written during the transfer, or one whose transfer failed, still waits
         l.pace.transferred(start, after, ok and l.carrying);
-        if (ok and l.carrying and l.power and l.state_sent_ns == null) l.state_sent_ns = after;
+        if (ok and l.carrying and l.erp and l.state_sent_ns == null) l.state_sent_ns = after;
         l.carrying = false;
         const sent_mute_off = l.sent_mute_off;
         l.sent_mute_off = null;
         // the mute's time is read on every transfer of the power controller, which is polled
         // every 2 ms whether its transfers work or not
-        const mute_opened = l.power and l.mute.due(after);
+        const mute_opened = l.erp and l.mute.due(after);
         if (!ok) {
             l.errors += 1;
             l.setReason(.no_answer, after);
@@ -772,11 +772,11 @@ pub const Link = struct {
         var result: Done = .{ .mute_opened = mute_opened };
         // a reply that passes its check: the controller's port was armed for this transfer
         // and it took the frame, at the transfer's end
-        if (l.power) if (sent_mute_off) |req| {
+        if (l.erp) if (sent_mute_off) |req| {
             result.mute_taken = l.mute.received(req, after);
         };
         if (l.standby_byte0 != 0) l.standby_prepared = reply[0] & standby_bit != 0;
-        if (l.power) {
+        if (l.erp) {
             const on = reply[switch_at] & switch_bit != 0;
             result.switch_changed = l.switch_on == null or l.switch_on.? != on;
             result.back_on_in_wait = on and l.switch_on == false and !l.powering_off;
@@ -808,13 +808,13 @@ pub const Link = struct {
 
     /// The program wrote a frame: taken, not exactly the write length, or refused because the
     /// frame written before it has not gone out yet. The power controller takes no written
-    /// frame at all: its frame is composed from the fields of `setPower`, so that no program
+    /// frame at all: its frame is composed from the fields of `setErp`, so that no program
     /// can send it the bytes that start its firmware update or block its power-down; that
     /// refusal comes first, whatever the length. A frame of the wrong length is not read. Once
     /// the standby request stands (the kernel is powering off) every write is refused as busy:
     /// a program's frame would take the request away, and a jog would light again.
     pub fn write(l: *Link, frame: []const u8, now: u64) Write {
-        if (l.power) return .composed;
+        if (l.erp) return .composed;
         if (frame.len != l.write_len) return .wrong_length;
         if (l.pace.tx_pending or l.standby_asked) return .busy;
         @memcpy(l.tx[0..l.write_len], frame);
@@ -832,12 +832,12 @@ pub const Link = struct {
     /// to mute, and once it has released the mute nothing in a frame closes it again, only
     /// its own power-down does.
     /// False if this is not the power controller.
-    pub fn outputs(l: *Link, up: bool, now: u64) bool {
-        if (!l.power) return false;
+    pub fn askMute(l: *Link, up: bool, now: u64) bool {
+        if (!l.erp) return false;
         var s = l.state;
         s.mute_off = @intFromBool(up);
-        if (!l.lights_set) s.lights = if (up) lights_stock_settled else PowerState.unheld.lights;
-        l.setPower(s, now);
+        if (!l.lights_set) s.lights = if (up) lights_stock_settled else ErpState.unheld.lights;
+        l.setErp(s, now);
         return true;
     }
 
@@ -848,14 +848,14 @@ pub const Link = struct {
     /// nothing, only its power-down does); bit 3 this boot followed a warm reset, the
     /// controller's state carried over (bit 2 then as the last run left it). Bits 2 and 3 are
     /// right from binding, before any call or transfer.
-    pub fn outputsState(l: *const Link) u8 {
+    pub fn muteState(l: *const Link) u8 {
         return l.state.mute_off | (@as(u8, @intFromBool(l.state_sent_ns != null)) << 1) |
             (@as(u8, @intFromBool(l.mute.open)) << 2) | (@as(u8, @intFromBool(l.mute.warm)) << 3);
     }
 
-    /// Whether the waiting outputs call with value `v` may return: 0 or 1, once a transfer has
+    /// Whether the waiting mute call with value `v` may return: 0 or 1, once a transfer has
     /// carried the state (the node writable again); 2, once the mute is open.
-    pub fn outputsWaited(l: *const Link, v: u32) bool {
+    pub fn muteWaited(l: *const Link, v: u32) bool {
         return if (v == 2) l.mute.open else l.writable();
     }
 
@@ -913,10 +913,10 @@ pub const Link = struct {
 
     /// The program's state call: every field at once. False if this is not the power
     /// controller.
-    pub fn power_set(l: *Link, state: *const PowerState, now: u64) bool {
-        if (!l.power) return false;
+    pub fn erpSet(l: *Link, state: *const ErpState, now: u64) bool {
+        if (!l.erp) return false;
         l.lights_set = true;
-        l.setPower(state.*, now);
+        l.setErp(state.*, now);
         return true;
     }
 
@@ -967,7 +967,7 @@ export fn mculink_link_add(index: u32, kind: *const Kind, now: u64) c_int {
     if (index >= max_links) return -EINVAL;
     if (kind.read_len < state_len or kind.read_len > max_frame or kind.write_len < 4 or kind.write_len > max_frame) return -EINVAL;
     if (kind.check_len + 2 > kind.read_len) return -EINVAL;
-    if (kind.power and (kind.read_len <= switch_at or kind.write_len <= power_down_at + 4)) return -EINVAL;
+    if (kind.erp and (kind.read_len <= switch_at or kind.write_len <= power_down_at + 4)) return -EINVAL;
     links[index].init(kind.*, now);
     return 0;
 }
@@ -1035,29 +1035,29 @@ export fn mculink_link_switch(index: u32) c_int {
 /// last frame. Returns whether this device is the power controller.
 export fn mculink_link_power_off(index: u32) bool {
     const l = slot(index) orelse return false;
-    if (!l.power) return false;
+    if (!l.erp) return false;
     l.powering_off = true;
     return true;
 }
 
 /// The program's call for the outputs: 0, or -EINVAL if this is not the power controller.
-export fn mculink_link_outputs(index: u32, up: bool, now: u64) c_int {
+export fn mculink_link_mute(index: u32, up: bool, now: u64) c_int {
     const l = slot(index) orelse return -EINVAL;
-    return if (l.outputs(up, now)) 0 else -EINVAL;
+    return if (l.askMute(up, now)) 0 else -EINVAL;
 }
 
 /// What was asked of the outputs (bit 0, bMuteOff), whether a transfer has carried it (bit 1),
-/// the mute open (bit 2) and a warm start (bit 3): `Link.outputsState`; -1 if this is not the
+/// the mute open (bit 2) and a warm start (bit 3): `Link.muteState`; -1 if this is not the
 /// power controller.
-export fn mculink_link_outputs_state(index: u32) c_int {
+export fn mculink_link_mute_state(index: u32) c_int {
     const l = slot(index) orelse return -1;
-    return if (l.power) l.outputsState() else -1;
+    return if (l.erp) l.muteState() else -1;
 }
 
-/// Whether the waiting outputs call with value `v` (0, 1 or 2) may return: `Link.outputsWaited`.
-export fn mculink_link_outputs_waited(index: u32, v: u32) bool {
+/// Whether the waiting mute call with value `v` (0, 1 or 2) may return: `Link.muteWaited`.
+export fn mculink_link_mute_waited(index: u32, v: u32) bool {
     const l = slot(index) orelse return true;
-    return l.outputsWaited(v);
+    return l.muteWaited(v);
 }
 
 /// The power controller's mute at binding (`Mute.start`): a warm start or a cold one, whether
@@ -1066,23 +1066,23 @@ export fn mculink_link_outputs_waited(index: u32, v: u32) bool {
 /// this is not the power controller.
 export fn mculink_link_mute_start(index: u32, warm: bool, released: bool, before_ns: u64) c_int {
     const l = slot(index) orelse return -EINVAL;
-    if (!l.power) return -EINVAL;
+    if (!l.erp) return -EINVAL;
     l.mute = Mute.start(warm, released, before_ns);
     return 0;
 }
 
 /// The program's state call on the power controller: 0, or -EINVAL if this is another kind
 /// or a reserved byte is not zero.
-export fn mculink_link_power_set(index: u32, state: *const PowerState, now: u64) c_int {
+export fn mculink_link_erp_set(index: u32, state: *const ErpState, now: u64) c_int {
     const l = slot(index) orelse return -EINVAL;
     if (state.mute_off > 1 or state.standby_light > 1 or state.reserved[0] != 0 or state.reserved[1] != 0) return -EINVAL;
-    return if (l.power_set(state, now)) 0 else -EINVAL;
+    return if (l.erpSet(state, now)) 0 else -EINVAL;
 }
 
 /// The power controller's state as it stands: 0, or -EINVAL if this is another kind.
-export fn mculink_link_power_get(index: u32, out: *PowerState) c_int {
+export fn mculink_link_erp_get(index: u32, out: *ErpState) c_int {
     const l = slot(index) orelse return -EINVAL;
-    if (!l.power) return -EINVAL;
+    if (!l.erp) return -EINVAL;
     out.* = l.state;
     return 0;
 }
@@ -1167,13 +1167,13 @@ export fn mculink_link_counters(index: u32, out: *[6]u64) void {
 const testing = @import("std").testing;
 const ms: u64 = 1_000_000;
 
-const power: Kind = .{ .read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .power = true, .standby_byte0 = 0 };
-const panel: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 0, .rearm_ns = 2 * ms, .power = false, .standby_byte0 = 0, .written = true };
+const erp: Kind = .{ .read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .erp = true, .standby_byte0 = 0 };
+const panel: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 0, .rearm_ns = 2 * ms, .erp = false, .standby_byte0 = 0, .written = true };
 /// A polled kind with the panel's lengths and no power controller's composed frame: the pacing
 /// alone.
-const polled: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .power = false, .standby_byte0 = 0 };
-const mixer: Kind = .{ .read_len = 56, .write_len = 96, .check_len = 52, .period_ns = 0, .power = false, .standby_byte0 = mixer_standby_byte0, .counter_at = 8 };
-const jog: Kind = .{ .read_len = 24, .write_len = 148, .check_len = 20, .period_ns = 0, .power = false, .standby_byte0 = jog_standby_byte0, .counter_at = 78 };
+const polled: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .erp = false, .standby_byte0 = 0 };
+const mixer: Kind = .{ .read_len = 56, .write_len = 96, .check_len = 52, .period_ns = 0, .erp = false, .standby_byte0 = mixer_standby_byte0, .counter_at = 8 };
+const jog: Kind = .{ .read_len = 24, .write_len = 148, .check_len = 20, .period_ns = 0, .erp = false, .standby_byte0 = jog_standby_byte0, .counter_at = 78 };
 
 /// What the driver puts on the wire for a written frame: the frame with the link's counter as
 /// last sent (a kind with one) and the check stamped.
@@ -1210,7 +1210,7 @@ test "the check is CRC-16/X-25, high byte first" {
     try testing.expect(checkPasses(&at_rest, 32));
     try testing.expectEqual(@as(u8, 1), at_rest[switch_at]);
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     l.powering_off = true;
     var tx: [max_frame]u8 = @splat(0xff);
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(0, false, &tx));
@@ -1436,7 +1436,7 @@ test "a full queue drops the oldest and the gap shows in the sequence" {
 
 test "the power controller is sent a frame it accepts from its first transfer: the mute's release not requested, the lights dark, never zeros" {
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     var tx: [max_frame]u8 = @splat(0xff);
     // from binding, however long the program does nothing
     for ([_]u64{ 0, 10_000 * ms, 3_600_000 * ms }) |t| {
@@ -1449,7 +1449,7 @@ test "the power controller is sent a frame it accepts from its first transfer: t
         for (tx[0..112], 0..) |b, i| try testing.expectEqual(if (i == mute_off_at) @as(u8, 0) else stock_wound_down[i], b);
         // never the bytes that start the controller's update or ask for the power-down
         try testing.expectEqualSlices(u8, &[_]u8{ 0, 0 }, tx[110..112]);
-        _ = l.done(true, &replyOf(power, 1), t, 0, t);
+        _ = l.done(true, &replyOf(erp, 1), t, 0, t);
     }
     // a frame written to the node is not taken: no program composes this frame
     var frame: [116]u8 = @splat(0x33);
@@ -1460,7 +1460,7 @@ test "the power controller is sent a frame it accepts from its first transfer: t
 
 test "a write to the power controller is refused as composed whatever its length; another kind's wrong length is refused as such" {
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     var frame: [max_frame + 1]u8 = @splat(0);
     for ([_]usize{ 0, 1, 36, 115, 116, 117, max_frame, max_frame + 1 }) |n|
         try testing.expectEqual(Link.Write.composed, l.write(frame[0..n], 0));
@@ -1470,66 +1470,66 @@ test "a write to the power controller is refused as composed whatever its length
         try testing.expectEqual(Link.Write.wrong_length, j.write(frame[0..n], 0));
 }
 
-test "the outputs call: up is stock's settled frame byte for byte, down the starting frame; the state call sets every field; the last frame still wins" {
+test "the mute call: up is stock's settled frame byte for byte, down the starting frame; the state call sets every field; the last frame still wins" {
     var tx: [max_frame]u8 = @splat(0xff);
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     try testing.expectEqual(@as(u8, 0), l.state.mute_off);
     // the starting frame goes out; until it has, the node is not writable
     try testing.expect(!l.writable());
     _ = l.step(0, false, &tx);
-    _ = l.done(true, &replyOf(power, 1), 0, 0, 0);
+    _ = l.done(true, &replyOf(erp, 1), 0, 0, 0);
     try testing.expect(l.writable());
     // up: stock's settled frame, check 0x8824, on every transfer; not writable until one carried it
-    try testing.expect(l.outputs(true, 5 * ms));
+    try testing.expect(l.askMute(true, 5 * ms));
     try testing.expect(!l.writable());
     for ([_]u64{ 10 * ms, 20 * ms }) |t| {
         try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(t, false, &tx));
         try testing.expectEqualSlices(u8, &stock_running, tx[0..112]);
         try testing.expectEqualSlices(u8, &[_]u8{ 0x88, 0x24, 0x00, 0x00 }, tx[112..116]);
-        _ = l.done(true, &replyOf(power, 1), t, 0, t);
+        _ = l.done(true, &replyOf(erp, 1), t, 0, t);
         try testing.expect(l.writable());
     }
     try testing.expectEqual(@as(u8, 1), l.state.mute_off);
-    try testing.expectEqual(@as(u8, 3), l.outputsState()); // up, and on the wire
+    try testing.expectEqual(@as(u8, 3), l.muteState()); // up, and on the wire
     // down: the unheld frame again
-    try testing.expect(l.outputs(false, 25 * ms));
-    try testing.expectEqual(@as(u8, 0), l.outputsState());
+    try testing.expect(l.askMute(false, 25 * ms));
+    try testing.expectEqual(@as(u8, 0), l.muteState());
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(30 * ms, false, &tx));
     var want: [116]u8 = undefined;
-    powerFrame(&PowerState.unheld, &want);
+    erpFrame(&ErpState.unheld, &want);
     try testing.expectEqualSlices(u8, &want, tx[0..116]);
-    _ = l.done(true, &replyOf(power, 1), 30 * ms, 0, 30 * ms);
-    try testing.expectEqual(@as(u8, 2), l.outputsState());
+    _ = l.done(true, &replyOf(erp, 1), 30 * ms, 0, 30 * ms);
+    try testing.expectEqual(@as(u8, 2), l.muteState());
     // the fields compose stock's other frame too: the lights dark with the request standing
-    var s = PowerState.unheld;
+    var s = ErpState.unheld;
     s.mute_off = 1;
-    try testing.expect(l.power_set(&s, 31 * ms));
+    try testing.expect(l.erpSet(&s, 31 * ms));
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(40 * ms, false, &tx));
     try testing.expectEqualSlices(u8, &stock_wound_down, tx[0..112]);
     try testing.expectEqualSlices(u8, &[_]u8{ 0xb1, 0xb8, 0x00, 0x00 }, tx[112..116]);
-    _ = l.done(true, &replyOf(power, 1), 40 * ms, 0, 40 * ms);
+    _ = l.done(true, &replyOf(erp, 1), 40 * ms, 0, 40 * ms);
     // a state of the program's own: its lights, the standby light, each where it belongs;
-    // the outputs call then moves the mute's field alone
+    // the mute call then moves the mute's field alone
     s.lights[0] = @splat(0x11);
     s.lights[1] = @splat(0x22);
     s.standby_light = 1;
     s.mute_off = 0;
-    try testing.expect(l.power_set(&s, 41 * ms));
-    try testing.expect(l.outputs(true, 42 * ms));
+    try testing.expect(l.erpSet(&s, 41 * ms));
+    try testing.expect(l.askMute(true, 42 * ms));
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(50 * ms, false, &tx));
     try testing.expectEqualSlices(u8, &@as([52]u8, @splat(0x11)), tx[0..52]);
     try testing.expectEqualSlices(u8, &@as([52]u8, @splat(0x22)), tx[52..104]);
     try testing.expectEqualSlices(u8, &[_]u8{ 0x01, 0x80, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00 }, tx[104..112]);
     try testing.expect(checkPasses(tx[0..116], 112));
-    _ = l.done(true, &replyOf(power, 1), 50 * ms, 0, 50 * ms);
+    _ = l.done(true, &replyOf(erp, 1), 50 * ms, 0, 50 * ms);
     // the node's last writer closes, by a stop or a death: the starting frame again, and the
-    // next program's outputs call is stock's frame once more
+    // next program's mute call is stock's frame once more
     l.released(51 * ms);
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(60 * ms, false, &tx));
     try testing.expectEqualSlices(u8, &want, tx[0..116]);
-    _ = l.done(true, &replyOf(power, 1), 60 * ms, 0, 60 * ms);
-    try testing.expect(l.outputs(true, 61 * ms));
+    _ = l.done(true, &replyOf(erp, 1), 60 * ms, 0, 60 * ms);
+    try testing.expect(l.askMute(true, 61 * ms));
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(70 * ms, false, &tx));
     try testing.expectEqualSlices(u8, &stock_running, tx[0..112]);
     // the kernel's power-off: the last frame, whatever was asked for
@@ -1539,8 +1539,8 @@ test "the outputs call: up is stock's settled frame byte for byte, down the star
     // not for another kind, which keeps its last written frame when its writer closes
     var m: Link = .{};
     m.init(mixer, 0);
-    try testing.expect(!m.outputs(true, 0));
-    try testing.expect(!m.power_set(&s, 0));
+    try testing.expect(!m.askMute(true, 0));
+    try testing.expect(!m.erpSet(&s, 0));
     var frame: [96]u8 = @splat(0x44);
     try testing.expectEqual(Link.Write.taken, m.write(&frame, 0));
     m.released(ms);
@@ -1584,7 +1584,7 @@ test "the mixer's standby request: the last written frame with byte 0 bit 7 and 
     try testing.expect(checkPasses(tx[0..96], 92));
     // not the power controller or the panel
     var p: Link = .{};
-    p.init(power, 0);
+    p.init(erp, 0);
     try testing.expect(!p.standby(0));
     var q: Link = .{};
     q.init(panel, 0);
@@ -1657,16 +1657,16 @@ test "a jog's standby request: the last written frame with byte 0 bit 7 and its 
     try testing.expectEqualSlices(u8, &[_]u8{ 0, 0 }, tx[146..148]);
 }
 
-fn powerOk() [max_frame]u8 {
-    return powerReply(0x01);
+fn erpOk() [max_frame]u8 {
+    return erpReply(0x01);
 }
 
 /// One transfer of the power controller at `t`: the step, then the reply that passes its check
 /// (or `ok` false: the transfer failed). What `done` said.
-fn powerTransfer(l: *Link, t: u64, ok: bool) Link.Done {
+fn erpTransfer(l: *Link, t: u64, ok: bool) Link.Done {
     var tx: [max_frame]u8 = undefined;
     _ = l.step(t, false, &tx);
-    return l.done(ok, &powerOk(), t, 0, t);
+    return l.done(ok, &erpOk(), t, 0, t);
 }
 
 /// Polls the power controller every 2 ms from `from` to `to`: when the mute opened, or null.
@@ -1674,7 +1674,7 @@ fn pollUntil(l: *Link, from: u64, to: u64) ?u64 {
     var t = from;
     var opened: ?u64 = null;
     while (t < to) : (t += 2 * ms) {
-        if (powerTransfer(l, t, true).mute_opened) {
+        if (erpTransfer(l, t, true).mute_opened) {
             if (opened == null) opened = t;
         }
     }
@@ -1683,131 +1683,131 @@ fn pollUntil(l: *Link, from: u64, to: u64) ?u64 {
 
 test "the mute, cold: a request standing before the controller's 10 s end opens it at the release + 12.68 s; bit 2 then, never sooner" {
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     l.mute = Mute.start(false, false, 0);
-    try testing.expectEqual(@as(u8, 0), l.outputsState() & 0xc);
+    try testing.expectEqual(@as(u8, 0), l.muteState() & 0xc);
     _ = pollUntil(&l, 0, 1000 * ms);
-    try testing.expect(l.outputs(true, 1000 * ms));
+    try testing.expect(l.askMute(true, 1000 * ms));
     // the release + 10.44 s + 0.24 s + 2 s
     const opened = pollUntil(&l, 1000 * ms, 15_000 * ms).?;
     try testing.expect(opened >= 12_680 * ms and opened < 12_680 * ms + 2 * ms);
     try testing.expectEqual(@as(u64, 12_680 * ms), l.mute.open_at_ns.?);
-    try testing.expectEqual(@as(u8, 0x7), l.outputsState());
+    try testing.expectEqual(@as(u8, 0x7), l.muteState());
 }
 
 test "the mute, cold: a request after the timer's end opens it 2 s after the transfer that first carried it" {
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     l.mute = Mute.start(false, false, 0);
     _ = pollUntil(&l, 0, 20_000 * ms);
     try testing.expect(!l.mute.open);
-    try testing.expect(l.outputs(true, 20_001 * ms));
+    try testing.expect(l.askMute(true, 20_001 * ms));
     // the first transfer to carry it is the one at 20.002 s
     const opened = pollUntil(&l, 20_002 * ms, 25_000 * ms).?;
     try testing.expectEqual(@as(u64, 22_002 * ms), l.mute.open_at_ns.?);
     try testing.expectEqual(@as(u64, 22_002 * ms), opened);
     // and nothing it is sent closes it again
-    try testing.expect(l.outputs(false, 25_000 * ms));
+    try testing.expect(l.askMute(false, 25_000 * ms));
     _ = pollUntil(&l, 25_000 * ms, 26_000 * ms);
     try testing.expect(l.mute.open);
-    try testing.expectEqual(@as(u8, 0x6), l.outputsState());
+    try testing.expectEqual(@as(u8, 0x6), l.muteState());
 }
 
 test "the mute: the reset release's offset moves the timer's end earlier; a request withdrawn before the end counts for nothing; one withdrawn once taken still opens" {
     // the loader's 3 s before the kernel's clock zero
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     l.mute = Mute.start(false, false, 3_000 * ms);
     try testing.expectEqual(@as(u64, 7_440 * ms), l.mute.timer_end_ns);
-    try testing.expect(l.outputs(true, 0));
+    try testing.expect(l.askMute(true, 0));
     try testing.expectEqual(@as(u64, 9_680 * ms), pollUntil(&l, 2 * ms, 12_000 * ms).?);
     // an offset past the whole timer: ended before the kernel's clock began
     try testing.expectEqual(@as(u64, 0), Mute.start(false, false, 20_000 * ms).timer_end_ns);
     // asked, then taken back before the timer's end: nothing; asked again later: 2 s from then
     var w: Link = .{};
-    w.init(power, 0);
+    w.init(erp, 0);
     w.mute = Mute.start(false, false, 0);
-    try testing.expect(w.outputs(true, 1_000 * ms));
+    try testing.expect(w.askMute(true, 1_000 * ms));
     _ = pollUntil(&w, 1_000 * ms, 5_000 * ms);
-    try testing.expect(w.outputs(false, 5_000 * ms));
+    try testing.expect(w.askMute(false, 5_000 * ms));
     try testing.expectEqual(@as(?u64, null), pollUntil(&w, 5_000 * ms, 30_000 * ms));
-    try testing.expect(w.outputs(true, 30_000 * ms));
+    try testing.expect(w.askMute(true, 30_000 * ms));
     try testing.expectEqual(@as(u64, 32_000 * ms), pollUntil(&w, 30_000 * ms, 33_000 * ms).?);
     // asked once the timer had ended, then taken back within the 2 s: it opens all the same
     var x: Link = .{};
-    x.init(power, 0);
+    x.init(erp, 0);
     x.mute = Mute.start(false, false, 0);
-    try testing.expect(x.outputs(true, 11_000 * ms));
+    try testing.expect(x.askMute(true, 11_000 * ms));
     _ = pollUntil(&x, 11_000 * ms, 11_500 * ms);
-    try testing.expect(x.outputs(false, 11_500 * ms));
+    try testing.expect(x.askMute(false, 11_500 * ms));
     try testing.expectEqual(@as(u64, 13_000 * ms), pollUntil(&x, 11_500 * ms, 14_000 * ms).?);
 }
 
 test "the mute: only a transfer whose reply passed its check counts as received; a failed transfer still lets the opening be seen" {
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     l.mute = Mute.start(false, false, 0);
-    try testing.expect(l.outputs(true, 20_000 * ms));
+    try testing.expect(l.askMute(true, 20_000 * ms));
     var tx: [max_frame]u8 = undefined;
     // the first transfer carrying it comes back with zeros (the port not armed): not received
     _ = l.step(20_002 * ms, false, &tx);
     _ = l.done(true, &@as([max_frame]u8, @splat(0)), 20_002 * ms, 0, 20_002 * ms);
     try testing.expectEqual(@as(?u64, null), l.mute.req_since_ns);
-    _ = powerTransfer(&l, 20_004 * ms, true);
+    _ = erpTransfer(&l, 20_004 * ms, true);
     try testing.expectEqual(@as(u64, 22_004 * ms), l.mute.open_at_ns.?);
     // the transfer at the moment fails: the opening is told all the same
-    try testing.expect(powerTransfer(&l, 22_004 * ms, false).mute_opened);
+    try testing.expect(erpTransfer(&l, 22_004 * ms, false).mute_opened);
     try testing.expect(l.mute.open);
 }
 
 test "the mute, warm: open from binding when the last run saw it open; else placed as a cold start, later than the truth; bit 3 from binding" {
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     l.mute = Mute.start(true, true, 0);
     // before any call or transfer
-    try testing.expectEqual(@as(u8, 0xc), l.outputsState());
-    try testing.expect(l.outputsWaited(2));
+    try testing.expectEqual(@as(u8, 0xc), l.muteState());
+    try testing.expect(l.muteWaited(2));
     // the waiting call returns at once; the opening is not told again
-    try testing.expect(l.outputs(true, ms));
-    try testing.expect(!powerTransfer(&l, 2 * ms, true).mute_opened);
-    try testing.expectEqual(@as(u8, 0xf), l.outputsState());
+    try testing.expect(l.askMute(true, ms));
+    try testing.expect(!erpTransfer(&l, 2 * ms, true).mute_opened);
+    try testing.expectEqual(@as(u8, 0xf), l.muteState());
     // warm, the last run never saw it open: the timer's end of this boot's clock
     var w: Link = .{};
-    w.init(power, 0);
+    w.init(erp, 0);
     w.mute = Mute.start(true, false, 0);
-    try testing.expectEqual(@as(u8, 0x8), w.outputsState());
-    try testing.expect(w.outputs(true, 0));
+    try testing.expectEqual(@as(u8, 0x8), w.muteState());
+    try testing.expect(w.askMute(true, 0));
     try testing.expectEqual(@as(u64, 12_680 * ms), pollUntil(&w, 0, 13_000 * ms).?);
-    try testing.expectEqual(@as(u8, 0xf), w.outputsState());
+    try testing.expectEqual(@as(u8, 0xf), w.muteState());
     // cold: bit 3 clear; a binding after another of the same cold boot that saw the mute open
     // finds it open
     var c: Link = .{};
-    c.init(power, 0);
+    c.init(erp, 0);
     c.mute = Mute.start(false, false, 0);
-    try testing.expectEqual(@as(u8, 0), c.outputsState() & 0xc);
+    try testing.expectEqual(@as(u8, 0), c.muteState() & 0xc);
     c.mute = Mute.start(false, true, 0);
-    try testing.expectEqual(@as(u8, 0x4), c.outputsState() & 0xc);
+    try testing.expectEqual(@as(u8, 0x4), c.muteState() & 0xc);
 }
 
-test "the waiting outputs call: 0 and 1 return once a transfer has carried the state, 2 once the mute is open" {
+test "the waiting mute call: 0 and 1 return once a transfer has carried the state, 2 once the mute is open" {
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     l.mute = Mute.start(false, false, 0);
-    _ = powerTransfer(&l, 0, true);
-    try testing.expect(l.outputs(true, ms));
-    try testing.expect(!l.outputsWaited(1));
-    try testing.expect(!l.outputsWaited(2));
-    _ = powerTransfer(&l, 2 * ms, true);
-    try testing.expect(l.outputsWaited(1));
-    try testing.expect(l.outputsWaited(0));
-    try testing.expect(!l.outputsWaited(2));
+    _ = erpTransfer(&l, 0, true);
+    try testing.expect(l.askMute(true, ms));
+    try testing.expect(!l.muteWaited(1));
+    try testing.expect(!l.muteWaited(2));
+    _ = erpTransfer(&l, 2 * ms, true);
+    try testing.expect(l.muteWaited(1));
+    try testing.expect(l.muteWaited(0));
+    try testing.expect(!l.muteWaited(2));
     _ = pollUntil(&l, 4 * ms, 12_680 * ms);
-    try testing.expect(!l.outputsWaited(2));
-    try testing.expect(powerTransfer(&l, 12_680 * ms, true).mute_opened);
-    try testing.expect(l.outputsWaited(2));
+    try testing.expect(!l.muteWaited(2));
+    try testing.expect(erpTransfer(&l, 12_680 * ms, true).mute_opened);
+    try testing.expect(l.muteWaited(2));
     // the last frame at the power-off is no request of the running state
     var o: Link = .{};
-    o.init(power, 0);
+    o.init(erp, 0);
     o.mute = Mute.start(false, false, 0);
     o.powering_off = true;
     _ = pollUntil(&o, 11_000 * ms, 16_000 * ms);
@@ -1837,7 +1837,7 @@ test "zeros of the longer length until the first write; then the written frame o
     }
     // a kind whose reply is the longer: the frame, then zeros to the read length
     var p: Link = .{};
-    p.init(.{ .read_len = 40, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .power = false, .standby_byte0 = 0 }, 0);
+    p.init(.{ .read_len = 40, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .erp = false, .standby_byte0 = 0 }, 0);
     try testing.expectEqual(Link.Write.taken, p.write(frame[0..20], 0));
     try testing.expectEqual(Link.Step{ .transfer = 40 }, p.step(0, false, &tx));
     try expectOnWire(&p, frame[0..20], tx[0..20]);
@@ -1909,10 +1909,10 @@ test "a reply is queued only when it differs from the last queued, and one after
 
 test "a polled device whose frame slipped some bits is realigned by a partial transfer" {
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     var tx: [max_frame]u8 = undefined;
     // the unit's power controller on 2026-11-24: every reply its frame moved 6 bits late
-    var good = replyOf(power, 0);
+    var good = replyOf(erp, 0);
     good[switch_at] = 1;
     const c = crc16(good[0..32]);
     good[32] = @truncate(c >> 8);
@@ -1959,14 +1959,14 @@ test "a polled device whose frame slipped some bits is realigned by a partial tr
 
 test "the power switch: read from the reply, reported when first read and when it moves" {
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     try testing.expectEqual(@as(?bool, null), l.switch_on);
-    var on = replyOf(power, 0);
+    var on = replyOf(erp, 0);
     on[switch_at] = 1;
     const c = crc16(on[0..32]);
     on[32] = @truncate(c >> 8);
     on[33] = @truncate(c);
-    const off = replyOf(power, 0);
+    const off = replyOf(erp, 0);
     const zeros: [max_frame]u8 = @splat(0xff);
     try testing.expect(!l.done(true, &zeros, 0, 0, 0).switch_changed); // the check fails: nothing read
     try testing.expectEqual(@as(?bool, null), l.switch_on);
@@ -1982,50 +1982,50 @@ test "the power switch: read from the reply, reported when first read and when i
 }
 
 /// The power controller's reply at rest with byte 27 as given, its check stamped.
-fn powerReply(switch_byte: u8) [max_frame]u8 {
-    var f = replyOf(power, 0);
+fn erpReply(switch_byte: u8) [max_frame]u8 {
+    var f = replyOf(erp, 0);
     f[switch_at] = switch_byte;
-    const c = crc16(f[0..power.check_len]);
-    f[power.check_len] = @truncate(c >> 8);
-    f[power.check_len + 1] = @truncate(c);
+    const c = crc16(f[0..erp.check_len]);
+    f[erp.check_len] = @truncate(c >> 8);
+    f[erp.check_len + 1] = @truncate(c);
     return f;
 }
 
 test "the power switch is bit 0 of byte 27 alone: another bit set with bit 0 clear reads off" {
     var l: Link = .{};
-    l.init(power, 0);
-    try testing.expect(l.done(true, &powerReply(0x01), 0, 0, 0).switch_changed);
+    l.init(erp, 0);
+    try testing.expect(l.done(true, &erpReply(0x01), 0, 0, 0).switch_changed);
     try testing.expectEqual(@as(?bool, true), l.switch_on);
-    try testing.expect(l.done(true, &powerReply(0xfe), 2, 0, 2).switch_changed);
+    try testing.expect(l.done(true, &erpReply(0xfe), 2, 0, 2).switch_changed);
     try testing.expectEqual(@as(?bool, false), l.switch_on);
-    try testing.expect(l.done(true, &powerReply(0x81), 4, 0, 4).switch_changed);
+    try testing.expect(l.done(true, &erpReply(0x81), 4, 0, 4).switch_changed);
     try testing.expectEqual(@as(?bool, true), l.switch_on);
 }
 
 test "the switch back on during the controller's wait: told when it reads on after off, not at the first reading, not while powering off" {
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     // the first reading on: no change, nothing to tell
-    var d = l.done(true, &powerReply(0x01), 0, 0, 0);
+    var d = l.done(true, &erpReply(0x01), 0, 0, 0);
     try testing.expect(d.switch_changed and !d.back_on_in_wait);
     // off (KEY_POWER), then on again while the controller waits: told, once
-    d = l.done(true, &powerReply(0x00), 2, 0, 2);
+    d = l.done(true, &erpReply(0x00), 2, 0, 2);
     try testing.expect(d.switch_changed and !d.back_on_in_wait);
-    d = l.done(true, &powerReply(0x01), 4, 0, 4);
+    d = l.done(true, &erpReply(0x01), 4, 0, 4);
     try testing.expect(d.switch_changed and d.back_on_in_wait);
-    d = l.done(true, &powerReply(0x01), 6, 0, 6);
+    d = l.done(true, &erpReply(0x01), 6, 0, 6);
     try testing.expect(!d.switch_changed and !d.back_on_in_wait);
     // the first reading off: KEY_POWER was sent for it, so on after it is told too
     var f: Link = .{};
-    f.init(power, 0);
-    try testing.expect(!f.done(true, &powerReply(0x00), 0, 0, 0).back_on_in_wait);
-    try testing.expect(f.done(true, &powerReply(0x01), 2, 0, 2).back_on_in_wait);
+    f.init(erp, 0);
+    try testing.expect(!f.done(true, &erpReply(0x00), 0, 0, 0).back_on_in_wait);
+    try testing.expect(f.done(true, &erpReply(0x01), 2, 0, 2).back_on_in_wait);
     // the kernel is powering off: the last frame decides, nothing to tell
     var p: Link = .{};
-    p.init(power, 0);
-    _ = p.done(true, &powerReply(0x00), 0, 0, 0);
+    p.init(erp, 0);
+    _ = p.done(true, &erpReply(0x00), 0, 0, 0);
     p.powering_off = true;
-    try testing.expect(!p.done(true, &powerReply(0x01), 2, 0, 2).back_on_in_wait);
+    try testing.expect(!p.done(true, &erpReply(0x01), 2, 0, 2).back_on_in_wait);
 }
 
 test "not answering: a failed transfer; answering again with one that works; a line that does not come is not a fault" {
@@ -2284,27 +2284,27 @@ test "the counter: 1 on the first transfer with content, +1 on each while a prod
 
 test "the mute's release taken: said once, by the transfer whose frame the controller takes, before it opens" {
     var l: Link = .{};
-    l.init(power, 0);
+    l.init(erp, 0);
     l.mute = Mute.start(false, false, 0);
     _ = pollUntil(&l, 0, 20_000 * ms);
-    try testing.expect(l.outputs(true, 20_001 * ms));
+    try testing.expect(l.askMute(true, 20_001 * ms));
     // the first transfer to carry the request takes it (the timer has ended)
-    const d = powerTransfer(&l, 20_002 * ms, true);
+    const d = erpTransfer(&l, 20_002 * ms, true);
     try testing.expect(d.mute_taken and !d.mute_opened);
     // not again, though every transfer carries it, and not at the opening
     var t: u64 = 20_004 * ms;
     var taken: u32 = 0;
     while (t <= 22_010 * ms) : (t += 2 * ms) {
-        if (powerTransfer(&l, t, true).mute_taken) taken += 1;
+        if (erpTransfer(&l, t, true).mute_taken) taken += 1;
     }
     try testing.expectEqual(@as(u32, 0), taken);
     try testing.expect(l.mute.open);
     // a frame whose transfer's reply failed is not taken
     var m: Link = .{};
-    m.init(power, 0);
+    m.init(erp, 0);
     m.mute = Mute.start(false, false, 0);
     _ = pollUntil(&m, 0, 20_000 * ms);
-    try testing.expect(m.outputs(true, 20_001 * ms));
-    try testing.expect(!powerTransfer(&m, 20_002 * ms, false).mute_taken);
-    try testing.expect(powerTransfer(&m, 20_004 * ms, true).mute_taken);
+    try testing.expect(m.askMute(true, 20_001 * ms));
+    try testing.expect(!erpTransfer(&m, 20_002 * ms, false).mute_taken);
+    try testing.expect(erpTransfer(&m, 20_004 * ms, true).mute_taken);
 }

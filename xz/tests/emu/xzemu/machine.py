@@ -27,7 +27,7 @@ from pathlib import Path
 MCUS = ("power", "panel", "mixer", "jog-l", "jog-r")
 # Each one's node label in the tree: /dev/mcu-<label> and its debugfs files. The panel
 # microcontroller's port on the SoC's bus is its update port (xz/docs/mculink/spec/panel.md).
-NODE = {"power": "power", "panel": "panel-update", "mixer": "mixer", "jog-l": "jog-l", "jog-r": "jog-r"}
+NODE = {"power": "erp", "panel": "panel-update", "mixer": "mixer", "jog-l": "jog-l", "jog-r": "jog-r"}
 # Polled every 2 ms: the power controller. Written, a transfer for each frame written and none
 # otherwise: the panel's update port. Gated by a ready line: the rest.
 POLLED = ("power",)
