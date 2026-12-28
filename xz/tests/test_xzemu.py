@@ -385,7 +385,7 @@ def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_
     names, _ = changed.cases(["sound/soc/fsl/b.c", "drivers/mtd/nand/raw/a.c"])
     assert names == [n for n in CASES if group(n) in ("nand", "sound") or n in ("usb.midi-host", *changed.EVERY_DRIVER)]
     # the longest prefix counts
-    assert groups("xz/tests/emu/xzemu/machine.py") == every and groups("xz/tests/test_store.py") == set()
+    assert changed.cases(["xz/tests/emu/xzemu/machine.py"])[0] == list(CASES) and groups("xz/tests/test_store.py") == set()
     # nothing for a machine: host tests have these
     assert changed.cases(["xz/docs/kernel/README.md", "xz/src/xzk/store.py", "AGENTS.md", "xz/tests/test_store.py"])[0] == []
     # no row: every case, and the file that asked for it named
