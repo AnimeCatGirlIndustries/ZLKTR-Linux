@@ -991,6 +991,7 @@ def test_a_case_of_the_links_begins_once_both_jogs_run(tmp_path, monkeypatch):
     assert CASES["link.stand-in"].fn(SimpleNamespace(m=m)) == (True, "read") and 40 <= began[0] <= 41
     now[0], starts["jog-r"] = 0.0, 1000
     ok, said = CASES["link.stand-in"].fn(SimpleNamespace(m=m))
-    assert not ok and "met no transfer" in said and len(began) == 1
-    # and every case that asks the links something is one
-    assert all(hasattr(c.fn, "__wrapped__") for n, c in CASES.items() if n.startswith(("link.", "power.off")))
+    assert not ok and said == "jog-r met no transfer in 10 s" and len(began) == 1
+    # and every case that asks the links something is one: link.nodes asks only what is bound
+    of_links = {n for n in CASES if n.startswith(("link.", "power.off"))}
+    assert {n for n in of_links if not hasattr(CASES[n].fn, "__wrapped__")} == {"link.nodes"}

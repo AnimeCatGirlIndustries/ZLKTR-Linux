@@ -276,14 +276,20 @@ def uptime(ctx):
 
 # ---- the cases ----
 
-def jogs_running(m):
-    """Wait until each jog has met a transfer since this was called: whether they have. A jog has
+def jogs_silent(m):
+    """Wait until each jog has met a transfer since this was called: those that have not. A jog has
     no link for 6 s after its supply comes (the jog's spec, starting), and one asked for something
     before then does not answer, which is no fault."""
     def met():
         return {j: sum(m.far(j, "accepted", "refused").values()) for j in JOGS}
     before = met()
-    return bool(m.until(lambda: all(n != before[j] for j, n in met().items()), 10))
+    silent = list(JOGS)
+
+    def none_is():
+        silent[:] = [j for j, n in met().items() if n == before[j]]
+        return not silent
+    m.until(none_is, 10)
+    return silent
 
 
 def link_case(name):
@@ -292,12 +298,13 @@ def link_case(name):
     def register(fn):
         @functools.wraps(fn)
         def begun(ctx):
-            return fn(ctx) if jogs_running(ctx.m) else (False, "a jog met no transfer in 10 s")
+            silent = jogs_silent(ctx.m)
+            return (False, f"{' and '.join(silent)} met no transfer in 10 s") if silent else fn(ctx)
         return case(name)(begun)
     return register
 
 
-@link_case("link.nodes")
+@case("link.nodes")
 def link_nodes(ctx):
     """The five nodes exist, one per microcontroller, bound to mculink."""
     f = facts(ctx)
