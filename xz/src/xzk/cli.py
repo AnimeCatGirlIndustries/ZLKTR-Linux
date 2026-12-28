@@ -207,7 +207,7 @@ def run_build(out, variants, build_key, digest, commit, fresh=False):
         if not (sent_part and done.returncode == kept.NOT_AT_BASE):
             break
     if done.returncode == 75:
-        raise store.Refused('another holder has the kernel-build lease: xs lease status says who')
+        raise store.Refused('nothing was built: the kernel-build lease was refused (exit 75), and the line above says why')
     if done.returncode == 125:
         raise store.Refused('Docker did not start the build\'s container (exit 125): its own message is above')
     if done.returncode == 137:
