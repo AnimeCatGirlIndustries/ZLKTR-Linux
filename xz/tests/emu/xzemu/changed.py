@@ -42,6 +42,7 @@ ROWS = (
 UNCOVERED = {
     "drivers/power/reset/syscon-poweroff.c": "the power controller cuts the supply, so the machine goes off without it",
     "drivers/power/reset/reboot-mode.c": "only the recovery tree has it, and no case restarts into a mode",
+    "drivers/power/reset/syscon-reboot-mode.c": "only the recovery tree has it, and no case restarts into a mode",
 }
 # no machine: the host's tests and lint have these, or nothing does
 NONE = ("xz/.gitignore", "xz/docs/", "xz/src/", "xz/tests/", "xz/README.md", "xz/pyproject.toml", "xz/uv.lock", ".github/", ".gitignore", "AGENTS.md", "CLAUDE.md", "README.md")

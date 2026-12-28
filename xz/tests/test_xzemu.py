@@ -568,3 +568,44 @@ def test_the_pmics_rails_are_read_from_its_registers_by_the_data_sheets_bits():
     # VGEN5 on; VGEN1 with only its standby bit, VGEN2 absent as a register that could not be read is
     listing = "66: 08\n6a: 10\n6b: 06\n6c: 20\n6d: XX\n6e: 00\n6f: 00\n70: 1a\n71: 0f\n"
     assert pf0100_on(listing) == {"swbst": True, "vrefddr": True, "vgen1": False, "vgen3": False, "vgen4": False, "vgen5": True, "vgen6": False}
+    # the boost's mode is bits 3:2, not the bits the driver turns
+    assert [pf0100_on(f"66: {value}\n")["swbst"] for value in ("40", "04", "48")] == [False, True, True]
+
+
+@pytest.mark.parametrize(("change", "passes"), [
+    ({}, True),
+    ({"registers": {"70": "00"}}, False),  # the chip has VGEN5 off, whatever the driver says
+    ({"registers": None}, False),  # no listing
+    ({"first": "N"}, False),  # the cache was not passed: what follows is the driver's own memory
+    ({"last": "Y"}, False),  # and not put back
+    ({"rc": 255}, False),
+    ({"driver": "disabled"}, False),
+])
+def test_the_pmic_case_believes_only_registers_read_past_the_cache(monkeypatch, change, passes):
+    from types import SimpleNamespace
+
+    from xzemu.cases import build
+    kept = {"vrefddr": True, "swbst": True, **{f"vgen{n}": n in (3, 5) for n in range(1, 7)}}
+    monkeypatch.setattr(build.tree, "strings", lambda props, name: props.get(name, []))
+    nodes = [("/pmic", {"compatible": ["fsl,pfuze100"]})]
+    nodes += [(f"/pmic/regulators/{rail}", {"regulator-always-on": b""} if on else {}) for rail, on in kept.items()]
+    held = {"66": "08", "6a": "10", **{f"{0x6b + n:02x}": "10" if n in (3, 5) else "00" for n in range(1, 7)}}
+    registers = change.get("registers", {})
+    listing = [] if registers is None else [f"{at}: {value}" for at, value in {**held, **registers}.items()]
+    states = [f"1-0008 {rail} {'enabled' if on else 'disabled'}" for rail, on in kept.items()]
+    if "driver" in change:
+        states[0] = f"1-0008 vrefddr {change['driver']}"
+
+    class Machine:
+        def wait_uptime(self, seconds):
+            return seconds
+
+        def out(self, cmd):
+            return "\n".join(["bound 1-0008", *states])
+
+        def sh(self, cmd):
+            assert "echo Y > cache_bypass" in cmd
+            return change.get("rc", 0), "\n".join([change.get("first", "Y"), *listing, change.get("last", "N")])
+
+    ok, said = build.pmic_unused_off(SimpleNamespace(m=Machine(), boot=None, tree=lambda boot: nodes))
+    assert ok is passes, said

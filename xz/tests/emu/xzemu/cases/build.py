@@ -149,7 +149,8 @@ PF0100_ON = {"swbst": (0x66, 0x0c), "vrefddr": (0x6a, 0x10), **{f"vgen{n}": (0x6
 
 
 # late: it waits for the guest's SWEEP_S-th second, and run early it pays for that wait alone (90 s
-# of the host's); behind the other cases the guest is past it. Leave it there.
+# of the host's); behind the other cases the guest is past it. And it must stay behind boot.log-clean:
+# reading past the cache leaves the kernel two warnings and a user taint until it starts again.
 @case("pmic.unused-off", late=True)
 def pmic_unused_off(ctx):
     """After the regulator core's sweep, a rail the tree keeps (regulator-always-on) is on and
@@ -167,7 +168,7 @@ def pmic_unused_off(ctx):
                     "$(cat $r/state 2>/dev/null || echo none); done")
     lines = [line.split() for line in out.splitlines()]
     bound = [w[1] for w in lines if len(w) == 2 and w[0] == "bound"]
-    chip = pf0100_on(ctx.m.out(f"cd /sys/kernel/debug/regmap/{bound[0]} && echo Y > cache_bypass; cat registers; echo N > cache_bypass")) if bound else {}
+    past, chip = pf0100_read(ctx.m, bound[0]) if bound else (False, {})
     state = {w[1].lower(): w[2] for w in lines if len(w) == 3 and bound and w[0] == bound[0]}
     switched = {rail: state[rail] for rail in kept if state.get(rail) in ("enabled", "disabled")}
     wrong = sorted(rail for rail, st in switched.items() if (st == "enabled") != kept[rail])
@@ -176,12 +177,22 @@ def pmic_unused_off(ctx):
     fixed = sorted(rail for rail in kept if rail not in switched)
     unkept = sorted(rail for rail in kept if not kept[rail])
     differ = sorted(rail for rail in PF0100_ON if rail not in kept or chip.get(rail) != kept[rail])
-    ok = bool(unkept) and not wrong and set(off) == set(unkept) & set(switched) and bool(on) and not differ
+    ok = bool(unkept) and not wrong and set(off) == set(unkept) & set(switched) and bool(on) and past and not differ
     return ok, (f"read at {at} s; the tree does not keep {' '.join(unkept) or 'any'}; "
                 f"off: {' '.join(off) or 'none'}; on: {' '.join(on) or 'none'}; no switch in the driver: {' '.join(fixed) or 'none'}"
                 + (f"; against the tree: {' '.join(wrong)}" if wrong else "")
                 + f"; on by the chip's registers: {' '.join(sorted(r for r, on in chip.items() if on)) or 'none'}"
-                + (f", against the tree: {' '.join(differ)}" if differ else ""))
+                + (f", against the tree: {' '.join(differ)}" if differ else "")
+                + ("" if past else "; the registers were not read past the driver's cache, or the cache was not put back"))
+
+
+def pf0100_read(m, device):
+    """The PF0100's rails by its registers, and whether they were read past the driver's cache (the
+    switch for that reads Y before the listing) and the cache put back (N after it)."""
+    rc, out = m.sh(f"cd /sys/kernel/debug/regmap/{device} || exit 1; echo Y > cache_bypass; cat cache_bypass registers; "
+                   "echo N > cache_bypass; cat cache_bypass")
+    lines = out.splitlines()
+    return rc == 0 and lines[:1] == ["Y"] and lines[-1:] == ["N"], pf0100_on(out)
 
 
 def pf0100_on(registers):

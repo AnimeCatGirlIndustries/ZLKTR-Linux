@@ -269,7 +269,8 @@ def machine_round(ctx):
     what the start recorded and is at least 1,000 ns, a round of under 1,000 ns is refused and changes
     nothing, and the kernel's last stop_machine pass of boot (one processor flushing the TLB a page
     at a time, the others spinning: `Freeing unused kernel image` to `Run /init`) takes under a
-    second of the kernel's clock. (The machine's, not the kernel's: without the bound a counted boot's clock differs from run to run.)"""
+    second of the kernel's clock. (The machine's, not the kernel's: without the bound a counted
+    boot's clock differs from run to run.)"""
     m = ctx.m
     clock = json.loads((m.run / "machine.json").read_text())["clock"]
     reads = m.qmp.get("/machine", "round-ns")
