@@ -21,7 +21,7 @@ GATED = tuple(label for label in MCUS if label not in POLLED + WRITTEN)
 # a node label in the tree -> the microcontroller's name in xz-emu, which the cases use
 DEVICE = {node: label for label, node in NODE.items()}
 # the bus the power controller and the panel's update port share, each under its own select
-SHARED = ("power", "panel")
+SHARED = ("erp", "panel")
 JOGS = ("jog-l", "jog-r")
 # the power controller's reply: the power switch's byte, 1 on and 0 off (the spec)
 SWITCH_AT = 27
@@ -145,7 +145,7 @@ def good(ctx, label, tag):
 
 
 def power_reply(ctx, on=True):
-    return reply(ctx, "power", **{f"b{SWITCH_AT}": int(on)})
+    return reply(ctx, "erp", **{f"b{SWITCH_AT}": int(on)})
 
 
 def at_rest(ctx):
@@ -155,8 +155,8 @@ def at_rest(ctx):
     if ctx.m is None:
         return
     f = facts(ctx)
-    if "power" in f:
-        ctx.m.send("power", power_reply(ctx))
+    if "erp" in f:
+        ctx.m.send("erp", power_reply(ctx))
     ctx.m.passes(0.1)
 
 
@@ -945,20 +945,20 @@ def link_spidev(ctx):
     # the shared bus: the power controller and the panel, each under its own chip select
     start = {label: far(label) for label in SHARED}
     lit = power.compose(power.DARK, power.DARK, 0, 1)
-    rx = xfer("power", lit)[:f["power"]["read"]]
-    got = m.recv("power", len(lit))
-    by_power = {label: moved(label, start[label]) for label in SHARED}
-    good_reply = len(rx) == f["power"]["read"] and stamp(rx) == rx and rx[SWITCH_AT] == 1
-    part = good_reply and got == lit and by_power == {"power": (1, 1), "panel": (0, 0)}
-    seen.append(f"power: its reply on MISO, check good and the switch on: {good_reply}; MOSI at its socket: {got == lit}; "
-                f"transfers seen and accepted at the far ends {by_power}")
+    rx = xfer("erp", lit)[:f["erp"]["read"]]
+    got = m.recv("erp", len(lit))
+    by_erp = {label: moved(label, start[label]) for label in SHARED}
+    good_reply = len(rx) == f["erp"]["read"] and stamp(rx) == rx and rx[SWITCH_AT] == 1
+    part = good_reply and got == lit and by_erp == {"erp": (1, 1), "panel": (0, 0)}
+    seen.append(f"erp: its reply on MISO, check good and the switch on: {good_reply}; MOSI at its socket: {got == lit}; "
+                f"transfers seen and accepted at the far ends {by_erp}")
     ok &= part
     start = {label: far(label) for label in SHARED}
     frame = good(ctx, "panel", 0x5a)
     xfer("panel", frame)
     rx = xfer("panel", frame)
     by_panel = {label: moved(label, start[label]) for label in SHARED}
-    part = rx == panel_echo(frame) and by_panel == {"power": (0, 0), "panel": (2, 2)}
+    part = rx == panel_echo(frame) and by_panel == {"erp": (0, 0), "panel": (2, 2)}
     seen.append(f"panel: the frame's echo on MISO at the second transfer: {rx == panel_echo(frame)}; at the far ends {by_panel}")
     ok &= part
     # the gated three: nothing clocks them now; their lines are ready all the same
