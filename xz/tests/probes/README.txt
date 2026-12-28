@@ -23,4 +23,5 @@ pace-run.sh OUT SECONDS LABEL=PERIOD_US[:grid|:least] ...
     share of the processors and each link's transfers a second. The spacing is read from a record on the
     host: uv run --project xz python -m xzemu.pace OUT/jog-l.first 24  (the read length: mixer 56, a jog 24).
     It writes /sys/kernel/debug/mculink/LABEL.period (microseconds) and LABEL.grid; on a kernel without
-    them only a period of 0 is taken, which measures the driver as it is. Not yet run on the unit.
+    them only a period of 0 is taken, which measures the driver as it is. Run on an emulated machine (2026-12-27: no pace, a grid,
+    a least interval, refused, stopped halfway); not yet on the unit.
