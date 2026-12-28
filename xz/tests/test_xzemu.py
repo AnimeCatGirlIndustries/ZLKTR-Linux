@@ -359,13 +359,31 @@ def test_a_guest_command_ends_with_its_status_its_limit_or_its_agents_silence(tm
 def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_them():
     from xzemu import changed
     group = lambda name: name.split(".")[0]  # noqa: E731
-    groups = lambda *files: {group(n) for n in changed.cases(files)[0]}  # noqa: E731
+    # what every driver's change runs is told apart from what its row chose
+    groups = lambda *files: {group(n) for n in changed.cases(files)[0] if n not in changed.EVERY_DRIVER}  # noqa: E731
     every = {group(n) for n in CASES}
     assert groups("drivers/misc/mculink/mculink.c") == {"link", "power", "probing", "drivers"}
+    for file in ("drivers/misc/mculink/dev.c", "sound/soc/codecs/d810.c", "drivers/nvmem/imx-ocotp.c"):
+        assert set(changed.EVERY_DRIVER) <= set(changed.cases([file])[0]), file
+    # the kernel files this fork changes, one of each kind: what is chosen for them is a decision
+    for file, wanted in {
+            "drivers/gpu/drm/etnaviv/etnaviv_sched.c": {"display", "backlight", "pd"}, "drivers/gpu/drm/imx/ipuv3/ipuv3-crtc.c": {"display", "backlight", "pd"},
+            "drivers/dma/imx-sdma.c": {"sound", "link", "nand"}, "drivers/spi/spi-imx.c": {"link", "power"},
+            "drivers/power/reset/reboot-mode.c": {"wdt", "panic", "power", "ramoops"}, "drivers/usb/core/hub.c": {"usb"},
+            "drivers/video/backlight/pwm_bl.c": {"backlight"}, "sound/soc/codecs/d810.c": {"sound", "usb"},
+            "drivers/gpio/gpiolib.c": {"pads", "gpio", "link", "leds", "backlight", "touch", "power"},
+            "drivers/pinctrl/core.c": {"pads", "gpio", "link", "leds", "backlight", "touch", "power"},
+            "drivers/watchdog/imx2_wdt.c": {"wdt", "panic", "power", "ramoops"}}.items():
+        assert groups(file) == wanted, file
+    assert "power.switch-key" in changed.cases(["drivers/input/evdev.c"])[0] and "power.mute-warm" in changed.cases(["drivers/watchdog/imx2_wdt.c"])[0]
+    # a name in a row that no case has would choose nothing in silence
+    for prefix, row in changed.ROWS + (("every driver", changed.EVERY_DRIVER),):
+        for name in row:
+            assert any(n == name or n.startswith(name + ".") for n in CASES), (prefix, name)
     # two rows joined, in the order the cases run
     assert groups("drivers/mtd/nand/raw/a.c", "sound/soc/fsl/b.c") == {"nand", "sound", "usb"}
     names, _ = changed.cases(["sound/soc/fsl/b.c", "drivers/mtd/nand/raw/a.c"])
-    assert names == [n for n in CASES if group(n) in ("nand", "sound") or n == "usb.midi-host"]
+    assert names == [n for n in CASES if group(n) in ("nand", "sound") or n in ("usb.midi-host", *changed.EVERY_DRIVER)]
     # the longest prefix counts
     assert groups("xz/tests/emu/xzemu/machine.py") == every and groups("xz/tests/test_store.py") == set()
     # nothing for a machine: host tests have these
@@ -385,7 +403,7 @@ def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_
     assert "power.mute-warm" in changed.cases(["xz/tests/emu/xzemu/cases/resets.py"])[0]
     assert changed.cases(["xz/tests/emu/xzemu/cases/__init__.py"])[0] == list(CASES)
     # a new group is named by a row, or said to be the whole set's alone
-    named = {group(g) for _, row in changed.ROWS for g in row}
+    named = {group(g) for _, row in changed.ROWS for g in row} | {group(n) for n in changed.EVERY_DRIVER}
     assert named | set(changed.WHOLE_SET_ONLY) == every and not named & set(changed.WHOLE_SET_ONLY)
 
 
@@ -414,6 +432,15 @@ def test_the_files_changed_are_the_branchs_and_the_working_trees(tmp_path):
     (tmp_path / "untracked").write_text("")
     # not what the base gained since; a move is both its names
     assert changed.files(tmp_path, "main") == ["base", "moved", "ours", "untracked"]
+    # an edit that is not staged
+    git("commit", "-qm", "the move")
+    (tmp_path / "moved").write_text("edited")
+    commit("second")
+    (tmp_path / "second").write_text("edited")
+    assert changed.files(tmp_path, "main") == ["base", "moved", "ours", "second", "untracked"]
+    # taken back in the working tree, and still in the commit a kernel is built from
+    (tmp_path / "ours").unlink()
+    assert "ours" in changed.files(tmp_path, "main")
     with pytest.raises(ValueError, match="no-such"):
         changed.files(tmp_path, "no-such")
 
@@ -467,6 +494,7 @@ def test_a_run_says_what_each_case_and_the_wait_for_a_machine_cost(tmp_path, mon
     monkeypatch.setattr(cli.nand, "make", lambda image: None)
     table = {"a.quick": cases.Case("a.quick", "utility", "a", takes(3.2, True)), "a.slow": cases.Case("a.slow", "utility", "a", takes(41, False))}
     monkeypatch.setattr(cli, "CASES", table)
+    monkeypatch.setattr(cli, "not_of", lambda record, repo: None)
     assert cli.main(["key"]) == 1
     said = capsys.readouterr().out.splitlines()
     assert "PASS a.quick: read [3 s]" in said and "FAIL a.slow: read [41 s]" in said
@@ -477,6 +505,15 @@ def test_a_run_says_what_each_case_and_the_wait_for_a_machine_cost(tmp_path, mon
     said = capsys.readouterr().out
     assert "drivers/x.c: a.quick (a row)" in said and "a targeted run, 1 of 2 cases: a(1 of 2)" in said
     assert said.splitlines()[-1] == "xzemu: NOT the whole set: 1 cases were not run: a(1 of 2)"
+    # beside the named ones
+    assert cli.main(["key", "a.slow", "--changed", "main"]) == 1
+    said = capsys.readouterr().out
+    assert "PASS a.quick" in said and "FAIL a.slow" in said
+    # a kernel that is not this tree's is not run for its change
+    monkeypatch.setattr(cli, "not_of", lambda record, repo: "its kernel is another")
+    with pytest.raises(SystemExit, match="another"):
+        cli.main(["key", "--changed", "main"])
+    assert "PASS" not in capsys.readouterr().out
     monkeypatch.undo()
     # a change that needs no machine starts none
     monkeypatch.setattr(cli.store, "require", None)
@@ -484,6 +521,34 @@ def test_a_run_says_what_each_case_and_the_wait_for_a_machine_cost(tmp_path, mon
     monkeypatch.setattr(cli, "Machine", None)
     assert cli.main(["key", "--changed", "main"]) == 0
     assert "no case" in capsys.readouterr().out
+    # nothing changed is a BASE that is not the one meant
+    monkeypatch.setattr(cli.changed, "files", lambda repo, base: [])
+    with pytest.raises(SystemExit, match="nothing has changed since main"):
+        cli.main(["key", "--changed", "main"])
+
+
+def test_a_key_is_a_trees_when_its_inputs_are(tmp_path):
+    import subprocess
+
+    from xzk import store
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=tmp_path, check=True,
+                              capture_output=True, text=True).stdout
+
+    git("init", "-q")
+    for name in ("driver.c", "AGENTS.md"):
+        (tmp_path / name).write_text("one")
+    git("add", ".")
+    git("commit", "-qm", "one")
+    record = {"source": {"inputs": store.inputs(git("ls-tree", "-r", "--full-tree", "HEAD"))}}
+    assert cli.not_of(record, tmp_path) is None
+    (tmp_path / "AGENTS.md").write_text("two")  # no input of a build
+    assert cli.not_of(record, tmp_path) is None
+    (tmp_path / "driver.c").write_text("two")
+    assert "driver.c" in cli.not_of(record, tmp_path)
+    git("commit", "-qam", "two")
+    assert "xzk build" in cli.not_of(record, tmp_path)
 
 
 def test_every_file_our_tree_changes_is_placed(monkeypatch, capsys):

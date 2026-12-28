@@ -31,35 +31,41 @@ with its property.
 
 ## Targeted runs
 
-A change to the kernel runs the cases it can break, in under ten minutes; every case runs before
-a key is qualified. From this repository's root:
+A change to a driver runs the cases of what it touches, a few minutes of them; a change of a device
+tree or a configuration runs every case, and so does every key before it is qualified. From this
+repository's root:
 
     ../tools/env uv run --locked --project xz xzemu KEY --changed origin/xdj-xz/7.3 --wait 1800
 
-KEY is the build of the changed tree. The run starts with a line for each changed file, saying what
+KEY is the build of this checkout's commit, and is refused if it is not: another tree's key, or a
+change of the kernel that is not committed and so is in no build. A change of the harness alone keeps
+the key. The run starts with a line for each changed file, saying what
 it chose and by which row, and the groups it runs; a run that is not the whole set ends by saying so
 and naming the groups that were not run. The report of a landing names the groups that ran. Cases
 named on the command line run beside the chosen ones. A change that needs no machine (notes, host
-tools) starts none.
+tools) starts none; a BASE since which nothing has changed ends 1.
 
 The rows are `ROWS`, `NONE` and `EVERY` in `xz/tests/emu/xzemu/changed.py`, the one copy: a file
 takes the longest prefix that names it. A file of cases chooses its own cases and those of the files
 that use it. A file that nothing names chooses every case, and fails CI: `python -m xzemu.changed`
-reads the list of files this fork changes against v7.3.4 and wants each one placed. `boot`,
-`config`, `irq`, `machine` and `timers` are in no row: they show the build as a whole, and run with
-every case. The device trees and the configurations choose every case although a change there is
+reads the list of files this fork changes against v7.3.4 and wants each one placed. Beside any
+row's cases run `boot.log-clean`, `drivers.bound` and `irq.threads-placed`: a warning, a device left
+unbound or a thread out of place can come of any driver. `config`, `machine` and `timers` are in no
+row: they show the build as a whole, and run with every case. The device trees and the configurations choose every case although a change there is
 often small, because what it reaches cannot be told from the file's name.
 
 What each row catches was tried once with one deliberate fault in one of its files (2026-12-27; three
-throwaway kernels of 11, 9 and 4 faults, the cases the table picks for them, v20261226-2). One fault
-shows that the row's cases reach the file, not that they would find every fault in it.
+throwaway kernels of 11, 9 and 4 faults, v20261226-2, the cases the table then picked for all of a
+kernel's faults together). One fault shows that the row's cases reach the file, not that they would
+find every fault in it: the GPIO row's outputs (`leds`, `backlight`, `touch`, `power`), the graphics
+cores' supply (`pd`) and the warm restarts of the watchdog's row were added by reading, after it.
 
 | Row | The fault | Caught by |
 |---|---|---|
 | `drivers/misc/mculink/` | a record's sequence number with its lowest bit turned | `link.record`, `link.state` |
 | `drivers/mtd/` | corrected bits not counted | `nand.ecc-corrects` |
 | `drivers/gpu/` | a flip's event not held for the frame's end after it | `display.flip-taken`, `display.flip-starved` |
-| `include/video/imx-ipu-v3.h` | two of the IPU's interrupt numbers exchanged | `display.vblank` and the three `display.flip` cases |
+| `include/video/imx-ipu-v3.h` | two of the IPU's interrupt numbers exchanged | `display.vblank` and the three `display.flip` cases, which could not set a mode or flip (EBUSY): they failed before their own property |
 | `drivers/video/backlight/` | half the level | `backlight.levels` |
 | `drivers/pwm/` | half the sample written | `backlight.levels` |
 | `sound/` | the stopped clock not said; a byte short of every MIDI message received | `sound.clock-stopped`; `usb.midi-host` |
@@ -69,22 +75,22 @@ shows that the row's cases reach the file, not that they would find every fault 
 | `drivers/gpio/` | line names one line off | `gpio.names` |
 | `drivers/leds/` | never lit | `leds.panel` |
 | `drivers/thermal/` | 5 degrees too warm | `thermal.binds` |
-| `drivers/nvmem/` | each fuse word read from its neighbour | `fuses.words`, `thermal.binds`, `thermal.warmer` |
+| `drivers/nvmem/` | each fuse word read from its neighbour | `fuses.words`, `thermal.binds`, `thermal.warmer`, `drivers.bound` |
 | `drivers/net/` | outgoing connection requests dropped | `net.fec` |
 | `drivers/watchdog/` | three times the period | `wdt.reset` |
 | `fs/pstore/` | a panic's record written empty | `panic.restart` |
 | `drivers/regulator/` | the LDOs' enable bit wrong | **nothing**: `pmic.unused-off` reads the driver's own word for a rail, which is wrong with it. To be read from the PMIC's registers |
-| `drivers/power/reset/` | the SoC's own power-off does nothing | **nothing**: the power controller cuts the supply, on the deck too, so nothing here depends on that driver. `reboot-mode.c`, which this fork changes and the recovery tree uses, has no case |
+| `drivers/power/reset/` | the SoC's own power-off does nothing | **nothing**: the power controller cuts the supply, on the deck too, so nothing here depends on that driver (`ramoops.console`, which the row picks, was not run on this kernel). `reboot-mode.c`, which this fork changes and the recovery tree uses, has no case |
 | `drivers/spi/`, `drivers/dma/`, `drivers/usb/` | built, not run | not known: to be run when the emulator has four places |
 
-A case's line ends with its host seconds, and the run's last line with the seconds it waited for a
+A case's line ends with its host seconds, and the line of counts with the seconds it waited for a
 machine: what the run cost, never what a case claims. Every case on one counted machine, beside
-other sessions' machines (key 5673a1b1): 932 s, about 750 s of it work, before `pmic.unused-off` was
+other sessions' machines (key 5673a1b1): 932 s, about 730 s of it work, before `pmic.unused-off` was
 moved to the end of its boot; 631 s, 513 s of it work, after. That case waits for the guest's 36th
 second, and took 90 s when it ran early and 1 s behind the others. One run each, and the host was not
 equally busy: the rest of the difference is not the move's. The longest that remain are
-`panic.restart` (71 s), `power.mute-open` (33 s) and `wdt.reset` (30 s): they wait out the kernel's
-own delays or start the machine cold, and those waits are the property.
+`panic.restart` (71 s), `power.mute-open` (33 s), `wdt.reset` and `power.starting-frame` (30 s each);
+the first three wait out the kernel's own delays or start the machine cold, which is the property.
 
 Not built: `--machines N`, every case over N machines at once, one place each, two at most; three
 only for a whole set before a flash, held by name. It waits for the emulator's four places

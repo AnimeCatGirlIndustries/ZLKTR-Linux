@@ -28,7 +28,7 @@ jobs:
           PYTHONPATH: xz/tests/emu
         run: |
           # GitHub gives a comparison's first 300 files and no word of more
-          gh api "repos/$GITHUB_REPOSITORY/compare/v7.3.4...$GITHUB_SHA" --jq '.files[].filename' > "$RUNNER_TEMP/files"
+          gh api "repos/$GITHUB_REPOSITORY/compare/v7.3.4...$GITHUB_SHA" --jq '.files[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/files"
           test "$(wc -l < "$RUNNER_TEMP/files")" -lt 300
           uv run --project xz python -m xzemu.changed < "$RUNNER_TEMP/files"
   kernels:

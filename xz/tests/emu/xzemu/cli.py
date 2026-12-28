@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -87,6 +88,22 @@ def chosen(names):
     return picked
 
 
+def not_of(record, repo):
+    """Why a key's kernel is not this checkout's, or None when it is: the same inputs of a build in
+    its commit, and none of them changed since. A change of the harness alone keeps the key."""
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
+
+    dirty = set(git("diff", "--name-only", "--no-renames", "-z", "HEAD").split("\0"))
+    dirty |= set(git("ls-files", "--others", "--exclude-standard", "-z", "--full-name", ":/").split("\0"))
+    left = sorted(f for f in dirty if f and not store.tooling(f))
+    if left:
+        return f"not committed, so in no build: {' '.join(left)}"
+    if store.inputs(git("ls-tree", "-r", "--full-tree", "HEAD")) != record["source"]["inputs"]:
+        return "this commit's kernel is another: xzk build makes it, or names it"
+    return None
+
+
 def groups(names):
     """The groups of these cases, one that is not whole with its count."""
     of = {}
@@ -136,7 +153,7 @@ def run_boot(boot, names, ctx, wait):
         up = m.wait_agent(time.time() + BOOT_S)
         if not up:
             for name in names:
-                results.append(report(name, False, f"the {boot} machine's agent did not answer within {BOOT_S} s"))
+                results.append(report(name, False, f"the {boot} machine's agent did not answer within {BOOT_S} s", 0))
             return results, waited
         ctx.machine = m
         ctx.boot = boot
@@ -153,7 +170,7 @@ def run_boot(boot, names, ctx, wait):
         done = {r[0] for r in results}
         for name in names:
             if name not in done:
-                results.append(report(name, False, "not run: the machine was lost by a case before it"))
+                results.append(report(name, False, "not run: the machine was lost by a case before it", 0))
         ok = all(r[1] for r in results)
         return results, waited
     finally:
@@ -163,10 +180,10 @@ def run_boot(boot, names, ctx, wait):
             print(f"{boot} machine's run directory kept (without its NAND image): {left}", flush=True)
 
 
-def report(name, ok, detail, took=None):
+def report(name, ok, detail, took):
     """A case's line. The host's seconds at its end are what the run paid for it, never what
     the case claims."""
-    print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}" + (f" [{took:.0f} s]" if took is not None else ""), flush=True)
+    print(f"{'PASS' if ok else 'FAIL'} {name}: {detail} [{took:.0f} s]", flush=True)
     return name, ok, detail
 
 
@@ -205,6 +222,8 @@ def main(argv=None):
             listed = changed.files(REPO, a.changed)
         except ValueError as why:
             sys.exit(f"xzemu: {why}")
+        if not listed:
+            sys.exit(f"xzemu: nothing has changed since {a.changed}: no change to run the cases of")
         wanted, why = changed.cases(listed)
         print(f"xzemu: {len(listed)} files changed since {a.changed}:", *(f"  {line}" for line in why), sep="\n")
         names = [n for n in CASES if n in names or n in wanted]
@@ -221,6 +240,9 @@ def main(argv=None):
         # the cases read the built commit's files in the store of commits: have it there now,
         # not while a machine is up
         source.hold(record["source"]["commit"], REPO)
+        why = not_of(record, REPO) if a.changed else None
+        if why:
+            sys.exit(f"xzemu: the change is not in key {entry.name[:12]}: {why}")
     except store.Refused as refusal:
         sys.exit(f"xzemu: {refusal}")
     ctx = Context(key=entry.name, record=record, variants=variants, repo=REPO, cache=CACHE, counted=not a.host_clock)
