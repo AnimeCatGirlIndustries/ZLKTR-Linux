@@ -12,7 +12,8 @@
 //!   xzt link write LABEL HEX [nb]         one write; "sent" or the error's name, then
 //!                                         "writable" or "full" as poll says after it
 //!   xzt link asked LABEL                  the node's records, as `read` prints them, up to
-//!                                         the first frame; then asks, and once answered
+//!                                         the first frame, 60 s for each; then asks, and
+//!                                         once answered
 //!                                         reads on until 200 ms bring none, or the 64th:
 //!                                         "end N"
 //!   xzt link wait LABEL MS|asked          the state record every open begins with and what
@@ -55,7 +56,8 @@
 //!                                         refused and the words are not touched
 //!   xzt midi PATH N                       N bytes from a raw MIDI node, asked for once its
 //!                                         input runs (the kernel starts it at the first read
-//!                                         or poll, not at the open): "HEX"
+//!                                         or poll, not at the open): "HEX", short of N when
+//!                                         60 s bring none
 //!   xzt input PATH asked N QUIET_MS       an input device's events, as below: N times, asks
 //!                                         and reads until a key has come and QUIET_MS more
 //!                                         brought none, three times that at the most; no key
@@ -74,7 +76,7 @@
 //!   xzt ubi write VOL OFFSET HEXBYTE LEN  LEN bytes of one value at OFFSET, by pwrite
 //!   xzt sleeps CPU PRIO COUNT MS          COUNT sleeps of MS, pinned and SCHED_FIFO:
 //!                                         "pinned P fifo F count N median_us M worst_us W over10ms K"
-//!   xzt drm CARD HOLD_MS|asked FLIPS    the first connected connector's preferred mode on the
+//!   xzt drm CARD HOLD_MS|asked FLIPS      the first connected connector's preferred mode on the
 //!                                         first CRTC, from a dumb buffer of a known picture
 //!                                         (pixel x, y: x & 255 red, y & 255 green, 0x40 blue),
 //!                                         held HOLD_MS (asked: asks, and holds until

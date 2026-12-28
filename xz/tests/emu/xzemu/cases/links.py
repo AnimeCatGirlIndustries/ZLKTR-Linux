@@ -215,7 +215,7 @@ class Asking(Background):
     by a case that failed gives up in 60 s of the guest's, and the next waits for that."""
 
     def __init__(self, ctx, cmd, timeout=120):
-        left = getattr(ctx.m, "asker", None)
+        left = ctx.m.asker
         if left is not None and left.t.is_alive() and not ctx.m.until(lambda: not left.t.is_alive(), 150):
             raise RuntimeError("a program of an earlier case still asks")
         self.m, self.number = ctx.m, ctx.m.qmp.get("/machine", "asked")
@@ -476,6 +476,9 @@ def link_record(ctx):
                   f"{reply(ctx, 'mixer', **a)[16:22].hex()} then {reply(ctx, 'mixer', **b)[16:22].hex()}")
 
 
+POLL = "168"  # the call's number on 32-bit ARM, as /proc/PID/syscall gives it
+
+
 @case("link.calls")
 def link_calls(ctx):
     """Poll, a short buffer and a wrong-length write behave as the spec says: poll times out
@@ -492,9 +495,9 @@ def link_calls(ctx):
     clocked = m.far("jog-r", "accepted")["accepted"] - far0
     bg = Asking(ctx, "xzt link wait jog-r asked")
     bg.asked()
-    # it asks just before its poll and sleeps nowhere between: asleep, it is in the poll
+    # it asks just before its poll: the change is made once the kernel says it sleeps in that call
     polling = m.until(lambda: m.out("for p in /proc/[0-9]*; do [ \"$(tr '\\0' ' ' < $p/cmdline 2>/dev/null)\" = 'xzt link wait jog-r asked ' ] "
-                                    "&& grep '^State:' $p/status; done").split()[1:2] == ["S"], 20)
+                                    "&& cat $p/syscall; done").split()[:1] == [POLL], 20)
     went.append(carried(ctx, "jog-r", jog_reply(ctx, "jog-r", b5=1)))
     bg.done()
     _, woke = bg.join()

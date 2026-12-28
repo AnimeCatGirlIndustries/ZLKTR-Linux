@@ -119,6 +119,7 @@ class Machine:
         self.proc = None
         self.qmp = None
         self.socks = {}
+        self.asker = None  # the last program that asks a case to act (cases.links.Asking)
         self.sent = {}  # label: the replies sent to its model since the machine's start
         self.heard = {}
         # how many bytes of each socket's stream have been dropped from the front of what is

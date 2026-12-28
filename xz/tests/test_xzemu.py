@@ -899,7 +899,7 @@ class Asked:
 
     def __init__(self, asked=0, resets=1):
         self.words, self.count = {"asked": asked, "done": asked}, resets
-        self.qmp, self.let = self, threading.Event()
+        self.qmp, self.let, self.asker = self, threading.Event(), None
 
     def get(self, _path, name):
         return self.words[name]

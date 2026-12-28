@@ -282,7 +282,10 @@ uboot's case, through its own route.
 ## On key 5673a1b1, xz-emu v20261228-1
 
 `5673a1b11964…`, 2026-12-28, on zlktr-emu `v20261228-1` (`00172f3`) from the store, counted: every
-case, 84 passed and none failed in 743 s, the host's load at 6.6 at the start.
+case at commit 8db0c18b7 of the cases, 84 passed and none failed in 698 s, the host's load at 4.8
+at the start. `link.calls` was changed after it (it reads that the program sleeps in `poll`, not
+only that it sleeps): the nine cases that change something under a running program of the guest's
+were run again with that, 9 passed in 114 s.
 
 ## On key 5673a1b1, xz-emu v20261226-2
 
