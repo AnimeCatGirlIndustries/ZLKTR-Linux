@@ -384,7 +384,6 @@ def link_changes_only(ctx):
     rest, x, y = (jog_reply(ctx, "jog-l", **at) for at in ({}, {"b4": 1}, {"b4": 1, "b5": 1}))
     m.send("jog-l", on_wire(ctx, "jog-l", rest))
     ctx.m.passes(0.3)
-    read(ctx, "jog-l", 70, 300)  # what was queued since binding, before any reader
     far0 = m.far("jog-l", "accepted")["accepted"]
     bg = Background(ctx, "xzt link read jog-l 20 2500")
     for inputs in (x, x, y):
@@ -416,21 +415,23 @@ def link_record(ctx):
     ctx.m.passes(0.2)
     rebind(ctx, "mixer")
     ctx.m.passes(0.3)
+    bg = Background(ctx, f"xzt link read {NODE['mixer']} 3 3000 frames")
+    ctx.m.passes(0.5)
     t0 = uptime(ctx)
     m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", **a)))
     ctx.m.passes(0.3)
     m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", **b)))
     ctx.m.passes(0.3)
     t1 = uptime(ctx)
-    # the reply standing at binding, then the two
-    frames = [r for r in read(ctx, "mixer", 3, 1500, frames=True) if r[0] == "frame"]
+    # the reply standing at the open, then the two
+    frames = [r for r in records(bg.join()[1]) if r[0] == "frame"]
     m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer")))
     rebind(ctx, "mixer")
     m.drain()
 
     def holds(r, at):
         return all(r[4][int(k[1:])] == v for k, v in at.items()) and stamp(r[4]) == r[4]
-    ok = len(frames) == 3 and [r[1] for r in frames] == [0, 1, 2] and all(r[2] == n and len(r[4]) == n for r in frames) \
+    ok = len(frames) == 3 and [r[1] - frames[0][1] for r in frames] == [0, 1, 2] and all(r[2] == n and len(r[4]) == n for r in frames) \
         and holds(frames[1], a) and holds(frames[2], b) and t0 - 0.02 <= frames[1][3] / 1e9 < frames[2][3] / 1e9 <= t1 + 0.02
     return ok, (f"{len(frames)} frames: " + "; ".join(f"seq {r[1]}, {r[2]} bytes, at {r[3] / 1e9:.3f} s, bytes 16 to 21 {r[4][16:22].hex()}, "
                                                       f"its check {'passes' if stamp(r[4]) == r[4] else 'fails'}" for r in frames)
@@ -513,8 +514,8 @@ def link_panel_armed(ctx):
     select whose low no reading of its scan tick saw (`unseen`: the model of its firmware's
     sampling, at the read intervals measured by executing it; the select's low time is the
     driver's frame and the tree's spi-cs-hold-delay-ns); the driver counts no bad check; the
-    last reply is the echo of the frame before the last (its reply's lag); and nothing more is
-    sent in the second after (panel.md)."""
+    reply to one frame more is the echo of the hundredth (its reply's lag); and nothing more is
+    sent in the second after the hundred (panel.md)."""
     m = ctx.m
     rebind(ctx, "panel", *GATED)
     for label in GATED:
@@ -529,17 +530,20 @@ def link_panel_armed(ctx):
     ctx.m.passes(1.0)
     after = m.far("panel", "periods")["periods"] - far1["periods"]
     c = counters(ctx, "panel")
-    # the state and the 64 replies the queue keeps of the 100: all of them, however slow the machine
-    last = [r for r in read(ctx, "panel", 65, 5000) if r[0] == "frame"]
+    # a reader, given the state and then the next reply: that of a frame more
+    bg = Background(ctx, f"xzt link read {NODE['panel']} 2 5000")
+    ctx.m.passes(0.5)
+    m.out(f"xzt link write {NODE['panel']} {good(ctx, 'panel', 0x71).hex()}")
+    last = [r for r in records(bg.join()[1]) if r[0] == "frame"]
     rebind(ctx, "panel", *GATED)
     m.drain()
     d = {k: far1[k] - far0[k] for k in props}
-    echoed = bool(last) and last[-1][4] == panel_echo(frames[-2])
+    echoed = len(last) == 1 and last[0][4] == panel_echo(frames[-1])
     ok = status == 0 and d == {"periods": 100, "accepted": 100, "refused": 0, "unseen": 0, "missed": 0} and after == 0 \
         and c.get("bad-check") == 0 and c.get("errors") == 0 and echoed
     return ok, (f"100 frames written: the panel's model saw {d['periods']} transfers, accepted {d['accepted']}, refused {d['refused']}, "
                 f"unseen {d['unseen']}, missed {d['missed']}; in the second after, {after} more; the driver's counters {c}; "
-                f"the last reply the echo of the frame before the last: {echoed}")
+                f"the reply to one frame more the echo of the hundredth: {echoed}")
 
 
 @case("link.counter")
@@ -725,8 +729,8 @@ def link_sequence(ctx):
 def link_state(ctx):
     """A device that answers is state "answering", said once, before its first frame and
     carrying that frame's number; a far end that refuses every frame sent (zeros: their check
-    fails there) answers all the same: the reply queued at binding and the one an open is owed,
-    the same reply, and no other record in 1.5 s."""
+    fails there) answers all the same: the reply an open is owed, numbered after the one queued
+    at binding, and no other record in 1.5 s."""
     m = ctx.m
     rebind(ctx, "jog-r")
     ctx.m.passes(0.3)
@@ -738,12 +742,54 @@ def link_state(ctx):
     m.drain()
     kinds = [("state", r[1], r[2]) if r[0] == "state" else ("frame",) for r in recs]
     seqs = [r[3] if r[0] == "state" else r[1] for r in recs]
-    replies = {r[4] for r in recs if r[0] == "frame"}
     refused, accepted = far1["refused"] - far0["refused"], far1["accepted"] - far0["accepted"]
-    ok = kinds == [("state", 0, 0), ("frame",), ("frame",)] and seqs == [0, 0, 1] and len(replies) == 1 \
-        and refused >= 2 and accepted == 0 and c["errors"] == 0
-    return ok, (f"read in 1.5 s, in order: {' | '.join(' '.join(map(str, k)) for k in kinds)}; numbers {seqs}; {len(replies)} reply among the "
-                f"frames; meanwhile the far end refused {refused} frames of zeros and accepted {accepted}; the driver's transfer errors {c['errors']}")
+    ok = kinds == [("state", 0, 0), ("frame",)] and seqs == [1, 1] and refused >= 2 and accepted == 0 and c["errors"] == 0
+    return ok, (f"read in 1.5 s, in order: {' | '.join(' '.join(map(str, k)) for k in kinds)}; numbers {seqs}; "
+                f"meanwhile the far end refused {refused} frames of zeros and accepted {accepted}; the driver's transfer errors {c['errors']}")
+
+
+@case("link.open-fresh")
+def link_open_fresh(ctx):
+    """An open for reading starts from the present (the link spec's row 1): the state record,
+    then the present reply and no older one, whatever was queued while no reader held the node;
+    the reply's number says how many were passed over."""
+    m = ctx.m
+    rebind(ctx, "jog-r")
+    m.out(f"xzt link write jog-r {good(ctx, 'jog-r', 0x14).hex()}")
+    rest, x, y, z = (jog_reply(ctx, "jog-r", **at) for at in ({}, {"b4": 1}, {"b4": 1, "b5": 1}, {"b5": 1}))
+    for inputs in (rest, x, y, z):   # four replies, each delivered to the queue, with no reader
+        m.send("jog-r", on_wire(ctx, "jog-r", inputs))
+        ctx.m.passes(0.3)
+    recs = read(ctx, "jog-r", 8, 1000)
+    m.send("jog-r", on_wire(ctx, "jog-r", rest))
+    rebind(ctx, "jog-r")
+    m.drain()
+    kinds = ["state" if r[0] == "state" else "frame" for r in recs]
+    frames = [r for r in recs if r[0] == "frame"]
+    numbers = [r[1] for r in frames]
+    ok = kinds == ["state", "frame"] and frames[0][4] == z and numbers[0] >= 3
+    return ok, (f"four replies with no reader, then an open: {' | '.join(kinds) or 'nothing'}; "
+                f"the frames' numbers {numbers}; the last frame is the present reply: {bool(frames) and frames[-1][4] == z}; "
+                f"older replies delivered first: {sum(1 for r in frames if r[4] != z)}")
+
+
+@case("link.ready-edge")
+def link_ready_edge(ctx):
+    """A gated link's ready line interrupts once a transfer, on its assertion (the link spec's
+    row 2): over two seconds of the guest's, each line's interrupts are its transfers and not
+    twice them."""
+    m = ctx.m
+    f = facts(ctx)
+    script = "; ".join(f"echo {label} $(grep -E ' {f[label]['spi']}$' /proc/interrupts | awk '{{print $2+$3+$4+$5}}') "
+                       f"$(cat /sys/class/misc/mcu-{NODE[label]}/stats)" for label in GATED)
+    out = m.out(f"{script}; sleep 2; {script}").splitlines()
+    read_ = {}
+    for line in out:
+        w = line.split()
+        read_.setdefault(w[0], []).append((int(w[1]), int(w[w.index("transfers") + 1])))
+    per = {label: ((b[0] - a[0]), (b[1] - a[1])) for label, (a, b) in read_.items()}
+    ok = len(per) == len(GATED) and all(n >= 50 and i <= n * 1.1 + 2 for i, n in per.values())
+    return ok, "; ".join(f"{label}: {i} interrupts of its line for {n} transfers ({i / max(n, 1):.2f} each)" for label, (i, n) in per.items())
 
 
 @case("link.first")
