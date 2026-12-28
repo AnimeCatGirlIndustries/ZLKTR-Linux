@@ -324,7 +324,6 @@ def test_an_archive_left_by_a_killed_build_is_removed_by_the_next_and_a_running_
 
 def test_a_build_has_one_container_by_name_and_removes_what_a_killed_build_left(source, monkeypatch, tmp_path):
     monkeypatch.delenv('ZLKTR_BUILD_JOBS', raising=False)
-    monkeypatch.delenv('ZLKTR_WIDE', raising=False)
     monkeypatch.setattr(cli, 'xs', lambda: Path('/services/xs'))
     line = cli.build_line(tmp_path, ['release'], 'k' * 64, 'sha256:image', ['a:/src'], ['sh', '-ec', 'build'])
     # all of it under the lease: the lease's holder alone may remove a container on the kept directories
@@ -334,12 +333,8 @@ def test_a_build_has_one_container_by_name_and_removes_what_a_killed_build_left(
     # and one that reaches every process in it, make and its compilers, not the shell alone
     assert line[11:16] == ['--rm', '--init', '-e', 'TINI_KILL_PROCESS_GROUP=1', '--name']
     assert line[16:19] == ['xz-kbuild', '--cidfile', str(tmp_path / 'kernel-work' / f'staging-{os.getpid()}' / 'cid')]
-    assert '--label' not in line and '--cpuset-cpus' not in line
+    assert '--cpuset-cpus' not in line
     assert line[-4:] == ['sha256:image', 'sh', '-ec', 'build']
-    # under the umbrella's wrapper it carries the wrapper's label, to be paused with it
-    monkeypatch.setenv('ZLKTR_WIDE', '4242')
-    line = cli.build_line(tmp_path, ['release'], 'k' * 64, 'sha256:image', [], ['true'])
-    assert line[line.index('--label') + 1] == 'zlktr.wide=4242'
 
 
 def test_a_job_cap_in_the_environment_bounds_the_containers_processors(monkeypatch):
