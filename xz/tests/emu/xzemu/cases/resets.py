@@ -42,6 +42,17 @@ def jogs_standing_by(m):
     return all(g["display-dark"] and g["lights"] == 0 and g["backlight"] == 0 and not g["ring"] for g in got.values()), got
 
 
+def jogs_running(m):
+    """Wait until each jog has met a transfer since this was called: whether they have. A jog has
+    no link for 6 s after its supply comes (the jog's spec, starting), and one asked to stand by
+    before then does not answer, which is no fault: a case that asks waits first, since the case
+    before it may have left the machine just started from cold."""
+    def met():
+        return {j: sum(m.far(j, "accepted", "refused").values()) for j in JOGS}
+    before = met()
+    return bool(m.until(lambda: all(n != before[j] for j, n in met().items()), 10))
+
+
 def watch_power_off(m, frames, seconds):
     """Read the far ends together until the supply goes (or the machine shuts down): how many
     readings saw a last frame at the controller with the mixer not yet prepared or a jog not yet
@@ -131,6 +142,8 @@ def power_off_switch_on(ctx):
     yet prepared or a jog not yet standing by."""
     m = ctx.m
     f = facts(ctx)
+    if not jogs_running(m):
+        return False, "the jogs met no transfer in 10 s"
     m.send("power", power_reply(ctx, on=True))
     ctx.m.passes(0.2)
     m.drain()
@@ -194,6 +207,8 @@ def power_off(ctx):
     frame goes, never before, and the machine shuts down (and is started again from cold for
     what follows)."""
     m = ctx.m
+    if not jogs_running(m):
+        return False, "the jogs met no transfer in 10 s"
     m.send("power", power_reply(ctx, on=False))
     m.passes(0.3)
     frames = last_frames(m)
