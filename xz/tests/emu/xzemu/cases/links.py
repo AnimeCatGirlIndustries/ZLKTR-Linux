@@ -395,7 +395,7 @@ def link_changes_only(ctx):
     m.send("jog-l", on_wire(ctx, "jog-l", rest))
     ctx.m.passes(0.3)
     far0 = m.far("jog-l", "accepted")["accepted"]
-    bg = reader(ctx, "jog-l", "20 2500")
+    bg = reader(ctx, "jog-l", "20 5000")
     for inputs in (x, x, y):
         ctx.m.passes(0.5)
         m.send("jog-l", on_wire(ctx, "jog-l", inputs))
@@ -761,7 +761,7 @@ def link_state(ctx):
 def link_open_fresh(ctx):
     """An open for reading starts from the present (the link spec's row 1): the state record,
     then the present reply and no older one, whatever was queued while no reader held the node;
-    the reply's number says how many were passed over."""
+    the reply's number is one more for each that was passed over or dropped."""
     m = ctx.m
     rebind(ctx, "jog-r")
     m.out(f"xzt link write jog-r {good(ctx, 'jog-r', 0x14).hex()}")
