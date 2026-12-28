@@ -80,7 +80,7 @@ What the tree describes:
 |---|---|
 | Memory | 1 GiB at 0x10000000 |
 | Console | UART1 at 115200 |
-| Microcontrollers | one `mcu@N` node each under ECSPI2 to ECSPI5 (next section): `jog-r` on ECSPI2, `jog-l` on ECSPI3, `power` and `panel` on ECSPI4 (two chip selects), `mixer` on ECSPI5. No bus takes a DMA channel |
+| Microcontrollers | one `mcu@N` node each under ECSPI2 to ECSPI5 (next section): `jog-r` on ECSPI2, `jog-l` on ECSPI3, `erp` and `panel` on ECSPI4 (two chip selects), `mixer` on ECSPI5. No bus takes a DMA channel |
 | NAND | the GPMI controller with fixed partitions: `boot`, `bb1`, `env`, `kernel_a`, `kernel_b` where the loader reads them (0 to 25 MiB), `ubi` from 25 MiB to 255 MiB, `bbt` the last megabyte. No bad-block table on flash |
 | Sound | a `simple-audio-card` with two links to the DSP, the audio mux and both SSIs ([Audio](#audio)) |
 | Display | IPU1, the LDB's channel 0, an LVDS panel and a PWM backlight ([The display](#the-display)) |
@@ -150,7 +150,7 @@ The five links and their kinds, each chosen by the node's `compatible`:
 
 | Kind | Labels | Reply, written frame | When it transfers |
 |---|---|---|---|
-| power | `power` | 36, 116 bytes | polled: 2 ms after the previous transfer ended |
+| power | `erp` | 36, 116 bytes | polled: 2 ms after the previous transfer ended |
 | panel | `panel` | 20, 20 bytes | polled, the same |
 | mixer | `mixer` | 56, 96 bytes | gated: while its ready line is asserted, at least 1 ms apart |
 | jog | `jog-l`, `jog-r` | 24, 148 bytes | gated, the same |
@@ -163,7 +163,7 @@ hrtimer queues it. The work runs on the driver's own high-priority work queue. I
 half what to do, then makes one full-duplex SPI transfer of 8-bit words, with the mutex
 released. Each transfer clocks the longer of the kind's two lengths. Before the program's first
 write it sends zeros; after it, the last frame written (or, for the power controller, the frame
-the outputs call set), on every transfer. Then the Zig half checks the reply and decides whether
+the mute call set), on every transfer. Then the Zig half checks the reply and decides whether
 to queue it, and the work wakes any reader or writer. If the Zig half asks to be called again
 later, the work arms the timer for that time. Under the fully pre-emptible kernel the interrupt
 handler and the work are both threads. The path's departures from the real-time rules are listed
@@ -201,15 +201,15 @@ stops after the transfer on the bus ends, so no frame is cut by the reset or the
 At a power-off the power controller's link keeps running to carry the last frame, and so do
 the links that carry a standby request.
 
-**The outputs call.** The power controller holds the machine's analogue mute. Two `ioctl`s on
-`/dev/mcu-power` only let the program bring the outputs up (stock's settled frame becomes what
+**The mute call.** The power controller holds the machine's analogue mute. Two `ioctl`s on
+`/dev/mcu-erp` only let the program bring the outputs up (stock's settled frame becomes what
 is sent) or take them down (stock's wound-down frame), and read back what it last asked. The
 driver never sends either frame of its own accord, so a kernel with no program, recovery
 included, leaves the outputs muted. The numbers and errors are in
-[the outputs call](mculink/spec/README.md#the-power-controllers-calls).
+[the mute call](mculink/spec/README.md#the-power-controllers-calls).
 
 **The power switch.** Byte 27 of every good power reply is the switch. A change is logged and
-shown in the node's attribute `/sys/class/misc/mcu-power/switch` (`on`, `off`, or `unknown`
+shown in the node's attribute `/sys/class/misc/mcu-erp/switch` (`on`, `off`, or `unknown`
 before the first good reply). Switching off is one press and release of `KEY_POWER` on the
 driver's input device, `xdj-xz power switch`.
 
