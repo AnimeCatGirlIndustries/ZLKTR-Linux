@@ -18,7 +18,8 @@
 //!   - what a read returns: received frames, oldest first (`Queue`), each with a 16-byte
 //!     header (u64 t_ns, u32 seq, u16 len, u16 kind; little endian), and among them, in
 //!     order, a state record whenever whether the device answers has changed, and first of
-//!     all on every open (`Link.read`);
+//!     all on every open (`Link.read`), which passes over what was queued before it
+//!     (`Link.opened`);
 //!   - what is sent: on every transfer the longer of the two lengths, which is the
 //!     microcontroller's whole frame: zeros until the first write, then the frame last
 //!     written; at power-off, the power controller's last frame;
@@ -414,13 +415,13 @@ pub const Pace = struct {
             if (p.armed) return .transfer;
             // asserted since the last transfer and not yet seen away: the device has not
             // dropped its line yet (the mixer drops it 13 to 81 us after a transfer) and its
-            // edge brings the next decision; or it never will
+            // next assertion brings the next decision; or it never will
             const deadline = (p.last_transfer_ns orelse 0) + stall_ns;
             return if (now >= deadline) .stalled else .{ .wait = deadline };
         }
-        // the line is not asserted: nothing to do until its edge, a frame waiting or not. The
-        // edge cannot be missed: dev.c reads the line under every decision and every edge
-        // runs one, and a binding runs one after its interrupt is requested
+        // the line is not asserted: nothing to do until it is, a frame waiting or not. Its
+        // assertion cannot be missed: dev.c reads the line under every decision and every
+        // asserting edge runs one, and a binding runs one after its interrupt is requested
         return .{ .wait = null };
     }
 
@@ -441,7 +442,7 @@ pub const Queue = struct {
     records: [queue_frames * (header_len + max_frame)]u8 = undefined,
     record_len: usize,
     head: u64 = 0, // records ever queued
-    tail: u64 = 0, // records ever read or dropped
+    tail: u64 = 0, // records ever read, dropped or passed over
     seq: u32 = 0,
 
     /// Queue a frame; when full the oldest goes. Returns whether one was dropped.
@@ -466,6 +467,12 @@ pub const Queue = struct {
         @memcpy(out[0..q.record_len], q.records[at..][0..q.record_len]);
         q.tail += 1;
         return true;
+    }
+
+    /// Pass over every frame queued: the next one read is the next one queued, and its
+    /// number says how many went by.
+    pub fn passOver(q: *Queue) void {
+        q.tail = q.head;
     }
 
     pub fn isEmpty(q: *const Queue) bool {
@@ -624,9 +631,11 @@ pub const Link = struct {
         l.state_at = l.queue.head;
     }
 
-    /// The node was opened: its reader is told the state before anything else, and a polled
-    /// device's next good reply is queued even if it is the one queued last.
+    /// The node was opened for reading: its reader starts from the present. It is told the
+    /// state before anything else, what was queued before is passed over, and the next good
+    /// reply is queued even if it is the one queued last.
     pub fn opened(l: *Link) void {
+        l.queue.passOver();
         l.reader_told = false;
         l.deliver_next = true;
     }
@@ -963,7 +972,7 @@ export fn mculink_link_add(index: u32, kind: *const Kind, now: u64) c_int {
     return 0;
 }
 
-/// The node was opened.
+/// The node was opened for reading.
 export fn mculink_link_opened(index: u32) void {
     const l = slot(index) orelse return;
     l.opened();
@@ -2040,6 +2049,51 @@ test "not answering: a failed transfer; answering again with one that works; a l
     try testing.expectEqual(@as(?Reason, null), l.reason);
 }
 
+/// The next record is a reply of `fill`, stamped `t_ns` and numbered `seq`.
+fn expectReply(l: *Link, out: []u8, t_ns: u64, seq: u32, fill: u8) !void {
+    try testing.expectEqual(Link.Read{ .record = l.queue.record_len }, l.read(out));
+    var want: [16]u8 = undefined;
+    putLe(u64, want[0..8], t_ns);
+    putLe(u32, want[8..12], seq);
+    putLe(u16, want[12..14], @intCast(l.read_len));
+    putLe(u16, want[14..16], kind_frame);
+    try testing.expectEqualSlices(u8, &want, out[0..16]);
+    try testing.expectEqualSlices(u8, replyOf(mixer, fill)[0..l.read_len], out[header_len..][0..l.read_len]);
+}
+
+test "an open starts from the present: the state, then the next reply; what was queued before is passed over, told by the number and not counted as dropped" {
+    var l: Link = .{};
+    l.init(mixer, 0);
+    var out: [header_len + 56]u8 = undefined;
+    // no reader: three replies that differ, each queued
+    for (1..4) |i| _ = l.done(true, &replyOf(mixer, @intCast(i)), i * ms, 0, i * ms);
+    l.opened();
+    // the reply of the next transfer is the present one, with its own time, equal to the last or not
+    _ = l.done(true, &replyOf(mixer, 3), 9 * ms, 8 * ms, 10 * ms);
+    try expectState(&l, &out, 0, 3, state_answering, reason_none);
+    try expectReply(&l, &out, 8 * ms, 3, 3);
+    try testing.expect(!l.readable());
+    try testing.expectEqual(@as(u64, 0), l.dropped);
+
+    // what an earlier reader left unread, a change of state among it
+    _ = l.done(true, &replyOf(mixer, 4), 11 * ms, 0, 11 * ms);
+    _ = l.done(false, &replyOf(mixer, 4), 12 * ms, 0, 12 * ms);
+    _ = l.done(true, &replyOf(mixer, 5), 13 * ms, 0, 13 * ms);
+    l.opened();
+    try expectState(&l, &out, 13 * ms, 6, state_answering, reason_none);
+    try testing.expect(!l.readable());
+    _ = l.done(true, &replyOf(mixer, 5), 14 * ms, 0, 14 * ms);
+    try expectReply(&l, &out, 14 * ms, 6, 5);
+    try testing.expect(!l.readable());
+
+    // more than the queue holds with no reader: what overran it is dropped, the rest passed over
+    for (0..queue_frames + 2) |i| _ = l.done(true, &replyOf(mixer, @intCast(100 + i)), 20 * ms + i, 0, 20 * ms + i);
+    l.opened();
+    try testing.expectEqual(@as(u64, 2), l.dropped);
+    try expectState(&l, &out, 13 * ms, 7 + queue_frames + 2, state_answering, reason_none);
+    try testing.expect(!l.readable());
+}
+
 test "state: the first record on every open, even with nothing else to read" {
     var l: Link = .{};
     l.init(jog, 7);
@@ -2048,9 +2102,9 @@ test "state: the first record on every open, even with nothing else to read" {
     try expectState(&l, &out, 7, 0, state_answering, reason_none);
     try testing.expect(!l.readable());
     try testing.expectEqual(Link.Read.empty, l.read(&out));
-    // opened again: told again, ahead of a frame that was already waiting
-    _ = l.done(true, &replyOf(jog, 1), 10, 0, 11);
+    // opened again: told again, ahead of the frame that follows it
     l.opened();
+    _ = l.done(true, &replyOf(jog, 1), 10, 0, 11);
     try expectState(&l, &out, 7, 0, state_answering, reason_none);
     try testing.expectEqual(Link.Read{ .record = 40 }, l.read(&out));
     try testing.expectEqual(kind_frame, out[14]);
