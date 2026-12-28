@@ -33,7 +33,7 @@ and today's sitting (2026-12-05:
 | Moment | Before | The controller, by the evidence | Now |
 |---|---|---|---|
 | Binding to the program's call | zeros every 2.8 ms | every frame dropped; its state as before the reset. Today's `power.first`: 3,363 transfers of zeros to 10.004 s, the reply the same 36 bytes throughout 45 s | the unheld frame from the first transfer |
-| The outputs call, up | stock's settled frame, whole | the release requested (if not yet released: the controller's own 10 s and 2 s); the lights lit | the same frame, composed; returns at once, `MCULINK_IOC_OUTPUTS_STATE` says when it is on the wire |
+| The outputs call, up | stock's settled frame, whole | the release requested (if not yet released: the controller's own 10 s and 2 s); the lights lit | the same frame, composed; returns at once, `MCULINK_IOC_MUTE_STATE` says when it is on the wire |
 | The outputs call, down | stock's wound-down frame | the lights dark; byte 109 still set, so by the firmware no change to the mute | the unheld frame (the lights dark and the request cleared); by the firmware it closes nothing once the mute was released |
 | A frame written to the node | sent as written | whatever it held, bytes 110 and 111 included | refused |
 | The program dies | the last frame stays | as it was | the unheld frame |
@@ -110,15 +110,15 @@ before the program could ask the outputs up. Causes, most likely first:
 
 ## The interface
 
-On `/dev/mcu-power`; the frame is the driver's.
+On `/dev/mcu-erp`; the frame is the driver's.
 
 | Call | |
 |---|---|
-| `MCULINK_IOC_OUTPUTS` `_IOW(0xd8, 1, int)` | 1 up, 0 down; returns at once |
-| `MCULINK_IOC_OUTPUTS_STATE` `_IOR(0xd8, 2, int)` | bit 0: what was asked; bit 1: a transfer has carried it |
-| `MCULINK_IOC_POWER_SET` `_IOW(0xd8, 3, struct)` | every field at once: `u8 lights[2][52]; u8 mute_off; u8 standby_light; u8 reserved[2]` (`mute_off` was `unmute`, the layout the same) |
-| `MCULINK_IOC_POWER_GET` `_IOR(0xd8, 4, struct)` | the fields as they stand |
-| `MCULINK_IOC_OUTPUTS_WAIT` `_IOW(0xd8, 5, int)` | as the first, returning when a transfer has carried it; for a caller that is leaving. `ETIMEDOUT` if the link carried nothing for 500 ms, `EINTR` |
+| `MCULINK_IOC_MUTE` `_IOW(0xd8, 1, int)` | 1 up, 0 down; returns at once |
+| `MCULINK_IOC_MUTE_STATE` `_IOR(0xd8, 2, int)` | bit 0: what was asked; bit 1: a transfer has carried it |
+| `MCULINK_IOC_ERP_SET` `_IOW(0xd8, 3, struct)` | every field at once: `u8 lights[2][52]; u8 mute_off; u8 standby_light; u8 reserved[2]` (`mute_off` was `unmute`, the layout the same) |
+| `MCULINK_IOC_ERP_GET` `_IOR(0xd8, 4, struct)` | the fields as they stand |
+| `MCULINK_IOC_MUTE_WAIT` `_IOW(0xd8, 5, int)` | as the first, returning when a transfer has carried it; for a caller that is leaving. `ETIMEDOUT` if the link carried nothing for 500 ms, `EINTR` |
 | `poll` | writable again once the state last set has gone out on the wire; on every node, once the frame last written has |
 | `write` | refused, `EOPNOTSUPP` |
 
@@ -154,5 +154,5 @@ off frames first, and one that died leaves its lights until it is started again.
 | The boot click and the reset pop with this key | a `reboot` with the owner listening | cause 1 against 3 |
 | Whether the mute line moves at "down" | a meter on `ERP_xAMUTE` while the outputs call goes up and down, the machine minutes up; failing that, by ear with the state call, one field at a time, a tone playing | finding 2 |
 | The mixer's host-present | zeros then the idle frame to `/dev/mcu-mixer`, kernel long up | cause 2 |
-| The standby light and the second key | the state call with `standby_light` 1; press the key while reading `/dev/mcu-power` (reply byte 24) | finding 6 |
+| The standby light and the second key | the state call with `standby_light` 1; press the key while reading `/dev/mcu-erp` (reply byte 24) | finding 6 |
 | A power-off with the switch on | needs the owner's word: the machine goes to standby | finding 5 |

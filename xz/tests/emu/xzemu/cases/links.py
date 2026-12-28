@@ -5,7 +5,7 @@ answers by itself. A case stands a microcontroller's inputs through its socket, 
 what the SoC sent, and reads over the monitor what the model made of it (transfers seen,
 frames accepted and refused). What a device is (its label, its bus, its lines) is read from
 the tree the machine booted; its lengths from the driver's own line at binding
-("/dev/mcu-power: 36 bytes read, 116 written, ..."). A frame ends with its check, a
+("/dev/mcu-erp: 36 bytes read, 116 written, ..."). A frame ends with its check, a
 CRC-16/X-25 over the bytes before it, high byte first, then two zero bytes."""
 import base64
 import re
