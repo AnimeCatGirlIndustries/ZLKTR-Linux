@@ -11,7 +11,7 @@ import time
 from .. import nand as image
 from ..machine import HUNG_S, RESET_S
 from . import case
-from .links import at_rest, content, facts, power_reply, stamp
+from .links import JOGS, at_rest, content, facts, link_case, power_reply, stamp
 from .nand import mtds, scratch
 
 
@@ -32,25 +32,11 @@ def last_frames(m):
     return m.qmp.get("/machine/mcu-power", "last-frames")
 
 
-JOGS = ("jog-l", "jog-r")
-
-
 def jogs_standing_by(m):
     """Each jog's model as its standby leaves it: the display dark, the four lights, the
     backlight and the ring off."""
     got = {j: m.far(j, "display-dark", "lights", "backlight", "ring") for j in JOGS}
     return all(g["display-dark"] and g["lights"] == 0 and g["backlight"] == 0 and not g["ring"] for g in got.values()), got
-
-
-def jogs_running(m):
-    """Wait until each jog has met a transfer since this was called: whether they have. A jog has
-    no link for 6 s after its supply comes (the jog's spec, starting), and one asked to stand by
-    before then does not answer, which is no fault: a case that asks waits first, since the case
-    before it may have left the machine just started from cold."""
-    def met():
-        return {j: sum(m.far(j, "accepted", "refused").values()) for j in JOGS}
-    before = met()
-    return bool(m.until(lambda: all(n != before[j] for j, n in met().items()), 10))
 
 
 def watch_power_off(m, frames, seconds):
@@ -130,7 +116,7 @@ def panic_restart(ctx):
                 f"the panic in pstore after: {kept.strip() or 'no file'} lines")
 
 
-@case("power.off-switch-on")
+@link_case("power.off-switch-on")
 def power_off_switch_on(ctx):
     """A power-off with the switch on is a power-off all the same, in stock's order: the mixer
     is asked to stand by (no program having written a frame: stock's byte 0, `a0`, on zeros,
@@ -142,8 +128,6 @@ def power_off_switch_on(ctx):
     yet prepared or a jog not yet standing by."""
     m = ctx.m
     f = facts(ctx)
-    if not jogs_running(m):
-        return False, "the jogs met no transfer in 10 s"
     m.send("power", power_reply(ctx, on=True))
     ctx.m.passes(0.2)
     m.drain()
@@ -200,15 +184,13 @@ def nand_fault_busy(ctx):
                 f"after a reset the same page reads: {' '.join(again.split())[-40:]}")
 
 
-@case("power.off")
+@link_case("power.off")
 def power_off(ctx):
     """A power-off with the switch off: the mixer and both jogs are asked to stand by and do (the
     mixer prepared; each jog's display dark, its lights, backlight and ring off), then the last
     frame goes, never before, and the machine shuts down (and is started again from cold for
     what follows)."""
     m = ctx.m
-    if not jogs_running(m):
-        return False, "the jogs met no transfer in 10 s"
     m.send("power", power_reply(ctx, on=False))
     m.passes(0.3)
     frames = last_frames(m)

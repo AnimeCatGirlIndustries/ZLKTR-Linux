@@ -975,3 +975,22 @@ def test_the_next_asker_waits_for_one_left_by_a_case_that_failed():
     bg.asked()
     bg.done()
     assert bg.join() == (0, "ended") and ctx.m.words["done"] == 2
+
+
+def test_a_case_of_the_links_begins_once_both_jogs_run(tmp_path, monkeypatch):
+    """A jog has no link in a cold start's first 6 s: a case picked alone would ask a jog that cannot answer."""
+    from types import SimpleNamespace
+
+    from xzemu.cases import CASES, links
+    m, now, _ = slow_machine(tmp_path, monkeypatch)
+    starts = {"jog-l": 20, "jog-r": 40}  # the host's second each one's first transfer comes at
+    m.far = lambda label, *props: {p: int(now[0] >= starts[label]) for p in props}
+    monkeypatch.setitem(CASES, "link.stand-in", None)
+    began = []
+    links.link_case("link.stand-in")(lambda ctx: (began.append(now[0]), (True, "read"))[1])
+    assert CASES["link.stand-in"].fn(SimpleNamespace(m=m)) == (True, "read") and 40 <= began[0] <= 41
+    now[0], starts["jog-r"] = 0.0, 1000
+    ok, said = CASES["link.stand-in"].fn(SimpleNamespace(m=m))
+    assert not ok and "met no transfer" in said and len(began) == 1
+    # and every case that asks the links something is one
+    assert all(hasattr(c.fn, "__wrapped__") for n, c in CASES.items() if n.startswith(("link.", "power.off")))
