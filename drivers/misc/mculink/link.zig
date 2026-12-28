@@ -388,6 +388,14 @@ pub const Pace = struct {
     /// When the last transfer ended: a device framed by its chip select is not clocked again
     /// until `rearm_ns` after it, whatever its period says.
     last_end_ns: ?u64 = null,
+    /// A gated device: the least time between its transfers, 0 for none (`setGate`). Its
+    /// line's assertion still starts each one, but not before `due_ns`.
+    gate_ns: u32 = 0,
+    /// How `due_ns` runs: a grid, whose marks stand `gate_ns` apart from the first transfer
+    /// on, so a late start is made up; or a least interval from the last start.
+    grid: bool = false,
+    /// When the next transfer may start; null: at once.
+    due_ns: ?u64 = null,
 
     pub const Action = union(enum) {
         /// Transfer now.
@@ -398,6 +406,15 @@ pub const Pace = struct {
         /// without going away: transfer once more, and count it.
         stalled,
     };
+
+    /// The period of a gated device and its form, from the next transfer on. As they stand
+    /// already: nothing changes, the marks neither.
+    pub fn setGate(p: *Pace, period_ns: u32, grid: bool) void {
+        if (p.gate_ns == period_ns and p.grid == grid) return;
+        p.gate_ns = period_ns;
+        p.grid = grid;
+        p.due_ns = null;
+    }
 
     pub fn decide(p: *Pace, now: u64) Action {
         if (p.period_ns != 0 or p.written) {
@@ -412,7 +429,10 @@ pub const Pace = struct {
         if (!p.line_asserted or p.asserted_anew) p.armed = true;
         p.asserted_anew = false;
         if (p.line_asserted) {
-            if (p.armed) return .transfer;
+            if (p.armed) {
+                const due = p.due_ns orelse now;
+                return if (now >= due) .transfer else .{ .wait = due };
+            }
             // asserted since the last transfer and not yet seen away: the device has not
             // dropped its line yet (the mixer and a jog do at the frame's last byte) and its
             // next assertion brings the next decision; or it never will
@@ -433,6 +453,17 @@ pub const Pace = struct {
         p.last_end_ns = end;
         p.armed = false;
         if (sent) p.tx_pending = false;
+        if (p.gate_ns != 0) p.due_ns = p.nextDue(start);
+    }
+
+    /// A grid: the first mark after `start`, which has had every mark up to it. The marks are
+    /// counted in 32 bits, which the kernel divides; past them (4 s) they begin again at
+    /// `start`.
+    fn nextDue(p: *const Pace, start: u64) u64 {
+        const mark = p.due_ns orelse start;
+        if (!p.grid or start < mark or start - mark > 0xffff_ffff) return start + p.gate_ns;
+        const passed = @as(u32, @intCast(start - mark)) / p.gate_ns;
+        return mark + (@as(u64, passed) + 1) * p.gate_ns;
     }
 };
 
@@ -978,6 +1009,13 @@ export fn mculink_link_opened(index: u32) void {
     l.opened();
 }
 
+/// A gated device's period, 0 for none, as a grid or a least interval (`Pace.setGate`); for
+/// any other device nothing.
+export fn mculink_link_gate(index: u32, period_ns: u32, grid: bool) void {
+    const l = slot(index) orelse return;
+    l.pace.setGate(period_ns, grid);
+}
+
 /// It was unbound.
 export fn mculink_link_remove(index: u32) void {
     const l = slot(index) orelse return;
@@ -1294,6 +1332,103 @@ test "a gated line that never goes away after a transfer stalls: clocked once mo
     _ = l.step(4 * ms + stall_ns, false, &tx);
     try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(4 * ms + stall_ns, true, &tx));
     try testing.expectEqual(@as(u64, 1), l.stalls);
+}
+
+/// A gated device's transfer on its line's assertion at `t`, which its pace allows now.
+fn assertedAndClocked(g: *Pace, t: u64) !void {
+    g.line_asserted = true;
+    g.asserted_anew = true;
+    try testing.expectEqual(Pace.Action.transfer, g.decide(t));
+    g.transferred(t, t + 400_000, false);
+}
+
+test "a gated device with a period: an assertion before it is due waits for it and is no stall, in either form" {
+    for ([_]bool{ false, true }) |grid| {
+        var g: Pace = .{};
+        g.setGate(ms, grid);
+        try assertedAndClocked(&g, 5 * ms);
+        // the line back 0.45 ms after the start: spaced, however often it is asked
+        g.asserted_anew = true;
+        for ([_]u64{ 5_450_000, 5_700_000, 6 * ms - 1 }) |t|
+            try testing.expectEqual(Pace.Action{ .wait = 6 * ms }, g.decide(t));
+        try testing.expectEqual(Pace.Action.transfer, g.decide(6 * ms));
+        // a line not asserted when it is due: nothing until it is, then at once
+        g.transferred(6 * ms, 6_400_000, false);
+        g.line_asserted = false;
+        try testing.expectEqual(Pace.Action{ .wait = null }, g.decide(7 * ms));
+        g.line_asserted = true;
+        try testing.expectEqual(Pace.Action.transfer, g.decide(7_300_000));
+        // and one that never goes away still stalls
+        g.transferred(7_300_000, 7_700_000, false);
+        try testing.expectEqual(Pace.Action{ .wait = 7_300_000 + stall_ns }, g.decide(9 * ms));
+        try testing.expectEqual(Pace.Action.stalled, g.decide(7_300_000 + stall_ns));
+    }
+}
+
+test "a grid makes up a late start, a least interval does not" {
+    var grid: Pace = .{};
+    var least: Pace = .{};
+    grid.setGate(ms, true);
+    least.setGate(ms, false);
+    for ([_]*Pace{ &grid, &least }) |g| {
+        try assertedAndClocked(g, 5 * ms);
+        try assertedAndClocked(g, 6_300_000); // 0.3 ms late
+        g.asserted_anew = true;
+    }
+    try testing.expectEqual(Pace.Action{ .wait = 7 * ms }, grid.decide(6_800_000));
+    try testing.expectEqual(Pace.Action{ .wait = 7_300_000 }, least.decide(6_800_000));
+}
+
+test "a grid's marks passed while the line is away allow one transfer, not one each, and stand where they were" {
+    var g: Pace = .{};
+    g.setGate(ms, true);
+    try assertedAndClocked(&g, 5 * ms);
+    try assertedAndClocked(&g, 8_600_000); // over the marks at 6, 7 and 8 ms
+    g.asserted_anew = true;
+    try testing.expectEqual(Pace.Action{ .wait = 9 * ms }, g.decide(8_700_000));
+    try assertedAndClocked(&g, 9 * ms);
+    // exactly on a mark is that mark's
+    g.asserted_anew = true;
+    try testing.expectEqual(Pace.Action{ .wait = 10 * ms }, g.decide(9_500_000));
+    // away for longer than 32 bits of nanoseconds (a jog's 6 s): the marks begin again there
+    try assertedAndClocked(&g, 6_009_300_000);
+    g.asserted_anew = true;
+    try testing.expectEqual(Pace.Action{ .wait = 6_010_300_000 }, g.decide(6_009_800_000));
+}
+
+test "a gated device's period changed on the way holds from the next transfer; 0 is none; set again as it is, it moves nothing" {
+    var g: Pace = .{};
+    g.setGate(2 * ms, true);
+    try assertedAndClocked(&g, 5 * ms);
+    g.setGate(2 * ms, true);
+    g.asserted_anew = true;
+    try testing.expectEqual(Pace.Action{ .wait = 7 * ms }, g.decide(5_500_000));
+    g.setGate(0, true);
+    try testing.expectEqual(Pace.Action.transfer, g.decide(5_500_000));
+    g.transferred(5_500_000, 5_900_000, false);
+    try assertedAndClocked(&g, 5_950_000);
+    // the other form alone is a change too
+    g.setGate(ms, true);
+    try assertedAndClocked(&g, 6 * ms);
+    g.setGate(ms, false);
+    try assertedAndClocked(&g, 6_500_000);
+    g.asserted_anew = true;
+    try testing.expectEqual(Pace.Action{ .wait = 7_500_000 }, g.decide(7 * ms));
+}
+
+test "a frame written to a paced gated device goes out with the next transfer its period allows" {
+    var l: Link = .{};
+    l.init(mixer, 0);
+    var tx: [max_frame]u8 = undefined;
+    l.pace.setGate(2 * ms, true);
+    try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(ms, true, &tx));
+    _ = l.done(true, &replyOf(mixer, 8), ms, 0, ms + 400_000);
+    _ = l.step(ms + 410_000, false, &tx);
+    l.pace.tx_pending = true;
+    try testing.expectEqual(Link.Step{ .idle = 3 * ms }, l.step(ms + 500_000, true, &tx));
+    try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(3 * ms, true, &tx));
+    _ = l.done(true, &replyOf(mixer, 8), 3 * ms, 0, 3 * ms + 400_000);
+    try testing.expect(!l.pace.tx_pending);
 }
 
 test "a polled device transfers at once and then every period, line or no line" {
