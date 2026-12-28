@@ -8,6 +8,7 @@ the tree the machine booted; its lengths from the driver's own line at binding
 ("/dev/mcu-power: 36 bytes read, 116 written, ..."). A frame ends with its check, a
 CRC-16/X-25 over the bytes before it, high byte first, then two zero bytes."""
 import base64
+import functools
 import re
 import struct
 import threading
@@ -21,6 +22,7 @@ GATED = tuple(label for label in MCUS if label not in POLLED + WRITTEN)
 DEVICE = {node: label for label, node in NODE.items()}
 # the bus the power controller and the panel's update port share, each under its own select
 SHARED = ("power", "panel")
+JOGS = ("jog-l", "jog-r")
 # the power controller's reply: the power switch's byte, 1 on and 0 off (the spec)
 SWITCH_AT = 27
 # where the driver puts its counter in a written frame, high byte first (the spec)
@@ -235,7 +237,28 @@ def uptime(ctx):
 
 # ---- the cases ----
 
-@case("link.nodes")
+def jogs_running(m):
+    """Wait until each jog has met a transfer since this was called: whether they have. A jog has
+    no link for 6 s after its supply comes (the jog's spec, starting), and one asked for something
+    before then does not answer, which is no fault."""
+    def met():
+        return {j: sum(m.far(j, "accepted", "refused").values()) for j in JOGS}
+    before = met()
+    return bool(m.until(lambda: all(n != before[j] for j, n in met().items()), 10))
+
+
+def link_case(name):
+    """A case that asks something of the links, registered as `case` does: it begins once both jogs
+    run, whichever cases a run was given and whatever start the one before it left."""
+    def register(fn):
+        @functools.wraps(fn)
+        def begun(ctx):
+            return fn(ctx) if jogs_running(ctx.m) else (False, "a jog met no transfer in 10 s")
+        return case(name)(begun)
+    return register
+
+
+@link_case("link.nodes")
 def link_nodes(ctx):
     """The five nodes exist, one per microcontroller, bound to mculink."""
     f = facts(ctx)
@@ -272,7 +295,7 @@ def gap_range(ctx, label, sending=False):
     return (min(gaps) if gaps else 0), (max(gaps) if gaps else 0), len(times)
 
 
-@case("link.polled-rate")
+@link_case("link.polled-rate")
 def link_polled_rate(ctx):
     """The polled power controller is asked every 2 ms from one transfer's start to the next,
     as stock paces it, never faster, and it keeps that period while the gated three are clocked
@@ -296,7 +319,7 @@ def link_polled_rate(ctx):
                 f"in the driver's record, the shortest and the mean: " + ", ".join(f"{k} {least[k] / 1e6:.3f} and {mean[k] / 1e6:.3f} ms" for k in POLLED))
 
 
-@case("link.gated-pace")
+@link_case("link.gated-pace")
 def link_gated_pace(ctx):
     """A gated device is clocked once per assertion of its ready line, with no least gap: with a
     frame its microcontroller accepts standing, over two seconds the far end accepting as many
@@ -333,7 +356,7 @@ def link_gated_pace(ctx):
                 + ", ".join(f"{k} {least / 1e6:.3f} and {most / 1e6:.3f} ms of {n}" for k, (least, most, n) in gaps.items()))
 
 
-@case("link.zeros-first")
+@link_case("link.zeros-first")
 def link_zeros_first(ctx):
     """A gated device is sent zeros of the longer length until the first write, then the
     written frame on every transfer; the panel's update port, written, is sent nothing until
@@ -382,7 +405,7 @@ def link_zeros_first(ctx):
                 f"next, its check the driver's: {panel_then[:len(pframe)] == stamp(pframe)}, transfers in all {panel_once}")
 
 
-@case("link.changes-only")
+@link_case("link.changes-only")
 def link_changes_only(ctx):
     """A reply equal to the last delivered is not delivered; one after every open: a jog,
     clocked all the while, answers with its inputs. (The panel's update port is transferred only
@@ -412,7 +435,7 @@ def link_changes_only(ctx):
                 + f" ({'the three replies' if gated == want_gated else 'not the three replies'})")
 
 
-@case("link.record")
+@link_case("link.record")
 def link_record(ctx):
     """A record is the header and exactly the read length, next in sequence, stamped."""
     m = ctx.m
@@ -449,7 +472,7 @@ def link_record(ctx):
                   f"{reply(ctx, 'mixer', **a)[16:22].hex()} then {reply(ctx, 'mixer', **b)[16:22].hex()}")
 
 
-@case("link.calls")
+@link_case("link.calls")
 def link_calls(ctx):
     """Poll, a short buffer and a wrong-length write behave as the spec says: poll times out
     on a device that is clocked and whose reply does not change, and wakes when it changes; a
@@ -488,7 +511,7 @@ def sending(ctx, label):
     return turned, flags[turned:]
 
 
-@case("link.send-written")
+@link_case("link.send-written")
 def link_send_written(ctx):
     """A frame for a written device (the panel's update port) goes out with one transfer, at
     once, and is not sent again: the driver's record holds that one transfer, carrying it, and
@@ -515,7 +538,7 @@ def link_send_written(ctx):
                 f"{len(again)} transfers then")
 
 
-@case("link.panel-armed")
+@link_case("link.panel-armed")
 def link_panel_armed(ctx):
     """Every frame written to the panel's update port is taken by its firmware, with the gated
     three clocked at every assertion of their lines beside it: 100 frames written one after
@@ -555,7 +578,7 @@ def link_panel_armed(ctx):
                 f"the reply to one frame more the echo of the hundredth: {echoed}")
 
 
-@case("link.counter")
+@link_case("link.counter")
 def link_counter(ctx):
     """The mixer's frames carry the driver's counter and check, the program writing content
     only (what it puts there is overwritten): with a file open for writing on the node the
@@ -604,7 +627,7 @@ def link_counter(ctx):
                 f"attribute then {after} (on the wire {counter_of(label, still[0]) if still else None}); stats {stats}")
 
 
-@case("link.send-gated")
+@link_case("link.send-gated")
 def link_send_gated(ctx):
     """A frame for a gated device goes out with its next transfer and stays: its far end,
     which refused the zeros before it, accepts every transfer from it on."""
@@ -667,7 +690,7 @@ def distinct(label, data, wire, first, frame_at, number_at):
     return True, numbers
 
 
-@case("link.writable")
+@link_case("link.writable")
 def link_writable(ctx):
     """While a frame waits the node is not writable and a non-blocking write is refused; once
     it has gone the next is taken. Frames written one straight after another for 40 ms without
@@ -706,7 +729,7 @@ def sequence_frame(n, number):
     return bytes(f)
 
 
-@case("link.sequence")
+@link_case("link.sequence")
 def link_sequence(ctx):
     """310 distinct frames written without blocking reach the far end once each, in order, with
     a reader beside."""
@@ -734,7 +757,7 @@ def link_sequence(ctx):
                 f"{seen == list(range(count))}, missing {missing}; {took:.1f} s of the machine's clock")
 
 
-@case("link.state")
+@link_case("link.state")
 def link_state(ctx):
     """A device that answers is state "answering", said once, before its first frame and
     carrying that frame's number; a far end that refuses every frame sent (zeros: their check
@@ -757,7 +780,7 @@ def link_state(ctx):
                 f"meanwhile the far end refused {refused} frames of zeros and accepted {accepted}; the driver's transfer errors {c['errors']}")
 
 
-@case("link.open-fresh")
+@link_case("link.open-fresh")
 def link_open_fresh(ctx):
     """An open for reading starts from the present (the link spec's row 1): the state record,
     then the present reply and no older one, whatever was queued while no reader held the node;
@@ -782,7 +805,7 @@ def link_open_fresh(ctx):
                 f"older replies delivered first: {sum(1 for r in frames if r[4] != z)}")
 
 
-@case("link.ready-edge")
+@link_case("link.ready-edge")
 def link_ready_edge(ctx):
     """A gated link's ready line interrupts once a transfer, on its assertion (the link spec's
     row 2): over two seconds of the guest's, each line's interrupts are its transfers, within
@@ -801,7 +824,7 @@ def link_ready_edge(ctx):
     return ok, "; ".join(f"{label}: {i} interrupts of its line for {n} transfers ({i / max(n, 1):.2f} each)" for label, (i, n) in per.items())
 
 
-@case("link.first")
+@link_case("link.first")
 def link_first(ctx):
     """The debugfs record of the first transfers holds them in its format: numbered from 0,
     in time order, the read length, whether a frame was sent, the reply as received (the
@@ -834,7 +857,7 @@ def link_first(ctx):
                 f"with their check and the inputs stood: {replies}")
 
 
-@case("link.spidev")
+@link_case("link.spidev")
 def link_spidev(ctx):
     """Handed to spidev, whole frames cross both ways: each microcontroller accepts the frame
     sent and its reply, with its check, comes back holding what it should (the power
