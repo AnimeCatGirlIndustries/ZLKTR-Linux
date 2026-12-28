@@ -76,7 +76,7 @@ def switched_on_again(ctx):
     m = ctx.m
     if m.sh(f"touch {MARK}", timeout=10)[0] != 0:
         return False
-    m.send("power", power_reply(ctx, on=True))
+    m.send("erp", power_reply(ctx, on=True))
     again = m.wait_agent(cmd=f"[ -e {MARK} ] && echo same || echo new", says="new")
     if again:
         ctx.booted()
@@ -90,10 +90,10 @@ def power_switch_level(ctx):
     `on`. (`unknown`, before a first good reply, cannot be held from the far end: the
     controller answers every transfer with a reply that passes its check.)"""
     m = ctx.m
-    rebind(ctx, "power")
+    rebind(ctx, "erp")
     seen = []
     for on in (True, False):
-        m.send("power", power_reply(ctx, on=on))
+        m.send("erp", power_reply(ctx, on=on))
         ctx.m.passes(0.3)
         seen.append(m.out(f"cat {SWITCH}"))
     again = switched_on_again(ctx)
@@ -112,7 +112,7 @@ def power_switch_key(ctx):
         return False, f"no input device named 'xdj-xz power switch' ({node!r})"
     bg = Asking(ctx, f"xzt input {node} asked 1 2000")
     bg.asked()
-    m.send("power", power_reply(ctx, on=False))
+    m.send("erp", power_reply(ctx, on=False))
     bg.done()
     _, off = bg.join()
     again = switched_on_again(ctx)
@@ -127,7 +127,7 @@ def power_starting_frame(ctx):
     that does not ask for the mute's release, the lights dark; never zeros."""
     m = ctx.m
     f = frames(ctx)
-    wire = facts(ctx)["power"]["wire"]
+    wire = facts(ctx)["erp"]["wire"]
     # the model hands on a period's bytes only when they differ from the period before: the
     # running frame stands before the rebind, so the first frame after it shows
     # the running frame is asked for and held across the rebind (longer than the wait, the drain
@@ -136,16 +136,16 @@ def power_starting_frame(ctx):
     # took it for the first
     m.drain()
     bg = Background(ctx, "xzt mute /dev/mcu-erp w up 10000")
-    m.recv("power", wire, timeout=3)
+    m.recv("erp", wire, timeout=3)
     m.drain()
-    rebind(ctx, "power")
-    first = m.recv("power", wire)
+    rebind(ctx, "erp")
+    first = m.recv("erp", wire)
     bg.join()
     ctx.m.passes(0.4)
-    more = m.recv("power", wire, timeout=0.3)
-    recs = first_records(ctx, "power")
+    more = m.recv("erp", wire, timeout=0.3)
+    recs = first_records(ctx, "erp")
     sent = [r[4] for r in recs if r[3]]
-    rebind(ctx, "power")
+    rebind(ctx, "erp")
     m.drain()
     at_rest(ctx)
     ok = muted(first) and first == f["starting"] and more == b"" and len(sent) >= 10 and all(sent)
@@ -162,21 +162,21 @@ def power_outputs(ctx):
     node. A frame written to the node is refused."""
     m = ctx.m
     f = frames(ctx)
-    wire = facts(ctx)["power"]["wire"]
-    rebind(ctx, "power")
+    wire = facts(ctx)["erp"]["wire"]
+    rebind(ctx, "erp")
     ctx.m.passes(0.2)
     m.drain()
     fresh = low(m.out("xzt mute /dev/mcu-erp r get"))
     bg = Background(ctx, "xzt mute /dev/mcu-erp w up-wait 600")
-    up = m.recv("power", wire)
+    up = m.recv("erp", wire)
     ctx.m.passes(0.1)
     state_up = low(m.out("xzt mute /dev/mcu-erp r get"))
     _, took_up = bg.join()
     # that program has closed the node: see power.node-closed. Down, from up, by one holder:
     m.drain()
     bg = Background(ctx, "(exec 3>/dev/mcu-erp; xzt mute /dev/mcu-erp w up-wait; xzt mute /dev/mcu-erp w down; xzt mute /dev/mcu-erp r get; xzt mute /dev/mcu-erp w down-wait; xzt mute /dev/mcu-erp r get)")
-    up2 = m.recv("power", wire)
-    down = m.recv("power", wire)
+    up2 = m.recv("erp", wire)
+    down = m.recv("erp", wire)
     _, took = bg.join()
     t = took.split()
     # "ok MS" up, "ok MS" down, "ok V" at once, "ok MS" down-wait, "ok V" after it
@@ -185,7 +185,7 @@ def power_outputs(ctx):
     refusals = [m.out("xzt mute /dev/mcu-erp r up"), m.out("xzt mute /dev/mcu-erp w 2"),
                 m.out("xzt mute /dev/mcu-panel-update w up"), m.out(f"xzt link write erp {bytes(116).hex()}").split()[0],
                 m.out(f"xzt link write erp {f['stock_running'].hex()}").split()[0]]
-    rebind(ctx, "power")
+    rebind(ctx, "erp")
     m.drain()
     at_rest(ctx)
     ok = fresh in ("ok 0", "ok 2") and up == f["stock_running"] and up2 == up and state_up == "ok 3" and down == f["starting"] \
@@ -203,22 +203,22 @@ def power_state(ctx):
     lights with the request; a reserved byte or a value out of range is refused."""
     m = ctx.m
     f = frames(ctx)
-    wire = facts(ctx)["power"]["wire"]
-    rebind(ctx, "power")
+    wire = facts(ctx)["erp"]["wire"]
+    rebind(ctx, "erp")
     ctx.m.passes(0.2)
     m.drain()
     left, right = bytes(range(1, 53)), bytes(range(101, 153))
     bg = Background(ctx, f"(exec 3>/dev/mcu-erp; xzt erp /dev/mcu-erp w {state_hex(left, right, 0, 1)}; sleep 0.3; "
                          f"xzt erp /dev/mcu-erp r get; xzt erp /dev/mcu-erp w {state_hex(DARK, DARK, 1, 0)}; sleep 0.3; "
                          f"xzt mute /dev/mcu-erp w down; xzt erp /dev/mcu-erp r get)")
-    own = m.recv("power", wire)
-    wound = m.recv("power", wire)
-    down = m.recv("power", wire)
+    own = m.recv("erp", wire)
+    wound = m.recv("erp", wire)
+    down = m.recv("erp", wire)
     _, out = bg.join()
     lines = out.split()
     refusals = [m.out(f"xzt erp /dev/mcu-erp w {state_hex(DARK, DARK, 2, 0)}"), m.out(f"xzt erp /dev/mcu-erp w {state_hex(DARK, DARK, 0, 0, bytes([0, 1]))}"),
                 m.out(f"xzt erp /dev/mcu-erp r {state_hex(DARK, DARK, 0, 0)}"), m.out(f"xzt erp /dev/mcu-panel-update w {state_hex(DARK, DARK, 0, 0)}")]
-    rebind(ctx, "power")
+    rebind(ctx, "erp")
     m.drain()
     at_rest(ctx)
     # after the program's own state, the mute call moves the mute's field alone
@@ -236,20 +236,20 @@ def power_node_closed(ctx):
     killed, the starting frame stands again."""
     m = ctx.m
     f = frames(ctx)
-    wire = facts(ctx)["power"]["wire"]
-    rebind(ctx, "power")
+    wire = facts(ctx)["erp"]["wire"]
+    rebind(ctx, "erp")
     ctx.m.passes(0.2)
     m.drain()
     bg = Background(ctx, "xzt mute /dev/mcu-erp w up 300")
-    up = m.recv("power", wire)
-    after_exit = m.recv("power", wire, timeout=2)
+    up = m.recv("erp", wire)
+    after_exit = m.recv("erp", wire, timeout=2)
     bg.join()
     m.out("xzt mute /dev/mcu-erp w up 60000 > /dev/null 2>&1 & echo $! > /tmp/holder; sleep 0.3")
-    up2 = m.recv("power", wire)
+    up2 = m.recv("erp", wire)
     m.out("kill -9 $(cat /tmp/holder)")
-    after_kill = m.recv("power", wire, timeout=2)
+    after_kill = m.recv("erp", wire, timeout=2)
     state = low(m.out("xzt mute /dev/mcu-erp r get"))
-    rebind(ctx, "power")
+    rebind(ctx, "erp")
     m.drain()
     at_rest(ctx)
     ok = up == f["stock_running"] and after_exit == f["starting"] and up2 == up and after_kill == f["starting"] and state in ("ok 0", "ok 2")
@@ -273,7 +273,7 @@ BOUND_S = 3.0
 
 def mute_changes(m):
     """The power controller's mute line's latest changes, [(machine ns, 0 or 1)], oldest first."""
-    raw = m.qmp.get("/machine/mcu-power", "mute-changes")
+    raw = m.qmp.get("/machine/mcu-erp", "mute-changes")
     items = raw if isinstance(raw, list) else re.split(r"[\s,]+", str(raw).strip())
     out = []
     for item in items:
@@ -302,20 +302,20 @@ def power_mute_open(ctx):
     went high, nor more than BOUND_S after; the driver's mark of the open mute is then in GPR10.
     Leaves the machine started again, the mute open."""
     m = ctx.m
-    m.send("power", power_reply(ctx, on=False))
+    m.send("erp", power_reply(ctx, on=False))
     m.passes(0.3)
     again = switched_on_again(ctx)
     if not again:
         return False, "the switch off and on again did not start the machine again"
     fresh = bits(m.out("xzt mute /dev/mcu-erp r get"))
     gpr_before = m.qmp.word(GPR10)
-    line_before = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
+    line_before = bool(m.qmp.get("/machine/mcu-erp", "mute-line"))
     # the guest's CLOCK_MONOTONIC (its uptime, with no suspend) placed on the machine's clock
     zero, width = m.uptime_at_zero()
     got, said = up_open(ctx)
     gpr_after = m.qmp.word(GPR10)
     changes = mute_changes(m)
-    line_after = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
+    line_after = bool(m.qmp.get("/machine/mcu-erp", "mute-line"))
     if got is None or not changes or changes[-1][1] != 1:
         return False, (f"after the cold start: state {fresh}, line high {line_before}; the waiting call with 2: {said!r}; "
                        f"the line's last change {changes[-1] if changes else None}")
@@ -347,10 +347,10 @@ def power_mute_warm(ctx):
     returns at once; GPR10 keeps both of the driver's bits."""
     from .resets import detached
     m = ctx.m
-    line_before = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
+    line_before = bool(m.qmp.get("/machine/mcu-erp", "mute-line"))
     if not line_before:
         up_open(ctx)
-        line_before = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
+        line_before = bool(m.qmp.get("/machine/mcu-erp", "mute-line"))
     changes_before = mute_changes(m)
     resets = m.resets()
     detached(ctx, "reboot -f")
@@ -361,7 +361,7 @@ def power_mute_warm(ctx):
         ctx.booted()
     gpr = m.qmp.word(GPR10)
     got, said = up_open(ctx) if up else (None, "")
-    line_after = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
+    line_after = bool(m.qmp.get("/machine/mcu-erp", "mute-line"))
     changes_after = mute_changes(m)
     ok = line_before and took is not None and up and first is not None and first & (OPEN | WARM) == (OPEN | WARM) \
         and got is not None and got[0] < 100 and got[2] & OPEN and line_after and changes_after == changes_before \

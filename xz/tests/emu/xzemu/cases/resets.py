@@ -29,7 +29,7 @@ def back(ctx):
 
 
 def last_frames(m):
-    return m.qmp.get("/machine/mcu-power", "last-frames")
+    return m.qmp.get("/machine/mcu-erp", "last-frames")
 
 
 def jogs_standing_by(m):
@@ -52,7 +52,7 @@ def watch_power_off(m, frames, seconds):
         sent = last_frames(m) - frames
         early += bool(sent and not (prepared_there and standing[0]))
         status = m.status()
-        supply = bool(m.qmp.get("/machine/mcu-power", "supply"))
+        supply = bool(m.qmp.get("/machine/mcu-erp", "supply"))
         if supply or not jogs[1]:
             jogs = standing
     # the supply read gone after the status was read: the machine stops a moment after the
@@ -157,7 +157,7 @@ def power_off_switch_on(ctx):
     yet prepared or a jog not yet standing by."""
     m = ctx.m
     f = facts(ctx)
-    m.send("power", power_reply(ctx, on=True))
+    m.send("erp", power_reply(ctx, on=True))
     ctx.m.passes(0.2)
     m.drain()
     frames = last_frames(m)
@@ -173,7 +173,7 @@ def power_off_switch_on(ctx):
     now = m.far("mixer", "prepared", "accepted", "state")
     text = m.console()[seen:]
     in_order = said_in_order(text)
-    m.send("power", power_reply(ctx, on=True))
+    m.send("erp", power_reply(ctx, on=True))
     up = m.reboot()
     if up:
         at_rest(ctx)
@@ -220,7 +220,7 @@ def power_off(ctx):
     frame goes, never before, and the machine shuts down (and is started again from cold for
     what follows)."""
     m = ctx.m
-    m.send("power", power_reply(ctx, on=False))
+    m.send("erp", power_reply(ctx, on=False))
     m.passes(0.3)
     frames = last_frames(m)
     seen = len(m.console())
@@ -229,7 +229,7 @@ def power_off(ctx):
     text = m.console()[seen:]
     in_order = said_in_order(text)
     stayed = "the supply is still on" in text
-    m.send("power", power_reply(ctx, on=True))
+    m.send("erp", power_reply(ctx, on=True))
     up = m.reboot()
     if up:
         at_rest(ctx)
