@@ -28,7 +28,7 @@
 //!                                         "attempts A refused R writable-refused X full-taken Y taken N..."
 //!                                         X: refused though poll said writable; Y: taken
 //!                                         though poll said full (the frame went in between)
-//!   xzt outputs NODE r|w get|up|down|up-wait|down-wait|up-open|N [HOLD]  the outputs call (-wait:
+//!   xzt mute NODE r|w get|up|down|up-wait|down-wait|up-open|N [HOLD]  the mute call (-wait:
 //!                                         the one that returns when a transfer has carried it;
 //!                                         up-open: the waiting call with 2, which returns when
 //!                                         the mute is open): "ok MS" (how long the call took),
@@ -36,7 +36,7 @@
 //!                                         it returned at, V the state read just after), "ok V"
 //!                                         for get, or the error's name; the node is then kept
 //!                                         open HOLD ms
-//!   xzt power NODE r|w get|HEX [HOLD]     the power controller's state call: get prints the
+//!   xzt erp NODE r|w get|HEX [HOLD]     the power controller's state call: get prints the
 //!                                         108 bytes; HEX sets them: "ok" or the error's name;
 //!                                         the node is then kept open HOLD ms
 //!   xzt uevents MS PREFIX                 the kernel's device events whose DEVNAME starts
@@ -559,13 +559,13 @@ fn linkBurst(label: [*:0]const u8, len: usize, ms: i64) u8 {
     return 0;
 }
 
-// ---- the outputs call ----
-const IOC_OUTPUTS: c_ulong = 0x4004d801;
-const IOC_OUTPUTS_STATE: c_ulong = 0x8004d802;
+// ---- the mute call ----
+const IOC_MUTE: c_ulong = 0x4004d801;
+const IOC_MUTE_STATE: c_ulong = 0x8004d802;
 
-const IOC_OUTPUTS_WAIT: c_ulong = 0x4004d805;
-const IOC_POWER_SET: c_ulong = 0x406cd803;
-const IOC_POWER_GET: c_ulong = 0x806cd804;
+const IOC_MUTE_WAIT: c_ulong = 0x4004d805;
+const IOC_ERP_SET: c_ulong = 0x406cd803;
+const IOC_ERP_GET: c_ulong = 0x806cd804;
 
 fn hold(ms: i64) void {
     if (ms <= 0) return;
@@ -573,23 +573,23 @@ fn hold(ms: i64) void {
     _ = C.__clock_nanosleep_time64(CLOCK_MONOTONIC, 0, &ts, null);
 }
 
-fn outputs(path: [*:0]const u8, mode: [*:0]const u8, what: [*:0]const u8, hold_ms: i64) u8 {
+fn mute(path: [*:0]const u8, mode: [*:0]const u8, what: [*:0]const u8, hold_ms: i64) u8 {
     const fd = C.open(path, if (eql(mode, "w")) O_WRONLY else O_RDONLY);
     if (fd < 0) return fail("open {s}", .{errName(errno())});
     var v: i32 = 0;
     if (eql(what, "get")) {
-        if (C.ioctl(fd, IOC_OUTPUTS_STATE, &v) < 0) return fail("{s}", .{errName(errno())});
+        if (C.ioctl(fd, IOC_MUTE_STATE, &v) < 0) return fail("{s}", .{errName(errno())});
         say("ok {d}\n", .{v});
     } else {
         const open = eql(what, "up-open");
         const wait = open or eql(what, "up-wait") or eql(what, "down-wait");
         v = if (open) 2 else if (eql(what, "up") or eql(what, "up-wait")) 1 else if (eql(what, "down") or wait) 0 else num(i32, what);
         const t0 = now();
-        if (C.ioctl(fd, if (wait) IOC_OUTPUTS_WAIT else IOC_OUTPUTS, &v) < 0) return fail("{s}", .{errName(errno())});
+        if (C.ioctl(fd, if (wait) IOC_MUTE_WAIT else IOC_MUTE, &v) < 0) return fail("{s}", .{errName(errno())});
         const t1 = now();
         if (open) {
             var after: i32 = 0;
-            if (C.ioctl(fd, IOC_OUTPUTS_STATE, &after) < 0) return fail("{s}", .{errName(errno())});
+            if (C.ioctl(fd, IOC_MUTE_STATE, &after) < 0) return fail("{s}", .{errName(errno())});
             say("ok {d} {d} {d}\n", .{ @divTrunc(t1 - t0, 1_000_000), t1, after });
         } else say("ok {d}\n", .{@divTrunc(t1 - t0, 1_000_000)});
     }
@@ -598,18 +598,18 @@ fn outputs(path: [*:0]const u8, mode: [*:0]const u8, what: [*:0]const u8, hold_m
     return 0;
 }
 
-fn powerState(path: [*:0]const u8, mode: [*:0]const u8, what: [*:0]const u8, hold_ms: i64) u8 {
+fn erpState(path: [*:0]const u8, mode: [*:0]const u8, what: [*:0]const u8, hold_ms: i64) u8 {
     const fd = C.open(path, if (eql(mode, "w")) O_WRONLY else O_RDONLY);
     if (fd < 0) return fail("open {s}", .{errName(errno())});
     var state: [108]u8 = undefined;
     if (eql(what, "get")) {
-        if (C.ioctl(fd, IOC_POWER_GET, &state) < 0) return fail("{s}", .{errName(errno())});
+        if (C.ioctl(fd, IOC_ERP_GET, &state) < 0) return fail("{s}", .{errName(errno())});
         hex(&state);
         say("\n", .{});
     } else {
         const len = unhex(std.mem.span(what), &state) orelse return fail("bad hex", .{});
         if (len != state.len) return fail("not 108 bytes", .{});
-        if (C.ioctl(fd, IOC_POWER_SET, &state) < 0) return fail("{s}", .{errName(errno())});
+        if (C.ioctl(fd, IOC_ERP_SET, &state) < 0) return fail("{s}", .{errName(errno())});
         say("ok\n", .{});
     }
     flush();
@@ -1362,8 +1362,8 @@ pub fn main(init: std.process.Init.Minimal) u8 {
         if (eql(what, "burst") and rest.len == 4) return linkBurst(label, num(usize, rest[2]), num(i64, rest[3]));
     }
     if (eql(verb, "listen") and rest.len == 3) return listen(rest[0], num(i64, rest[1]), rest[2]);
-    if (eql(verb, "outputs") and (rest.len == 3 or rest.len == 4)) return outputs(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
-    if (eql(verb, "power") and (rest.len == 3 or rest.len == 4)) return powerState(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
+    if (eql(verb, "mute") and (rest.len == 3 or rest.len == 4)) return mute(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
+    if (eql(verb, "erp") and (rest.len == 3 or rest.len == 4)) return erpState(rest[0], rest[1], rest[2], if (rest.len == 4) num(i64, rest[3]) else 0);
     if (eql(verb, "uevents") and rest.len == 2) return uevents(num(i64, rest[0]), rest[1]);
     if (eql(verb, "input") and (rest.len == 2 or rest.len == 3)) return input(rest[0], num(i64, rest[1]), if (rest.len == 3) num(u32, rest[2]) else null);
     if (eql(verb, "spi") and rest.len == 3) return spi(rest[0], num(u32, rest[1]), rest[2]);

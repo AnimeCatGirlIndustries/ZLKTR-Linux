@@ -10,9 +10,9 @@ silence DEVICE SECONDS [PERIOD_FRAMES] [TONE_HZ [DBFS]]
           silence /dev/snd/pcmC0D0p 3                    (3 s of silence: the SSI's start and stop alone)
 
 outputs 0|1|state [HOLD_SECONDS]
-    The link driver's outputs call on /dev/mcu-power: 1 up (stock's running frame), 0 down (the wound-down
+    The link driver's mute call on /dev/mcu-erp: 1 up (stock's running frame), 0 down (the wound-down
     frame), state = what was last asked (-1 nothing since binding). The frame asked for stays on the link
-    after the tool exits. /dev/mcu-power must be free: the deck program held.
+    after the tool exits. /dev/mcu-erp must be free: the deck program held.
 
 pace-run.sh OUT SECONDS LABEL=PERIOD_US ...
     One run of the gated links' pacing measurement (the mculink spec, "The jogs' rate is ours to choose"),

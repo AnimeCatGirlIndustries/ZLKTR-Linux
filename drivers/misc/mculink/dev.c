@@ -65,7 +65,7 @@ struct mculink_kind {
 	u32 period_ns;	/* polled every so often; 0: written, or gated by its ready line */
 	u32 rearm_ns;	/* framed by its chip select: the least time from a transfer's end to
 			 * the next one's start, while its port arms again; 0: gated */
-	bool power;	/* the power controller: the power switch, the last frame */
+	bool erp;	/* the power controller: the power switch, the last frame */
 	u8 standby_byte0;	/* the mixer, a jog: byte 0 of a frame of zeros with the standby
 				 * request before the power goes; 0: no such request */
 	bool written;	/* transfers once for each frame written, never otherwise */
@@ -77,9 +77,9 @@ struct mculink_kind {
  * firmware run in a harness by the kernel position, 2026-12-05); a transfer begun sooner
  * reads back zeros and its frame is not taken.
  */
-static const struct mculink_kind kind_power = {
+static const struct mculink_kind kind_erp = {
 	.read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * NSEC_PER_MSEC,
-	.rearm_ns = NSEC_PER_MSEC, .power = true,
+	.rearm_ns = NSEC_PER_MSEC, .erp = true,
 };
 /*
  * The panel microcontroller's port on this bus is its update port (the schematic's "For Update
@@ -111,7 +111,7 @@ static const struct mculink_kind kind_jog = {
  * the power-off longer. */
 #define MCULINK_STANDBY_WAIT_MS		500
 
-/* How long MCULINK_IOC_OUTPUTS_WAIT with 2 waits for the mute to open: a cold start's
+/* How long MCULINK_IOC_MUTE_WAIT with 2 waits for the mute to open: a cold start's
  * 12.68 s after the resets' release (power-controller.md, "The mute"), and margin. */
 #define MCULINK_OPEN_WAIT_MS		20000
 
@@ -150,9 +150,9 @@ static const struct mculink_kind kind_jog = {
 
 /*
  * What a program sets of the power controller's frame, which the driver composes: link.zig's
- * PowerState, field for field. The argument of MCULINK_IOC_POWER_SET and _GET.
+ * ErpState, field for field. The argument of MCULINK_IOC_ERP_SET and _GET.
  */
-struct mculink_power_state {
+struct mculink_erp_state {
 	__u8 lights[2][52];	/* the two decks' light blocks, sent bytes 0 to 51 and 52 to 103 */
 	__u8 mute_off;		/* byte 109 bit 0, bMuteOff. 1: the analogue mute's release is requested */
 	__u8 standby_light;	/* 1: the standby light is lit */
@@ -167,12 +167,12 @@ int mculink_link_step(u32 index, u64 now, bool line, bool anew, u8 *tx_out, s64 
 int mculink_link_done(u32 index, bool ok, const u8 *rx, u64 start, u64 edge, u64 after);
 int mculink_link_switch(u32 index);
 bool mculink_link_power_off(u32 index);
-int mculink_link_outputs(u32 index, bool up, u64 now);
-int mculink_link_outputs_state(u32 index);
-bool mculink_link_outputs_waited(u32 index, u32 v);
+int mculink_link_mute(u32 index, bool up, u64 now);
+int mculink_link_mute_state(u32 index);
+bool mculink_link_mute_waited(u32 index, u32 v);
 int mculink_link_mute_start(u32 index, bool warm, bool released, u64 before_ns);
-int mculink_link_power_set(u32 index, const struct mculink_power_state *state, u64 now);
-int mculink_link_power_get(u32 index, struct mculink_power_state *out);
+int mculink_link_erp_set(u32 index, const struct mculink_erp_state *state, u64 now);
+int mculink_link_erp_get(u32 index, struct mculink_erp_state *out);
 void mculink_link_released(u32 index, u64 now);
 void mculink_link_held(u32 index);
 int mculink_link_counter(u32 index);
@@ -193,7 +193,7 @@ struct mculink_dev {
 	u32 index;
 	bool live;			/* bound; false from the start of remove */
 	u32 generation;			/* grows each time the slot is bound */
-	bool power;			/* the power controller: the only node that takes the power calls */
+	bool erp;			/* the power controller: the only node that takes its calls */
 	bool standby;			/* the mixer, a jog: its link goes on at a power-off, for the standby request */
 	u32 prepared_ms;		/* at a power-off: 1 + ms from the standby request to its answer; 0 not yet */
 	bool counter;			/* its frames carry the driver's counter */
@@ -318,7 +318,7 @@ static void mculink_mute_taken(struct mculink_dev *d)
 }
 
 /*
- * The power controller's mute opened, by its firmware's timing: the waiting outputs calls with
+ * The power controller's mute opened, by its firmware's timing: the waiting mute call with
  * 2 are woken. Checked on every transfer of the power controller, which is polled every 2 ms
  * from binding to the power-off whether its transfers work or not: the opening is seen within
  * one period of its time, with no timer of its own.
@@ -701,69 +701,69 @@ static __poll_t mculink_poll(struct file *file, poll_table *wait)
  * The power controller's state, on its node only: its frame is composed by the driver from
  * these fields and is never written whole.
  *
- *   MCULINK_IOC_OUTPUTS        write an int: 1 up (bMuteOff set: the mute's release requested),
+ *   MCULINK_IOC_MUTE           write an int: 1 up (bMuteOff set: the mute's release requested),
  *                              0 down (bMuteOff cleared: the request taken back; it closes
  *                              no mute the controller has released, the firmware has no
  *                              request to mute). The file must be open for writing.
  *                              Returns at once: the frame is set and goes out with the next
  *                              transfer
- *   MCULINK_IOC_OUTPUTS_STATE  read an int: bit 0 what was asked (bMuteOff, 1 up), bit 1 set once a
+ *   MCULINK_IOC_MUTE_STATE     read an int: bit 0 what was asked (bMuteOff, 1 up), bit 1 set once a
  *                              transfer has carried it to the controller; bit 2 the mute
  *                              open, by the controller's own timing (it releases the mute 2 s
  *                              after the request and not before 10 s from its start, and once
  *                              it has released it a request taken back closes nothing); bit 3
  *                              a warm start, the controller's state carried over from the
  *                              run before. Bits 2 and 3 are right from the node's creation
- *   MCULINK_IOC_OUTPUTS_WAIT   0 or 1: as MCULINK_IOC_OUTPUTS, for a caller that is leaving:
+ *   MCULINK_IOC_MUTE_WAIT      0 or 1: as MCULINK_IOC_MUTE, for a caller that is leaving:
  *                              returns only once a transfer has carried it. ETIMEDOUT if the
  *                              link carried nothing in MCULINK_SENT_WAIT_MS. 2: as 1 (up),
  *                              returning once the mute is open (bit 2); ETIMEDOUT after
  *                              MCULINK_OPEN_WAIT_MS. EINTR on a signal (the frame is set all
  *                              the same)
- *   MCULINK_IOC_POWER_SET      write a struct mculink_power_state: every field at once; the
+ *   MCULINK_IOC_ERP_SET        write a struct mculink_erp_state: every field at once; the
  *                              file must be open for writing. Returns when it is set; the
  *                              node is writable (EPOLLOUT) again once it has gone out
- *   MCULINK_IOC_POWER_GET      read the state as it stands
+ *   MCULINK_IOC_ERP_GET        read the state as it stands
  */
-#define MCULINK_IOC_OUTPUTS		_IOW(0xd8, 1, __s32)
-#define MCULINK_IOC_OUTPUTS_STATE	_IOR(0xd8, 2, __s32)
-#define MCULINK_IOC_POWER_SET		_IOW(0xd8, 3, struct mculink_power_state)
-#define MCULINK_IOC_POWER_GET		_IOR(0xd8, 4, struct mculink_power_state)
-#define MCULINK_IOC_OUTPUTS_WAIT	_IOW(0xd8, 5, __s32)
+#define MCULINK_IOC_MUTE		_IOW(0xd8, 1, __s32)
+#define MCULINK_IOC_MUTE_STATE		_IOR(0xd8, 2, __s32)
+#define MCULINK_IOC_ERP_SET		_IOW(0xd8, 3, struct mculink_erp_state)
+#define MCULINK_IOC_ERP_GET		_IOR(0xd8, 4, struct mculink_erp_state)
+#define MCULINK_IOC_MUTE_WAIT		_IOW(0xd8, 5, __s32)
 
 static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	struct mculink_file *f = file->private_data;
 	struct mculink_dev *d = f->dev;
-	struct mculink_power_state state;
+	struct mculink_erp_state state;
 	__s32 v = 0;
 	long left;
 	int ret;
 
 	switch (cmd) {
-	case MCULINK_IOC_OUTPUTS:
-	case MCULINK_IOC_OUTPUTS_WAIT:
-	case MCULINK_IOC_POWER_SET:
-	case MCULINK_IOC_OUTPUTS_STATE:
-	case MCULINK_IOC_POWER_GET:
+	case MCULINK_IOC_MUTE:
+	case MCULINK_IOC_MUTE_WAIT:
+	case MCULINK_IOC_ERP_SET:
+	case MCULINK_IOC_MUTE_STATE:
+	case MCULINK_IOC_ERP_GET:
 		break;
 	default:
 		return -ENOTTY;
 	}
 	/* any node but the power controller's: ENOTTY, before the open mode or the argument */
-	if (!d->power)
+	if (!d->erp)
 		return -ENOTTY;
 	switch (cmd) {
-	case MCULINK_IOC_OUTPUTS:
-	case MCULINK_IOC_OUTPUTS_WAIT:
+	case MCULINK_IOC_MUTE:
+	case MCULINK_IOC_MUTE_WAIT:
 		if (!(file->f_mode & FMODE_WRITE))
 			return -EBADF;
 		if (get_user(v, (__s32 __user *)arg))
 			return -EFAULT;
-		if (v != 0 && v != 1 && !(v == 2 && cmd == MCULINK_IOC_OUTPUTS_WAIT))
+		if (v != 0 && v != 1 && !(v == 2 && cmd == MCULINK_IOC_MUTE_WAIT))
 			return -EINVAL;
 		break;
-	case MCULINK_IOC_POWER_SET:
+	case MCULINK_IOC_ERP_SET:
 		if (!(file->f_mode & FMODE_WRITE))
 			return -EBADF;
 		if (copy_from_user(&state, (void __user *)arg, sizeof(state)))
@@ -776,35 +776,35 @@ static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 		return -ENODEV;
 	mutex_lock(&d->lock);
 	switch (cmd) {
-	case MCULINK_IOC_OUTPUTS:
-	case MCULINK_IOC_OUTPUTS_WAIT:
-		ret = mculink_link_outputs(d->index, v != 0, ktime_get_ns()) ? -ENOTTY : 0;
+	case MCULINK_IOC_MUTE:
+	case MCULINK_IOC_MUTE_WAIT:
+		ret = mculink_link_mute(d->index, v != 0, ktime_get_ns()) ? -ENOTTY : 0;
 		break;
-	case MCULINK_IOC_POWER_SET:
+	case MCULINK_IOC_ERP_SET:
 		/* another kind's node: ENOTTY; a field out of range: EINVAL */
-		ret = mculink_link_outputs_state(d->index) < 0 ? -ENOTTY :
-		      mculink_link_power_set(d->index, &state, ktime_get_ns());
+		ret = mculink_link_mute_state(d->index) < 0 ? -ENOTTY :
+		      mculink_link_erp_set(d->index, &state, ktime_get_ns());
 		break;
-	case MCULINK_IOC_OUTPUTS_STATE:
-		v = mculink_link_outputs_state(d->index);
+	case MCULINK_IOC_MUTE_STATE:
+		v = mculink_link_mute_state(d->index);
 		ret = v < 0 ? -ENOTTY : 0;
 		break;
 	default:
-		ret = mculink_link_power_get(d->index, &state) ? -ENOTTY : 0;
+		ret = mculink_link_erp_get(d->index, &state) ? -ENOTTY : 0;
 		break;
 	}
 	mutex_unlock(&d->lock);
 	if (ret)
 		return ret;
 	switch (cmd) {
-	case MCULINK_IOC_OUTPUTS:
-	case MCULINK_IOC_POWER_SET:
+	case MCULINK_IOC_MUTE:
+	case MCULINK_IOC_ERP_SET:
 		/* a polled device: the frame goes out with the next transfer */
 		mculink_kick(d);
 		return 0;
-	case MCULINK_IOC_OUTPUTS_WAIT:
+	case MCULINK_IOC_MUTE_WAIT:
 		mculink_kick(d);
-		left = wait_event_interruptible_timeout(d->readers, mculink_link_outputs_waited(d->index, v) ||
+		left = wait_event_interruptible_timeout(d->readers, mculink_link_mute_waited(d->index, v) ||
 							!mculink_file_live(f),
 							msecs_to_jiffies(v == 2 ? MCULINK_OPEN_WAIT_MS :
 									 MCULINK_SENT_WAIT_MS));
@@ -815,7 +815,7 @@ static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 		if (!left)
 			return -ETIMEDOUT;
 		return 0;
-	case MCULINK_IOC_OUTPUTS_STATE:
+	case MCULINK_IOC_MUTE_STATE:
 		return put_user(v, (__s32 __user *)arg) ? -EFAULT : 0;
 	default:
 		return copy_to_user((void __user *)arg, &state, sizeof(state)) ? -EFAULT : 0;
@@ -841,7 +841,7 @@ static struct mculink_dev *mculink_of(struct device *dev)
 	return container_of(dev_get_drvdata(dev), struct mculink_dev, misc);
 }
 
-/* the power switch's level (/sys/class/misc/mcu-power/switch) */
+/* the power switch's level (/sys/class/misc/mcu-erp/switch) */
 static ssize_t switch_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct mculink_dev *d = mculink_of(dev);
@@ -897,7 +897,7 @@ static umode_t mculink_attr_visible(struct kobject *kobj, struct attribute *attr
 	struct mculink_dev *d = mculink_of(kobj_to_dev(kobj));
 
 	if (attr == &dev_attr_switch.attr)
-		return d->power ? attr->mode : 0;
+		return d->erp ? attr->mode : 0;
 	if (attr == &dev_attr_counter.attr)
 		return d->counter ? attr->mode : 0;
 	return attr->mode;
@@ -1112,7 +1112,7 @@ static int mculink_probe(struct spi_device *spi)
 	d->spi = spi;
 	d->generation++;
 	d->reader = false;
-	d->power = kind->power;
+	d->erp = kind->erp;
 	d->standby = kind->standby_byte0 != 0;
 	d->counter = kind->counter_at != 0;
 	d->src = NULL;
@@ -1137,14 +1137,14 @@ static int mculink_probe(struct spi_device *spi)
 			goto release;
 		}
 	}
-	if (kind->power) {
+	if (kind->erp) {
 		d->key = devm_input_allocate_device(dev);
 		if (!d->key) {
 			ret = -ENOMEM;
 			goto release;
 		}
 		d->key->name = "xdj-xz power switch";
-		d->key->phys = "mculink/power";
+		d->key->phys = "mculink/erp";
 		d->key->id.bustype = BUS_SPI;
 		input_set_capability(d->key, EV_KEY, KEY_POWER);
 		ret = input_register_device(d->key);
@@ -1186,7 +1186,7 @@ static int mculink_probe(struct spi_device *spi)
 	if (ret)
 		goto release;
 	/* the mute's state is the node's from its creation: before the node */
-	if (kind->power)
+	if (kind->erp)
 		mculink_mute_start(d);
 	mculink_first_init(d, kind);
 	d->live = true;
@@ -1221,7 +1221,7 @@ static int mculink_probe(struct spi_device *spi)
 			goto unnode;
 		}
 	}
-	if (kind->power) {
+	if (kind->erp) {
 		ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF_PREPARE,
 							    SYS_OFF_PRIO_DEFAULT,
 							    mculink_power_off_prepare, d);
@@ -1326,7 +1326,7 @@ static void mculink_shutdown(struct spi_device *spi)
 }
 
 static const struct of_device_id mculink_of_match[] = {
-	{ .compatible = "pioneerdj,xdj-xz-power-mcu", .data = &kind_power },
+	{ .compatible = "pioneerdj,xdj-xz-erp-mcu", .data = &kind_erp },
 	{ .compatible = "pioneerdj,xdj-xz-panel-mcu", .data = &kind_panel },
 	{ .compatible = "pioneerdj,xdj-xz-mixer-mcu", .data = &kind_mixer },
 	{ .compatible = "pioneerdj,xdj-xz-jog-mcu", .data = &kind_jog },
@@ -1335,7 +1335,7 @@ static const struct of_device_id mculink_of_match[] = {
 MODULE_DEVICE_TABLE(of, mculink_of_match);
 
 static const struct spi_device_id mculink_spi_ids[] = {
-	{ "xdj-xz-power-mcu", (kernel_ulong_t)&kind_power },
+	{ "xdj-xz-erp-mcu", (kernel_ulong_t)&kind_erp },
 	{ "xdj-xz-panel-mcu", (kernel_ulong_t)&kind_panel },
 	{ "xdj-xz-mixer-mcu", (kernel_ulong_t)&kind_mixer },
 	{ "xdj-xz-jog-mcu", (kernel_ulong_t)&kind_jog },

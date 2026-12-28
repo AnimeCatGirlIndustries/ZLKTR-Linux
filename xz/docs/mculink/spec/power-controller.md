@@ -1,6 +1,6 @@
 # The power controller's protocol
 
-What the power controller (the `power` node: an M16C/64A on the standby rail) does with what
+What the power controller (the `erp` node: an M16C/64A on the standby rail) does with what
 the SoC sends it, and what it answers. This is the one statement of it: the driver
 (`drivers/misc/mculink/`), the emulator's model and zlktr-xz's program follow it and do not
 restate it.
@@ -121,7 +121,7 @@ it can do to the sound is the main supply and the resets.
 
 | The driver | Because |
 |---|---|
-| Composes the frame from fields (`PowerState` in `link.zig`): the two light blocks, the standby light, the release request (`mute_off`); `light_level` (105) = `80`; 108, 110, 111 zero | the fields above; stock's values for what it never varies |
+| Composes the frame from fields (`ErpState` in `link.zig`): the two light blocks, the standby light, the release request (`mute_off`); `light_level` (105) = `80`; 108, 110, 111 zero | the fields above; stock's values for what it never varies |
 | Takes no written frame on this node (`EOPNOTSUPP`, whatever its length) | bytes 110 and 111 |
 | Unheld (from binding; whenever no file is open for writing): an accepted frame, the release not requested, the lights dark as stock sends them | zeros are dropped, so they said nothing; a controller still muted stays muted, and a program that died leaves nothing asked |
 | Held: its holder's fields | |
