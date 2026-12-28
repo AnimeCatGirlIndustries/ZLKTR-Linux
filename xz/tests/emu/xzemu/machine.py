@@ -24,13 +24,13 @@ from pathlib import Path
 
 # The microcontrollers by xz-emu's names: their sockets in the run directory and their models on
 # the monitor (/machine/mcu-<name>). The cases speak of each by that name.
-MCUS = ("power", "panel", "mixer", "jog-l", "jog-r")
+MCUS = ("erp", "panel", "mixer", "jog-l", "jog-r")
 # Each one's node label in the tree: /dev/mcu-<label> and its debugfs files. The panel
 # microcontroller's port on the SoC's bus is its update port (xz/docs/mculink/spec/panel.md).
-NODE = {"power": "erp", "panel": "panel-update", "mixer": "mixer", "jog-l": "jog-l", "jog-r": "jog-r"}
+NODE = {"erp": "erp", "panel": "panel-update", "mixer": "mixer", "jog-l": "jog-l", "jog-r": "jog-r"}
 # Polled every 2 ms: the power controller. Written, a transfer for each frame written and none
 # otherwise: the panel's update port. Gated by a ready line: the rest.
-POLLED = ("power",)
+POLLED = ("erp",)
 WRITTEN = ("panel",)
 # The sockets that speak only when something changes: the polled and written microcontrollers',
 # which hand on a sent frame that differs from the one before, and the sound path's. The mixer's

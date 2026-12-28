@@ -586,9 +586,7 @@ for the jitter measured after rows 2 and 3.
 
 The calls' numbers and the state's size stay as they are, so only names move in a program.
 Agreed as below by zlktr-xz (for the emulator's too) and by xz-uboot for the tree's, 2026-12-25;
-the kernel's are as in the second column, the emulator's follow with a release of its own.
-Until then the cases reach the controller's far end by the emulator's name, `power`, and its
-node by the kernel's.
+the kernel's and the emulator's are as in the second column.
 
 | Before | Now |
 |---|---|
