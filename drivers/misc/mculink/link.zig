@@ -414,7 +414,7 @@ pub const Pace = struct {
         if (p.line_asserted) {
             if (p.armed) return .transfer;
             // asserted since the last transfer and not yet seen away: the device has not
-            // dropped its line yet (the mixer drops it 13 to 81 us after a transfer) and its
+            // dropped its line yet (the mixer and a jog do at the frame's last byte) and its
             // next assertion brings the next decision; or it never will
             const deadline = (p.last_transfer_ns orelse 0) + stall_ns;
             return if (now >= deadline) .stalled else .{ .wait = deadline };
@@ -469,8 +469,8 @@ pub const Queue = struct {
         return true;
     }
 
-    /// Pass over every frame queued: the next one read is the next one queued, and its
-    /// number says how many went by.
+    /// Pass over every frame queued: the next one read is the next one queued, its number the
+    /// count of all queued before it.
     pub fn passOver(q: *Queue) void {
         q.tail = q.head;
     }
