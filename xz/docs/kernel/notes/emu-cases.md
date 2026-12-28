@@ -60,8 +60,8 @@ throwaway kernels of 11, 9 and 4 faults, v20261226-2, the cases the table then p
 kernel's faults together). One fault shows that the row's cases reach the file, not that they would
 find every fault in it: the outputs in the GPIO and pin controller rows (`leds`, `backlight`, `touch`, `power`), the
 graphics cores' supply (`pd`), the warm restarts of the watchdog's row and the three cases beside
-every row were added by reading, after it, and none has been shown to catch a fault of a row it was
-added to (`drivers.bound` caught the fuse words').
+every row were added by reading, after it; of these only `drivers.bound` has been shown to catch a
+fault of a row it was added to (the fuse words').
 
 | Row | The fault | Caught by |
 |---|---|---|

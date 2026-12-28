@@ -365,7 +365,7 @@ def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_
         assert groups(file) == wanted, file
     assert "power.switch-key" in changed.cases(["drivers/input/evdev.c"])[0] and "power.mute-warm" in changed.cases(["drivers/watchdog/imx2_wdt.c"])[0]
     # what the cases cannot show is said beside what they are run for
-    for file in ("drivers/power/reset/syscon-poweroff.c", "drivers/power/reset/reboot-mode.c"):
+    for file in ("drivers/power/reset/syscon-poweroff.c", "drivers/power/reset/reboot-mode.c", "drivers/power/reset/syscon-reboot-mode.c"):
         assert any(line.startswith(f"{file}: NOT COVERED by any case: ") for line in changed.cases([file])[1]), file
     assert not any("NOT COVERED" in line for line in changed.cases(["drivers/spi/spi-imx.c"])[1])
     # a name in a row that no case has would choose nothing in silence
