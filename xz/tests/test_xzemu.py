@@ -334,7 +334,7 @@ def test_a_guest_command_ends_with_its_status_its_limit_or_its_agents_silence(tm
     # a poll is the host's seconds whatever the machine's clock
     agent([(3, b"")])
     began = time.time()
-    assert m.sh("anything", timeout=1, poll=True) == (255, "")
+    assert m.sh("anything", timeout=0.1, host=1) == (255, "")
     assert 1 <= time.time() - began < 4  # not the machine's four seconds, on a host that may be loaded
     # the agent closing without an end, and nothing listening: 255 at once
     agent([(0, b"")])
@@ -521,6 +521,43 @@ def test_a_run_says_what_each_case_and_the_wait_for_a_machine_cost(tmp_path, mon
         cli.main(["key", "--changed", "main"])
 
 
+def test_a_run_says_why_a_machine_did_not_start_or_was_lost(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    starts = []
+
+    class Lost:
+        def __init__(self, *files):
+            self.proc, self.port, self.silence = SimpleNamespace(pid=1), 22, ""
+
+        def start(self, wait):
+            pass
+
+        def wait_agent(self):
+            up = starts.pop(0)
+            self.silence = "" if up else "the kernel panicked"
+            return up
+        reboot = wait_agent
+
+        def alive(self):
+            return True
+
+        def sh(self, cmd, timeout=60):
+            return 255, ""
+
+        def stop(self):
+            pass
+    monkeypatch.setattr(cli, "Machine", Lost)
+    monkeypatch.setattr(cli, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(cli, "built_from", lambda run: "a stand-in")
+    monkeypatch.setattr(cli.nand, "make", lambda image: None)
+    monkeypatch.setattr(cli, "run_case", lambda name, ctx: cli.report(name, True, "read", 0))
+    ctx = SimpleNamespace(variants={"utility": tmp_path}, emu=tmp_path, initrd=tmp_path, booted=lambda: None)
+    for starts[:], said in (([False], "FAIL a: the utility machine did not start: the kernel panicked"),
+                            ([True, False], "FAIL b: not run: the machine was lost by a case before it: the kernel panicked")):
+        results, _ = cli.run_boot("utility", ["a", "b"], ctx, 0)
+        assert len(results) == 2 and said in capsys.readouterr().out
+
+
 def test_a_key_is_a_trees_when_its_inputs_are(tmp_path):
     import subprocess
 
@@ -654,7 +691,7 @@ def test_every_wait_for_what_the_machine_does_ends_by_the_machines_clock(tmp_pat
     m.far = lambda label, prop: {prop: 9 if now[0] >= 20 else 1}
     assert m.far_reaches("mixer", "accepted", 9, timeout=3) == 9
     now[0] = 0.0
-    m.sh = lambda cmd, timeout=60, poll=False: (0 if now[0] >= 20 else 255, "")
+    m.sh = lambda cmd, timeout=60, host=None: (0 if now[0] >= 20 else 255, "")
     m.alive = lambda: True
     assert m.wait_agent(3) is True and not m.silence
     now[0] = 0.0
@@ -665,7 +702,7 @@ def test_every_wait_for_what_the_machine_does_ends_by_the_machines_clock(tmp_pat
     assert m.wait_agent(3) is False and now[0] < 1 and "ended" in m.silence
     # what a start and a reset take is within what they are given: a boot's 10 s, a panic's 10 s and more
     now[0], m.alive, m.console = 0.0, lambda: True, lambda: ""
-    m.sh = lambda cmd, timeout=60, poll=False: (0 if now[0] >= 150 else 255, "")
+    m.sh = lambda cmd, timeout=60, host=None: (0 if now[0] >= 150 else 255, "")
     assert m.wait_agent() is True
     now[0], m.resets = 0.0, lambda: now[0] >= 150
     m.qmp = type("Q", (), {"get": lambda *a: 15_000_000_000})()
@@ -716,37 +753,67 @@ def test_a_drain_waits_for_quiet_on_the_machines_clock(tmp_path, monkeypatch):
     assert 10 <= now[0] <= 12 and not m.heard["panel"]
 
 
-def test_a_try_at_a_starting_guest_grows_only_when_it_ran_out(tmp_path, monkeypatch):
-    m, now, _ = slow_machine(tmp_path, monkeypatch)
-    given = []
+@pytest.mark.parametrize("rate", [1, 10])
+def test_a_start_is_told_within_one_try_however_late_it_comes(tmp_path, monkeypatch, rate):
+    """A try made before the guest listens hangs to its end; one made after is answered at once.
+    A try is the longer of 5 s of the host's and 1 s of the machine's, on every start alike."""
+    m, now, _ = slow_machine(tmp_path, monkeypatch, rate)
+    m.alive, m.console = lambda: True, lambda: ""
 
-    def sh(cmd, timeout, poll):
-        given.append(timeout)
-        now[0] += timeout if len(given) > 2 else 0.1  # refused at once twice, then no answer
-        return 255, ""
-    m.sh = sh
-    asks = m.polls("true")
-    for _ in range(5):
-        asks()
-    assert given == [5, 5, 5, 7.5, 11.25]
+    class Agent:
+        """The guest's port, which the machine's process accepts from the first."""
+        def __init__(self):
+            self.up = now[0] >= at
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def settimeout(self, seconds):
+            self.seconds = seconds
+
+        def sendall(self, data):
+            pass
+
+        def recv(self, size):
+            if self.up:
+                return b"\0XZT:0\n"
+            now[0] += self.seconds
+            raise TimeoutError
+    monkeypatch.setattr(sys.modules["xzemu.machine"].socket, "create_connection", lambda *a, **k: Agent())
+    for at in (0, 10, 45, 59):
+        now[0] = 0.0
+        assert m.wait_agent(60) is True
+        assert at <= now[0] <= at + max(5, rate) + 1
 
 
 def test_a_limit_counts_the_machines_seconds_from_when_it_runs(tmp_path, monkeypatch):
     m, now, _ = slow_machine(tmp_path, monkeypatch)
 
-    def ended_at(limit, stopped):
+    def ended_at(limit, stopped, host=None):
         now[0] = 0.0
         m.status = lambda: "paused" if stopped(now[0]) else "running"
-        over = m.limit(limit)
+        over = m.limit(limit, host)
         while not over():
             now[0] += 0.5
         return now[0]
     # paused as it began and running from the host's 2nd second: 3 s of its clock from there
     assert 32 <= ended_at(3, lambda at: at < 2) <= 33
-    # paused for a moment after the host's seconds are up: no end
+    # paused for a moment, after the host's seconds are up or across their end: no end
     assert 30 <= ended_at(3, lambda at: 5 <= at < 6) <= 31
-    # stopped for good on the way: the limit's seconds of the host's from then
+    assert 30 <= ended_at(3, lambda at: 2 <= at < 4) <= 31
+    # stopped for good on the way: the limit's seconds of the host's from when that is seen
     assert 12.5 <= ended_at(3, lambda at: at >= 10) <= 13.5
+    assert 5 <= ended_at(3, lambda at: at >= 2) <= 6.5
+    # paused twice, each time for less than those
+    assert 30 <= ended_at(3, lambda at: 4 <= at < 6 or 8 <= at < 10) <= 31
+    # a try's few of the machine's, and never fewer of the host's than it was given
+    assert ended_at(0.1, lambda at: at < 2, host=5) == 5
+    assert 30 <= ended_at(3, lambda at: False, host=1) <= 31
+    # and stopped from the first: those seconds alone
+    assert 3 <= ended_at(3, lambda at: True) <= 3.5
 
 
 def test_the_cases_own_loops_end_by_the_machines_clock(tmp_path, monkeypatch):
@@ -760,14 +827,20 @@ def test_the_cases_own_loops_end_by_the_machines_clock(tmp_path, monkeypatch):
     assert soc.settle(m, lambda c: c == "on", 3) == "on"
     now[0] = 0.0
     assert soc.settle(m, lambda c: False, 3) == "on" and 30 <= now[0] <= 34
+    # the graphics counts, which stand still only after 2 s of the machine's
+    now[0] = 0.0
+    monkeypatch.setattr(soc, "use", lambda *a: None)
+    monkeypatch.setattr(soc, "gpc", lambda m: {"pu-on": int(min(now[0], 20)), "pu-off": 20})
+    m.out = lambda cmd: "suspended"
+    assert soc.resting(ctx) == ({"pu-on": 20, "pu-off": 20}, 0)
     # a node there, one gone, and a guest that never says
     key = {"event2": ([1 << devices.KEY_A], 0, "")}
     is_key = lambda caps: bool(caps)  # noqa: E731
     now[0] = 0.0
-    monkeypatch.setattr(devices, "input_nodes", lambda ctx: late({n: v[0] for n, v in key.items()} and {"event2": key["event2"]}, {}))
+    monkeypatch.setattr(devices, "input_nodes", lambda ctx: late(key, {}))
     assert devices.wait_node(ctx, is_key, seconds=3) == "event2"
     now[0] = 0.0
-    monkeypatch.setattr(devices, "input_nodes", lambda ctx: late({}, {"event2": key["event2"]}))
+    monkeypatch.setattr(devices, "input_nodes", lambda ctx: late({}, key))
     assert devices.wait_node(ctx, is_key, present=False, seconds=3) is None and now[0] >= 20
     monkeypatch.setattr(devices, "input_nodes", lambda ctx: None)
     assert devices.wait_node(ctx, is_key, present=False, seconds=3) == "?"
@@ -787,5 +860,5 @@ def test_no_case_ends_a_wait_by_the_hosts_clock():
     for file in sorted(Path(cases.__file__).parent.glob("*.py")):
         for number, line in enumerate(file.read_text().splitlines(), 1):
             # a pause between two askings is all the cases have of the host's; nor a try's or a limit's host seconds
-            other = re.findall(r"(?<![.\w])time\.(?!sleep\()\w+|from time|import datetime|poll=|limit\([^)]*,", line)
+            other = re.findall(r"(?<![.\w])time\.(?!sleep\()\w+|from time|import datetime|host=|limit\([^)]*,", line)
             assert not other, f"{file.name}:{number}: {line.strip()}"

@@ -101,9 +101,11 @@ class Qmp:
             self.s.close()
 
 
-BOOT_S = 60    # the machine's seconds a start may take until the guest's agent answers: some 3 as measured
+BOOT_S = 60    # the machine's seconds a start may take until the guest's agent answers: some 3 of its uptime as read then
 RESET_S = 60   # and those to a reset that is on its way: the longest awaited is a panic's, 10 s after it
 HUNG_S = 300   # the host's seconds after which a machine that did not do what was awaited is taken for hung
+TRY_S = 1      # the machine's seconds a try at a guest that may be starting has for its answer,
+TRY_HOST_S = 5   # and the host's it has at the least
 
 
 class Machine:
@@ -123,6 +125,7 @@ class Machine:
         # start is known only by its place in the stream, never by where a forgetting landed
         self.dropped = {}
         self.hearing = threading.Condition()
+        self.silence = ""  # why the last wait for a start ended without one
 
     # ---- life ----
     def argv(self, wait):
@@ -186,15 +189,16 @@ class Machine:
                 self.proc.wait()
 
     # ---- the guest ----
-    def limit(self, seconds, poll=False):
+    def limit(self, seconds, host=None):
         """A limit of `seconds` on something the guest does, as a question to ask while waiting:
-        is it over? The seconds are the machine's while its clock moves (what the guest does takes
-        the machine's time, and a counted machine under a loaded host runs at a fraction of the
-        host's), never fewer than the host's; and the host's alone for a poll (a try that is made
-        again) and for a machine that has no clock to read, stopped or without a monitor. One that
-        stops during the wait is given `seconds` of the host's from then, and one whose clock
-        stands HUNG_S of them. The machine's seconds are from a reading of its clock, which may be behind:
-        the limit is the seconds less that reading's lag, so a limit is not a measure."""
+        is it over? The seconds are the machine's (what the guest does takes the machine's time,
+        and a counted machine under a loaded host runs at a fraction of the host's), and never
+        fewer than `host` of the host's, `seconds` unless given. A machine that has no clock to
+        read, stopped or without a monitor, has `host` of the host's from when that was seen; one
+        whose clock stands has HUNG_S of them. The machine's seconds are from a reading of its
+        clock, which may be behind: the limit is the seconds less that reading's lag, so a limit
+        is not a measure."""
+        host = seconds if host is None else host
         began = time.time()
 
         def clock():
@@ -204,23 +208,22 @@ class Machine:
             except (OSError, RuntimeError, EOFError, ValueError):
                 pass  # the monitor gone or closing: no clock to go by
             return None
-        first = None if poll else clock()
-        last, read = [first, began], began
+        first = clock()
+        last, gone = [first, began], began if first is None else None
 
         def over():
-            nonlocal first, read
+            nonlocal first, gone
             now = time.time()
-            if first is None and not poll:
-                # stopped when the wait began: the machine's seconds count once it runs
-                first = clock()
-                last[:] = first, now
-                read = now if first is not None else read
-            if now - began < seconds:
+            if first is not None and now - began < host:
                 return False
-            at = None if first is None else clock()
+            at = clock()
             if at is None:
-                return now - read >= seconds
-            read = now
+                gone = now if gone is None else gone
+                return now - gone >= host
+            gone = None
+            if first is None:  # stopped when the wait began: the machine's seconds count once it runs
+                first = at
+                last[:] = at, now
             if at > last[0]:
                 last[:] = at, now
             return at - first >= seconds or now - last[1] > HUNG_S
@@ -238,17 +241,16 @@ class Machine:
                 return got
             time.sleep(pause)
 
-    def sh(self, cmd, timeout=60, poll=False):
+    def sh(self, cmd, timeout=60, host=None):
         """Run `cmd` under the guest's /bin/sh: (exit status, what it wrote). Status 255 and
-        what came when the agent could not be reached or did not finish in `timeout` (`limit`:
-        the machine's seconds while its clock moves; the host's for a `poll`, a try made again
-        by a loop that has its own end)."""
+        what came when the agent could not be reached or did not finish in `timeout` (a `limit`,
+        with its `host`)."""
         try:
             with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
                 s.settimeout(0.5)
                 s.sendall(cmd.encode() + b"\n")
                 data = b""
-                over = self.limit(timeout, poll)
+                over = self.limit(timeout, host)
                 while not over():
                     try:
                         chunk = s.recv(65536)
@@ -269,39 +271,26 @@ class Machine:
     def out(self, cmd, timeout=60):
         return self.sh(cmd, timeout)[1]
 
-    def polls(self, cmd):
-        """A try at `cmd` for a guest that may be stopped or starting, to be made again and
-        again: `sh`'s answer. A try has 5 s of the host's, for its connection may have been cut
-        by a reset, and half as much again after each that ran out, for the host may be slow."""
-        seconds = 5
-
-        def ask():
-            nonlocal seconds
-            began = time.time()
-            got = self.sh(cmd, timeout=seconds, poll=True)
-            if got[0] == 255 and time.time() - began >= 0.9 * seconds:
-                seconds = min(seconds * 1.5, HUNG_S)
-            return got
-        return ask
-
-    def wait_agent(self, seconds=BOOT_S):
-        """Wait, at most `seconds` (a `limit`), until the guest's agent answers: whether it did. No
-        longer once the machine's process has ended or its kernel has panicked: `silence` says
-        which."""
-        panics, answers = self.panics(), self.polls("true")
+    def wait_agent(self, seconds=BOOT_S, cmd="true", says=""):
+        """Wait, at most `seconds` (a `limit`), for a start: until the guest's agent answers `cmd`
+        with `says`. Whether it did. No longer once the machine's process has ended or its kernel
+        has panicked: `silence` says which. Each try has TRY_S, for its connection may have been
+        cut by a reset or made before anything listened: a longer one would tell of the start
+        late, a shorter one of the host's alone be no time at all to a slow machine."""
+        panics = self.panics()
         self.silence = f"the agent did not answer within {seconds} s of the machine's clock, or that clock stood"
 
         def ended():
             if not self.alive():
                 self.silence = f"the machine's process ended: {self.stderr_text() or 'it said nothing'}"
-            elif answers()[0] == 0:
+            elif self.sh(cmd, TRY_S, TRY_HOST_S) == (0, says):
                 self.silence = ""
             elif self.panics() > panics:
                 self.silence = "the kernel panicked"
             else:
                 return False
             return True
-        return self.until(ended, seconds, 1) and not self.silence
+        return self.until(ended, seconds, 0.5) and not self.silence
 
     def panics(self):
         return self.console().count("Kernel panic")

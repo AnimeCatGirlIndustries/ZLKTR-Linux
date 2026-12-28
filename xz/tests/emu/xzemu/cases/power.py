@@ -3,7 +3,6 @@
 and the outputs call. The power-off cases come last (resets.py): they stop the machine."""
 import re
 
-from ..machine import BOOT_S
 from . import case
 from .links import Background, at_rest, facts, first_records, power_reply, rebind, stamp
 
@@ -78,8 +77,7 @@ def switched_on_again(ctx):
     if m.sh(f"touch {MARK}", timeout=10)[0] != 0:
         return False
     m.send("power", power_reply(ctx, on=True))
-    asks = m.polls(f"[ -e {MARK} ] && echo same || echo new")
-    again = m.until(lambda: asks() == (0, "new"), BOOT_S, 0.5)
+    again = m.wait_agent(cmd=f"[ -e {MARK} ] && echo same || echo new", says="new")
     if again:
         ctx.booted()
     return again

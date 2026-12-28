@@ -169,7 +169,7 @@ def run_boot(boot, names, ctx, wait):
         done = {r[0] for r in results}
         for name in names:
             if name not in done:
-                results.append(report(name, False, "not run: the machine was lost by a case before it", 0))
+                results.append(report(name, False, f"not run: the machine was lost by a case before it: {m.silence or 'its process ended'}", 0))
         ok = all(r[1] for r in results)
         return results, waited
     finally:
