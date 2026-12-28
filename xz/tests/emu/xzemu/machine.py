@@ -276,7 +276,8 @@ class Machine:
         with `says`. Whether it did. No longer once the machine's process has ended or its kernel
         has panicked: `silence` says which. Each try has TRY_S, for its connection may have been
         cut by a reset or made before anything listened: a longer one would tell of the start
-        late, a shorter one of the host's alone be no time at all to a slow machine."""
+        late, a shorter one of the host's alone be no time at all to a slow machine. A clock that
+        stands is told after twice HUNG_S: a try's, and the last asking's."""
         panics = self.panics()
         self.silence = f"the agent did not answer within {seconds} s of the machine's clock, or that clock stood"
 

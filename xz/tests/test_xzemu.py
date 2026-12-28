@@ -331,7 +331,7 @@ def test_a_guest_command_ends_with_its_status_its_limit_or_its_agents_silence(tm
     m.clock = lambda: (time.time() - began) / 4
     agent([(2.5, b"late\n\x00XZT:0\n")])
     assert m.sh("anything", timeout=1) == (0, "late")
-    # a poll is the host's seconds whatever the machine's clock
+    # never fewer of the host's seconds than `host`, whatever the machine's clock
     agent([(3, b"")])
     began = time.time()
     assert m.sh("anything", timeout=0.1, host=1) == (255, "")
@@ -556,6 +556,17 @@ def test_a_run_says_why_a_machine_did_not_start_or_was_lost(tmp_path, monkeypatc
                             ([True, False], "FAIL b: not run: the machine was lost by a case before it: the kernel panicked")):
         results, _ = cli.run_boot("utility", ["a", "b"], ctx, 0)
         assert len(results) == 2 and said in capsys.readouterr().out
+    # its process gone in a case, after a start that failed for another reason in an earlier one
+    starts[:] = [True]
+    monkeypatch.setattr(Lost, "alive", lambda m: False)
+    monkeypatch.setattr(Lost, "stderr_text", lambda m: "killed", raising=False)
+
+    def left_silent(name, ctx):
+        ctx.machine.silence = "the agent did not answer"
+        return cli.report(name, True, "read", 0)
+    monkeypatch.setattr(cli, "run_case", left_silent)
+    cli.run_boot("utility", ["a", "b"], ctx, 0)
+    assert "a case before it: its process ended: killed" in capsys.readouterr().out
 
 
 def test_a_key_is_a_trees_when_its_inputs_are(tmp_path):
@@ -753,17 +764,18 @@ def test_a_drain_waits_for_quiet_on_the_machines_clock(tmp_path, monkeypatch):
     assert 10 <= now[0] <= 12 and not m.heard["panel"]
 
 
-@pytest.mark.parametrize("rate", [1, 10])
-def test_a_start_is_told_within_one_try_however_late_it_comes(tmp_path, monkeypatch, rate):
-    """A try made before the guest listens hangs to its end; one made after is answered at once.
-    A try is the longer of 5 s of the host's and 1 s of the machine's, on every start alike."""
+@pytest.mark.parametrize("rate, takes", [(1, 0), (10, 0), (1, 4), (10, 8)])
+def test_a_start_is_told_within_one_try_however_late_it_comes(tmp_path, monkeypatch, rate, takes):
+    """A try made before the guest listens hangs to its end; one made after is answered in
+    `takes` of the host's seconds. A try is the longer of 5 s of the host's and 1 s of the
+    machine's, on every start alike: long enough for either answer, and no longer."""
     m, now, _ = slow_machine(tmp_path, monkeypatch, rate)
     m.alive, m.console = lambda: True, lambda: ""
 
     class Agent:
         """The guest's port, which the machine's process accepts from the first."""
         def __init__(self):
-            self.up = now[0] >= at
+            self.answers = now[0] + takes if now[0] >= at else float("inf")
 
         def __enter__(self):
             return self
@@ -778,7 +790,8 @@ def test_a_start_is_told_within_one_try_however_late_it_comes(tmp_path, monkeypa
             pass
 
         def recv(self, size):
-            if self.up:
+            if self.answers <= now[0] + self.seconds:
+                now[0] = max(now[0], self.answers)
                 return b"\0XZT:0\n"
             now[0] += self.seconds
             raise TimeoutError
@@ -786,7 +799,21 @@ def test_a_start_is_told_within_one_try_however_late_it_comes(tmp_path, monkeypa
     for at in (0, 10, 45, 59):
         now[0] = 0.0
         assert m.wait_agent(60) is True
-        assert at <= now[0] <= at + max(5, rate) + 1
+        assert at + takes <= now[0] <= at + takes + max(5, rate) + 1
+
+
+def test_the_switch_back_on_waits_for_the_new_boot(tmp_path, monkeypatch):
+    """The boot about to end still answers, and answers that it is the same."""
+    from types import SimpleNamespace
+
+    from xzemu.cases import power
+    m, now, _ = slow_machine(tmp_path, monkeypatch)
+    m.alive, m.console, m.send = lambda: True, lambda: "", lambda *a: None
+    m.sh = lambda cmd, timeout=60, host=None: (0, "" if cmd.startswith("touch") else "new" if now[0] >= 20 else "same")
+    monkeypatch.setattr(power, "power_reply", lambda ctx, on: b"")
+    booted = []
+    assert power.switched_on_again(SimpleNamespace(m=m, booted=lambda: booted.append(now[0]))) is True
+    assert 20 <= booted[0] <= 21
 
 
 def test_a_limit_counts_the_machines_seconds_from_when_it_runs(tmp_path, monkeypatch):
