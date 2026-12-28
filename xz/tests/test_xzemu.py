@@ -723,19 +723,19 @@ def test_every_wait_for_what_the_machine_does_ends_by_the_machines_clock(tmp_pat
     now[0] = 0.0
     m.resets, m.qmp = (lambda: 1 if now[0] >= 20 else 0), type("Q", (), {"get": lambda *a: 2_000_000_000})()
     assert m.wait_reset(0, seconds=3) == 2.0
-    for take, got in ((lambda: m.recv("power", 4, timeout=3), b"abcd"),
-                      (lambda: m.find_transfer("power", 4, lambda t: t == b"abcd", timeout=3), (b"", b"abcd")),
-                      (lambda: m.recv_transfers("power", 4, 1, timeout=3), b"abcd")):
-        now[0], heard[20.0] = 0.0, ("power", b"abcd")
-        m.forget("power")
-        m.dropped["power"] = 0
+    for take, got in ((lambda: m.recv("erp", 4, timeout=3), b"abcd"),
+                      (lambda: m.find_transfer("erp", 4, lambda t: t == b"abcd", timeout=3), (b"", b"abcd")),
+                      (lambda: m.recv_transfers("erp", 4, 1, timeout=3), b"abcd")):
+        now[0], heard[20.0] = 0.0, ("erp", b"abcd")
+        m.forget("erp")
+        m.dropped["erp"] = 0
         assert take() == got
 
     # and what never comes is given up after 3 s of the machine's, not waited for without end
-    for take, got in ((lambda: m.until(lambda: "", 3), ""), (lambda: m.recv("power", 4, timeout=3), b""),
-                      (lambda: m.find_transfer("power", 4, lambda t: True, timeout=3), (None, None))):
+    for take, got in ((lambda: m.until(lambda: "", 3), ""), (lambda: m.recv("erp", 4, timeout=3), b""),
+                      (lambda: m.find_transfer("erp", 4, lambda t: True, timeout=3), (None, None))):
         now[0] = 0.0
-        m.forget("power")
+        m.forget("erp")
         assert take() == got
         assert 30 <= now[0] <= 32
 
