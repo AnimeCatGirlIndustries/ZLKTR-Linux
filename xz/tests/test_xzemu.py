@@ -379,6 +379,10 @@ def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_
             "drivers/watchdog/imx2_wdt.c": {"wdt", "panic", "power", "ramoops"}}.items():
         assert groups(file) == wanted, file
     assert "power.switch-key" in changed.cases(["drivers/input/evdev.c"])[0] and "power.mute-warm" in changed.cases(["drivers/watchdog/imx2_wdt.c"])[0]
+    # what the cases cannot show is said beside what they are run for
+    for file in ("drivers/power/reset/syscon-poweroff.c", "drivers/power/reset/reboot-mode.c"):
+        assert any(line.startswith(f"{file}: NOT COVERED by any case: ") for line in changed.cases([file])[1]), file
+    assert not any("NOT COVERED" in line for line in changed.cases(["drivers/spi/spi-imx.c"])[1])
     # a name in a row that no case has would choose nothing in silence
     for prefix, row in changed.ROWS + (("every driver", changed.EVERY_DRIVER),):
         for name in row:
@@ -572,3 +576,10 @@ def test_every_file_our_tree_changes_is_placed(monkeypatch, capsys):
     assert changed.main() == 0
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
     assert changed.main() == 1  # a list that could not be read is no pass
+
+
+def test_the_pmics_rails_are_read_from_its_registers_by_the_data_sheets_bits():
+    from xzemu.cases.build import pf0100_on
+    # VGEN5 on; VGEN1 with only its standby bit, VGEN2 absent as a register that could not be read is
+    listing = "66: 08\n6a: 10\n6b: 06\n6c: 20\n6d: XX\n6e: 00\n6f: 00\n70: 1a\n71: 0f\n"
+    assert pf0100_on(listing) == {"swbst": True, "vrefddr": True, "vgen1": False, "vgen3": False, "vgen4": False, "vgen5": True, "vgen6": False}

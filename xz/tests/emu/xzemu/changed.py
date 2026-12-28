@@ -38,6 +38,11 @@ ROWS = (
     ("drivers/power/reset/", ("wdt", "panic", "power", "ramoops")),
     ("fs/pstore/", ("panic", "ramoops")),
 )
+# files whose own work no case shows, whatever their row runs, and why
+UNCOVERED = {
+    "drivers/power/reset/syscon-poweroff.c": "the power controller cuts the supply, so the machine goes off without it",
+    "drivers/power/reset/reboot-mode.c": "only the recovery tree has it, and no case restarts into a mode",
+}
 # no machine: the host's tests and lint have these, or nothing does
 NONE = ("xz/.gitignore", "xz/docs/", "xz/src/", "xz/tests/", "xz/README.md", "xz/pyproject.toml", "xz/uv.lock", ".github/", ".gitignore", "AGENTS.md", "CLAUDE.md", "README.md")
 # reaches further than its name says
@@ -133,6 +138,8 @@ def cases(changed):
             if any(fits(p, file) for p, _ in ROWS):
                 beside = True
             why.append(f"{file}: {' '.join(wanted) if len(wanted) < 6 else f'{len(wanted)} cases'} ({reason})" if wanted else f"{file}: no machine ({reason})")
+        if file in UNCOVERED:
+            why.append(f"{file}: NOT COVERED by any case: {UNCOVERED[file]}")
     if beside:
         picked |= set(EVERY_DRIVER)
         why.append(f"beside every driver's change: {' '.join(EVERY_DRIVER)}")

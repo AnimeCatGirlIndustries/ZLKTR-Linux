@@ -81,7 +81,7 @@ cores' supply (`pd`) and the warm restarts of the watchdog's row were added by r
 | `drivers/watchdog/` | three times the period | `wdt.reset` |
 | `fs/pstore/` | a panic's record written empty | `panic.restart` |
 | `drivers/regulator/` | the LDOs' enable bit wrong | **nothing**: `pmic.unused-off` reads the driver's own word for a rail, which is wrong with it. To be read from the PMIC's registers |
-| `drivers/power/reset/` | the SoC's own power-off does nothing | **nothing**: the power controller cuts the supply, on the deck too, so nothing here depends on that driver (`ramoops.console`, which the row picks, was not run on this kernel). `reboot-mode.c`, which this fork changes and the recovery tree uses, has no case |
+| `drivers/power/reset/` | the SoC's own power-off does nothing | **nothing**: the power controller cuts the supply, on the deck too, so nothing here depends on that driver (`ramoops.console`, which the row picks, was not run on this kernel). `reboot-mode.c`, which this fork changes and the recovery tree uses, has no case. Neither is covered by any emulator case, and a run for a change to them says so |
 | `drivers/spi/`, `drivers/dma/`, `drivers/usb/` | built, not run | not known: to be run when the emulator has four places |
 
 A case's line ends with its host seconds, and the line of counts with the seconds it waited for a
@@ -145,7 +145,7 @@ both.
 | `boot.log-clean` | no kernel line at warning level or above, except those listed with why (`kernel.log-warnings`); listed: the bad block the cases' image marks |
 | `drivers.bound` | every device the emulator tree enables is bound, except those listed with why |
 | `pmic.binds` | the PF0100 driver binds and a regulator of its device is registered for every rail the tree names |
-| `pmic.unused-off` | after the regulator core's sweep (30 s after start) a rail the tree keeps (`regulator-always-on`) is on and a rail it does not keep is off, wherever the driver can switch it: the rails that feed nothing on the board are not left running |
+| `pmic.unused-off` | after the regulator core's sweep (30 s after start) a rail the tree keeps (`regulator-always-on`) is on and a rail it does not keep is off, wherever the driver can switch it: the rails that feed nothing on the board are not left running. By the driver's word and by the PF0100's own registers and its data sheet's bits (`PF0100_ON`), read past the driver's cache. xz-emu's PF0100 starts with every rail off and the unit's does not, so here the rails that are off were never on: only the kept ones show the driver switching |
 | `pads.as-tree` | every pad of a pin group the running tree applies (a pinctrl-0 of an enabled device, the pad controller's own hogs included) is set as the group says, its mux, daisy input and pad control read back from the machine's IOMUXC (xz-emu v20261205-12 on) |
 | `gpio.names` | every line the tree names (`gpio-line-names`) carries that name in the kernel, on that bank and at that offset (read through the GPIO character device) |
 
