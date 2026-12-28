@@ -176,12 +176,9 @@ def build_line(out, variants, build_key, digest, mounts, command, has=None):
     left is removed, then the build's own is started by name. It has an init that passes a
     signal to every process in it, so an interrupt that ends `docker run` ends the build (an
     init that signals the shell alone leaves make compiling: seen, 2026-12-25); its id is
-    left in this xzk's staging directory. Under the umbrella's tools/wide it carries that
-    wrapper's label ($ZLKTR_WIDE), by which it is paused for a timed run."""
+    left in this xzk's staging directory."""
     run = ['--rm', '--init', '-e', 'TINI_KILL_PROCESS_GROUP=1', '--name', CONTAINER, '--cidfile', str(staged() / 'cid'),
            *processors(has)]
-    if os.environ.get('ZLKTR_WIDE'):
-        run += ['--label', f"zlktr.wide={os.environ['ZLKTR_WIDE']}"]
     for mount in [f'{out}:/out', *mounts]:
         run += ['-v', mount]
     run += ['-e', f'VARIANTS={" ".join(variants)}', '-e', 'OUT=/out', '-e', 'KOBJ=/kobj', digest, *command]
