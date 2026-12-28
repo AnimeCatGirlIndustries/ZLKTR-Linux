@@ -119,6 +119,7 @@ class Machine:
         self.proc = None
         self.qmp = None
         self.socks = {}
+        self.sent = {}  # label: the replies sent to its model since the machine's start
         self.heard = {}
         # how many bytes of each socket's stream have been dropped from the front of what is
         # kept: a socket is a stream of whole transfers with no marks between them, so a transfer's
@@ -438,8 +439,9 @@ class Machine:
 
     def send(self, label, data):
         """A whole reply for a microcontroller's model, which stands as its inputs: the model
-        answers with them in its own reply from then on. Never part of one."""
+        answers with them in its own reply from then on. Never part of one, nor two."""
         self.socks[label].sendall(data)
+        self.sent[label] = self.sent.get(label, 0) + 1
 
     def far(self, label, *props):
         """A microcontroller's model as the monitor shows it, by the named properties:

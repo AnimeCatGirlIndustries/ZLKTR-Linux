@@ -950,3 +950,28 @@ def test_a_guests_program_that_ends_without_asking_is_said_and_a_reset_is_not_an
         bg.done()
     assert m.words["done"] == 0
     m.let.set()
+
+
+def test_a_reply_is_carried_once_the_link_has_had_every_one_sent(monkeypatch):
+    from xzemu.cases import links
+    asked, reach = [], [3, 3]
+    m = types.SimpleNamespace(sent={"jog-l": 2})
+    m.send = lambda label, _data: m.sent.update({label: m.sent[label] + 1})
+    m.far_reaches = lambda label, prop, n, timeout: asked.append((label, prop, n)) or reach.pop(0)
+    monkeypatch.setattr(links, "on_wire", lambda _ctx, _label, reply: reply)
+    for went in (True, False):  # the third of three, then not the fourth
+        assert links.carried(types.SimpleNamespace(m=m), "jog-l", b"") is went
+    assert asked == [("jog-l", "carried", 3), ("jog-l", "carried", 4)]
+
+
+def test_the_next_asker_waits_for_one_left_by_a_case_that_failed():
+    from xzemu.cases.links import Asking
+    ctx = types.SimpleNamespace(m=Asked())
+    left = Asking(ctx, "1")
+    left.asked()  # and the case fails here, unanswered
+    threading.Timer(0.2, ctx.m.let.set).start()  # it gives up
+    bg = Asking(ctx, "1")
+    assert not left.t.is_alive() and bg.number == 1
+    bg.asked()
+    bg.done()
+    assert bg.join() == (0, "ended") and ctx.m.words["done"] == 2

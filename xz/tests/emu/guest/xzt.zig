@@ -13,7 +13,8 @@
 //!                                         "writable" or "full" as poll says after it
 //!   xzt link asked LABEL                  the node's records, as `read` prints them, up to
 //!                                         the first frame; then asks, and once answered
-//!                                         reads on until 200 ms bring none: "end N"
+//!                                         reads on until 200 ms bring none, or the 64th:
+//!                                         "end N"
 //!   xzt link wait LABEL MS|asked          the state record every open begins with and what
 //!                                         else arrives in 200 ms (the reply standing), then
 //!                                         poll for a record: "readable" or "timeout"
@@ -49,13 +50,16 @@
 //!   xzt ask                               asks the case to act and returns once it has: the
 //!                                         machine's two words, asked and done (xz-emu's
 //!                                         interface, "acknowledgement"). Nothing is printed
-//!                                         but why it was not answered. One asker at a time
+//!                                         but why it was not answered, in 60 s. One asker at
+//!                                         a time. On anything but the emulated machine it is
+//!                                         refused and the words are not touched
 //!   xzt midi PATH N                       N bytes from a raw MIDI node, asked for once its
 //!                                         input runs (the kernel starts it at the first read
 //!                                         or poll, not at the open): "HEX"
-//!   xzt input PATH asked N                an input device's events, as below: N times, asks
-//!                                         and reads until a key has come and a second more
-//!                                         is quiet
+//!   xzt input PATH asked N QUIET_MS       an input device's events, as below: N times, asks
+//!                                         and reads until a key has come and QUIET_MS more
+//!                                         brought none, three times that at the most; no key
+//!                                         in 60 s ends it with 1
 //!   xzt input PATH MS COUNT               an input device's events: "TYPE CODE VALUE" each,
 //!                                         after "listening" once it is open; for MS, or until
 //!                                         the device is gone, or until COUNT
@@ -70,7 +74,7 @@
 //!   xzt ubi write VOL OFFSET HEXBYTE LEN  LEN bytes of one value at OFFSET, by pwrite
 //!   xzt sleeps CPU PRIO COUNT MS          COUNT sleeps of MS, pinned and SCHED_FIFO:
 //!                                         "pinned P fifo F count N median_us M worst_us W over10ms K"
-//!   xzt drm CARD HOLD_MS|asked FLIPS          the first connected connector's preferred mode on the
+//!   xzt drm CARD HOLD_MS|asked FLIPS    the first connected connector's preferred mode on the
 //!                                         first CRTC, from a dumb buffer of a known picture
 //!                                         (pixel x, y: x & 255 red, y & 255 green, 0x40 blue),
 //!                                         held HOLD_MS (asked: asks, and holds until
@@ -445,7 +449,8 @@ fn linkAsked(label: [*:0]const u8) u8 {
     var r: [HEADER + 512]u8 = undefined;
     var total: u32 = 0;
     var answered = false;
-    while (true) {
+    // a device that never falls quiet, or brings no frame, ends here
+    while (total < 64) {
         var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
         if (C.poll(&p, 1, if (answered) 200 else answer_ms) <= 0) break;
         const got = C.read(fd, &r, r.len);
@@ -711,6 +716,8 @@ const input_quiet_ms = 1000;
 /// machine sets `done` to it once it has acted. The machine drops any other write.
 const Ack = extern struct { asked: u32, done: u32 };
 const ack_at = 0x02301000;
+/// The only machine that has them: on the unit nobody knows what an access there does.
+const ack_model = "Pioneer DJ XDJ-XZ (QEMU xdj-xz)";
 /// How long a case may take to answer, and an event it has already made to come: a bound on a
 /// case that is gone, in the guest's time.
 const answer_ms = 60_000;
@@ -719,6 +726,14 @@ var ack_words: ?*volatile Ack = null;
 /// Asks: the request's number, or null, said why, where the machine has no acknowledgement.
 fn ask() ?u32 {
     const words = ack_words orelse blk: {
+        var model: [64]u8 = undefined;
+        const at = C.open("/proc/device-tree/model", O_RDONLY | O_CLOEXEC);
+        const len = if (at < 0) 0 else C.read(at, &model, model.len);
+        if (at >= 0) _ = C.close(at);
+        if (len <= 0 or !std.mem.eql(u8, std.mem.trimEnd(u8, model[0..@intCast(len)], "\x00"), ack_model)) {
+            _ = fail("not the emulated machine: it has no acknowledgement to ask by", .{});
+            return null;
+        }
         const mem = C.open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
         const page = if (mem < 0) std.math.maxInt(usize) else C.mmap(null, 4096, 3, 1, mem, ack_at); // PROT_READ|WRITE, MAP_SHARED
         if (page == std.math.maxInt(usize)) {
@@ -731,7 +746,7 @@ fn ask() ?u32 {
     const n = words.asked + 1;
     words.asked = n;
     if (words.asked == n) return n;
-    _ = fail("the machine took no request {d}", .{n});
+    _ = fail("this emulator has no acknowledgement: asked reads {d} after a write of {d}", .{ words.asked, n });
     return null;
 }
 
@@ -768,7 +783,7 @@ fn midi(path: [*:0]const u8, want: usize) u8 {
     return 0;
 }
 
-fn inputAsked(path: [*:0]const u8, asks: u32) u8 {
+fn inputAsked(path: [*:0]const u8, asks: u32, quiet_ms: i64) u8 {
     const fd = C.open(path, O_RDONLY | O_NONBLOCK);
     if (fd < 0) return fail("open {s}", .{errName(errno())});
     say("listening\n", .{});
@@ -776,6 +791,7 @@ fn inputAsked(path: [*:0]const u8, asks: u32) u8 {
     for (0..asks) |_| {
         if (!answer(ask() orelse return 1)) return 1;
         var deadline = now() + answer_ms * 1_000_000;
+        var last: ?i64 = null; // however many keys follow the first
         while (now() < deadline) {
             var p = [1]PollFd{.{ .fd = fd, .events = POLLIN, .revents = 0 }};
             if (C.poll(&p, 1, @intCast(@divTrunc(deadline - now(), 1_000_000) + 1)) <= 0) continue;
@@ -783,10 +799,13 @@ fn inputAsked(path: [*:0]const u8, asks: u32) u8 {
                 const kind = le(u16, e[8..]);
                 const value = le(i32, e[12..]);
                 say("{d} {d} {d}\n", .{ kind, le(u16, e[10..]), value });
-                if (kind == EV_KEY and value != KEY_REPEAT) deadline = now() + input_quiet_ms * 1_000_000;
+                if (kind != EV_KEY or value == KEY_REPEAT) continue;
+                last = last orelse now() + 3 * quiet_ms * 1_000_000;
+                deadline = @min(now() + quiet_ms * 1_000_000, last.?);
             }
             if (p[0].revents & POLLHUP != 0) return fail("the device is gone", .{});
         }
+        if (last == null) return fail("no key in {d} s", .{answer_ms / 1000});
     }
     flush();
     return 0;
@@ -1495,7 +1514,8 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "uevents") and rest.len == 2) return uevents(num(i64, rest[0]), rest[1]);
     if (eql(verb, "ask") and rest.len == 0) return if (answer(ask() orelse return 1)) 0 else 1;
     if (eql(verb, "midi") and rest.len == 2) return midi(rest[0], num(usize, rest[1]));
-    if (eql(verb, "input") and rest.len == 3) return if (eql(rest[1], "asked")) inputAsked(rest[0], num(u32, rest[2])) else input(rest[0], num(i64, rest[1]), num(u32, rest[2]));
+    if (eql(verb, "input") and rest.len == 4 and eql(rest[1], "asked")) return inputAsked(rest[0], num(u32, rest[2]), num(i64, rest[3]));
+    if (eql(verb, "input") and rest.len == 3) return input(rest[0], num(i64, rest[1]), num(u32, rest[2]));
     if (eql(verb, "spi") and rest.len == 3) return spi(rest[0], num(u32, rest[1]), rest[2]);
     if (eql(verb, "ubi")) return ubi(rest);
     if (eql(verb, "sleeps") and rest.len == 4) return sleeps(num(u8, rest[0]), num(c_int, rest[1]), num(usize, rest[2]), num(i64, rest[3]));

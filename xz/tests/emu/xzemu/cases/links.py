@@ -210,10 +210,16 @@ class Background:
 class Asking(Background):
     """A guest command that asks the case to act and waits for its answer (`xzt ask` and the
     verbs' `asked`): `asked` returns once it has, the case acts, `done` lets it go on. The
-    guest's part is then ordered by what the case did and not by a time it was given."""
+    guest's part is then ordered by what the case did and not by a time it was given. Its output
+    comes at its end, so the case knows whose request it is by there being one asker: one left
+    by a case that failed gives up in 60 s of the guest's, and the next waits for that."""
 
     def __init__(self, ctx, cmd, timeout=120):
+        left = getattr(ctx.m, "asker", None)
+        if left is not None and left.t.is_alive() and not ctx.m.until(lambda: not left.t.is_alive(), 150):
+            raise RuntimeError("a program of an earlier case still asks")
         self.m, self.number = ctx.m, ctx.m.qmp.get("/machine", "asked")
+        ctx.m.asker = self
         super().__init__(ctx, cmd, timeout)
 
     def asked(self, seconds=60):
@@ -235,8 +241,8 @@ def carried(ctx, label, reply):
     """A gated device given a reply, once its link has carried it: whether it did. (A jog has no
     link for the first 6 s after its supply comes.)"""
     m = ctx.m
-    n = m.far(label, "handed")["handed"] + 1
     m.send(label, on_wire(ctx, label, reply))
+    n = m.sent[label]  # every one since the machine's start: one sent before may be unread yet
     return m.far_reaches(label, "carried", n, timeout=20) >= n
 
 
@@ -486,7 +492,9 @@ def link_calls(ctx):
     clocked = m.far("jog-r", "accepted")["accepted"] - far0
     bg = Asking(ctx, "xzt link wait jog-r asked")
     bg.asked()
-    ctx.m.passes(0.1)  # asked just before its poll: into it, so that the poll is woken. One not yet there finds the record: the same word
+    # it asks just before its poll and sleeps nowhere between: asleep, it is in the poll
+    polling = m.until(lambda: m.out("for p in /proc/[0-9]*; do [ \"$(tr '\\0' ' ' < $p/cmdline 2>/dev/null)\" = 'xzt link wait jog-r asked ' ] "
+                                    "&& grep '^State:' $p/status; done").split()[1:2] == ["S"], 20)
     went.append(carried(ctx, "jog-r", jog_reply(ctx, "jog-r", b5=1)))
     bg.done()
     _, woke = bg.join()
@@ -497,8 +505,8 @@ def link_calls(ctx):
     m.send("jog-r", on_wire(ctx, "jog-r", jog_reply(ctx, "jog-r")))
     rebind(ctx, "jog-r")
     m.drain()
-    ok = idle == "timeout" and clocked >= 2 and woke == "readable" and all(went) and short == "EINVAL" and wrong == ["EINVAL"] * 3
-    return ok, (f"poll with the reply unchanged over {clocked} transfers the far end accepted: {idle}; with its inputs changing: {woke}; "
+    ok = idle == "timeout" and clocked >= 2 and polling and woke == "readable" and all(went) and short == "EINVAL" and wrong == ["EINVAL"] * 3
+    return ok, (f"poll with the reply unchanged over {clocked} transfers the far end accepted: {idle}; asleep in poll {polling}, with its inputs changing: {woke}; "
                 f"a short buffer: {short}; writes to jog-r of {w - 1}, {w + 1}, {f['jog-r']['read']} bytes: {wrong}")
 
 

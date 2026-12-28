@@ -57,7 +57,7 @@ def touch(ctx, *steps):
     starts reading at an open and reports the touch standing then), which asks for the next
     once a key has come and a second was quiet."""
     node = touch_node(ctx)
-    bg = Asking(ctx, f"xzt input {node} asked {len(steps)}", timeout=200)
+    bg = Asking(ctx, f"xzt input {node} asked {len(steps)} 1000", timeout=200)
     for value in steps:
         bg.asked()
         ctx.m.qmp.set("/machine/tsc2007", "touch", value)
@@ -209,19 +209,21 @@ def usb_midi_host(ctx):
         return len(heard) >= 3
     m.until(three, 5)
     got = ""
-    if node:
-        bg = Asking(ctx, f"xzt midi /dev/snd/{node} 3")
-        bg.asked()
-        threading.Thread(target=lambda: peer.sendall(bytes([0x80, 0x3C, 0x00])), daemon=True).start()
-        bg.done()
-        _, got = bg.join()
-    peer.close()
-    m.qmp.cmd("device_del", id="xzmidi")
-    ctx.m.passes(1)
     try:
-        m.qmp.cmd("chardev-remove", id="xzmidi")
-    except RuntimeError:
-        pass
+        if node:
+            bg = Asking(ctx, f"xzt midi /dev/snd/{node} 3")
+            bg.asked()
+            threading.Thread(target=lambda: peer.sendall(bytes([0x80, 0x3C, 0x00])), daemon=True).start()
+            bg.done()
+            _, got = bg.join()
+    except RuntimeError as e:
+        got = str(e)
+    finally:  # the hub's port is the next case's
+        peer.close()
+        m.qmp.cmd("device_del", id="xzmidi")
+        ctx.m.passes(1)
+        with contextlib.suppress(RuntimeError):
+            m.qmp.cmd("chardev-remove", id="xzmidi")
     ok = bool(node) and heard[:3] == out_bytes and got.strip() == "803c00"
     return ok, f"node {node or 'none'}; written on the guest, at the device: {heard.hex() or 'nothing'}; sent by the device, read on the guest: {got.strip() or 'nothing'}"
 

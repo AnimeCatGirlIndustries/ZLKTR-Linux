@@ -105,12 +105,12 @@ def power_switch_level(ctx):
 @case("power.switch-key")
 def power_switch_key(ctx):
     """Switching off is one press of KEY_POWER on the driver's input device, and nothing more
-    while the switch stays off."""
+    in the 2 s after it, the switch staying off."""
     m = ctx.m
     node = switch_node(ctx)
     if not node.startswith("/dev/input/event"):
         return False, f"no input device named 'xdj-xz power switch' ({node!r})"
-    bg = Asking(ctx, f"xzt input {node} asked 1")
+    bg = Asking(ctx, f"xzt input {node} asked 1 2000")
     bg.asked()
     m.send("power", power_reply(ctx, on=False))
     bg.done()
@@ -118,7 +118,7 @@ def power_switch_key(ctx):
     again = switched_on_again(ctx)
     got = [tuple(map(int, line.split())) for line in off.splitlines()[1:] if len(line.split()) == 3 and line.split()[0] == str(EV_KEY)]
     ok = got == [(EV_KEY, KEY_POWER, 1), (EV_KEY, KEY_POWER, 0)] and again
-    return ok, f"{node}: switched off, key events until a second was quiet {got}; switched on, the controller started the machine again: {again}"
+    return ok, f"{node}: switched off, key events until 2 s were quiet {got}; switched on, the controller started the machine again: {again}"
 
 
 @case("power.starting-frame")
