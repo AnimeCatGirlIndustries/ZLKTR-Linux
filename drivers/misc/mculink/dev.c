@@ -360,9 +360,10 @@ static irqreturn_t mculink_line_irq(int irq, void *data)
 	struct mculink_dev *d = data;
 
 	/*
-	 * The line was asserted. Not asserted any more, a transfer has answered that assertion
+	 * The line was asserted. If it is not any more, a transfer has answered that assertion
 	 * before this handler ran (it is a thread, and may be late): the time now is not the next
-	 * frame's, and there is nothing to clock.
+	 * frame's, and there is nothing to clock. One late by more, the line back already, stands
+	 * for the new assertion.
 	 */
 	if ((gpiod_cansleep(d->line) ? gpiod_get_value_cansleep(d->line) : gpiod_get_value(d->line)) <= 0)
 		return IRQ_HANDLED;
