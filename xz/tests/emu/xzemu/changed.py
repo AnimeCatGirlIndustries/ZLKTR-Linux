@@ -14,7 +14,7 @@ from . import cases as table
 ROWS = (
     ("drivers/misc/mculink/", ("link", "power", "probing", "drivers")),
     ("drivers/spi/", ("link", "power")),
-    ("drivers/dma/", ("sound", "link")),
+    ("drivers/dma/", ("sound", "link", "nand")),
     ("drivers/mtd/", ("nand",)),
     ("drivers/gpu/", ("display", "backlight")),
     ("include/video/imx-ipu-v3.h", ("display", "backlight")),

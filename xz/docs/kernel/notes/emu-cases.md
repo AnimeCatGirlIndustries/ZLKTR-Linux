@@ -5,10 +5,11 @@ one property each, run on a key before it is handed to zlktr-xz. zlktr-xz's `tes
 what its programs need of the kernel, not the kernel itself. This note is how the cases are
 made and what each checks; the task is `kernel.emu-cases`.
 
-    uv run --project xz xzemu KEY [CASE...] [--wait SECONDS] [--host-clock] [--list]
+    uv run --project xz xzemu KEY [CASE...] [--changed BASE] [--wait SECONDS] [--host-clock] [--list]
 
-Every case, or the named ones (a name, or a group such as `link` or `nand.ecc`). One `PASS` or
-`FAIL` line a case with what it read, then the counts, the host's load at the start and the
+Every case, or the named ones (a name, or a group such as `link` or `nand.ecc`), or those that the
+files changed since BASE need ([Targeted runs](#targeted-runs)). One `PASS` or
+`FAIL` line a case with what it read and its host seconds, then the counts, the host's load at the start and the
 time taken; exit 0 only if every case passed. `--wait` queues that long for the emulator
 lease, which xz-emu takes itself (`ZLKTR_HOLDER` names the holder). `--list` names every case
 with its property.
@@ -28,62 +29,68 @@ with its property.
 | Uncovered | `backlight.levels`: that the trim comes before the enable line, and the gap between them, are shown only when a poll catches the PWM still off and the line still low; read 2026-12-26 on both clocks the line was already high when the PWM was found on, so the case then bounds only how late the line was, or says the gap was not measured. The property needs the machine's own stamps of the two events (the PWM's enable and the line's change, as the power controller's `mute-changes` is for the mute): an emulator change, not made |
 | A run | every case takes about nine and a half minutes on a quiet development host (six with `--host-clock`), and up to twenty beside other sessions' machines. A run directory under `xz/.cache/xzemu/runs/` is removed when its cases pass and kept, without its NAND image, when one fails |
 
-## Targeted runs (proposed 2026-12-27, not built)
+## Targeted runs
 
 A change to the kernel runs the cases it can break, in under ten minutes; every case runs before
-a key is qualified. What one run of all 84 took, on one counted machine beside two machines of
-other sessions (key 5673a1b1, v20261226-2, 1542bd508, one-minute load 5 on average, all passing):
-932 s, 181 s of it between the utility machine's end and the recovery machine's start (most
-likely the queue for its place; not established), so about 750 s of work. One sample.
+a key is qualified. From this repository's root:
 
-| Group | Cases | Host seconds | | Group | Cases | Host seconds |
-|---|---|---|---|---|---|---|
-| `power` | 10 | 178 | | `touch` | 2 | 15 |
-| `panic` | 1 | 106 | | `sound` | 4 | 14 |
-| `link` | 16 | 99 | | `timers` | 1 | 14 |
-| `pmic` | 2 | 91 | | `ramoops` | 1 | 13 |
-| `wdt` | 1 | 49 | | `boot` | 3 | 15 |
-| `usb` | 5 | 40 | | `backlight` | 1 | 15 |
-| `display` | 6 | 40 | | the other twelve | 19 | 10 |
-| `nand` | 12 | 21 | | | | |
+    ../tools/env uv run --locked --project xz xzemu KEY --changed origin/xdj-xz/7.3 --wait 1800
 
-A run of one group adds its machine's start, 20 to 35 s. So no group is near ten minutes, and what
-is missing is not smaller groups but knowing which ones a change needs. Four cases are 287 s of it:
-`panic.restart` and `wdt.reset` wait out the kernel's own 10 s and 5 s and start the machine again,
-`power.mute-open` starts it cold; those waits are the property. `pmic.unused-off` waits for the
-guest's 36th second and is run early, so it pays for the wait by itself.
+KEY is the build of the changed tree. The run starts with a line for each changed file, saying what
+it chose and by which row, and the groups it runs; a run that is not the whole set ends by saying so
+and naming the groups that were not run. The report of a landing names the groups that ran. Cases
+named on the command line run beside the chosen ones. A change that needs no machine (notes, host
+tools) starts none.
 
-| # | Change | Shown by |
+The rows are `ROWS`, `NONE` and `EVERY` in `xz/tests/emu/xzemu/changed.py`, the one copy: a file
+takes the longest prefix that names it. A file of cases chooses its own cases and those of the files
+that use it. A file that nothing names chooses every case, and fails CI: `python -m xzemu.changed`
+reads the list of files this fork changes against v7.3.4 and wants each one placed. `boot`,
+`config`, `irq`, `machine` and `timers` are in no row: they show the build as a whole, and run with
+every case. The device trees and the configurations choose every case although a change there is
+often small, because what it reaches cannot be told from the file's name.
+
+What each row catches was tried once with one deliberate fault in one of its files (2026-12-27; three
+throwaway kernels of 11, 9 and 4 faults, the cases the table picks for them, v20261226-2). One fault
+shows that the row's cases reach the file, not that they would find every fault in it.
+
+| Row | The fault | Caught by |
 |---|---|---|
-| 1 | Each `PASS` or `FAIL` line ends with the case's host seconds, and the run's last line with the seconds spent waiting for a place. They are the run's cost, never what a case claims | host test: a stand-in case and a stand-in wait, both in their lines |
-| 2 | `pmic.unused-off` runs last of the cases that share the first boot, before those that end it: by then the guest's 36th second has most likely passed | the whole set, before and after, by row 1's figures |
-| 3 | `--changed BASE`: the cases for the files changed since that commit, the working tree's included, by the table below; the run says which file chose which group. It joins named cases, and says so and runs nothing where no file needs a machine. A file with no row chooses every case: never fewer than it should in silence | host tests: each row, two rows joined, a file with no row, a change of notes alone; a test that every group of `--list` is named by a row, so a new group is not left out |
-| 4 | `--machines N`: every case over N machines at once, one place each, N at most three, so one place is left for others; one by default. The cases that end a boot are together on one machine, in their order; the rest are dealt by row 1's figures, whole groups. Each machine prints with its number; the run fails if any does | host test: every case dealt once, for N of 1 to 3; then the whole set at N 1 and 3, the same cases passing |
+| `drivers/misc/mculink/` | a record's sequence number with its lowest bit turned | `link.record`, `link.state` |
+| `drivers/mtd/` | corrected bits not counted | `nand.ecc-corrects` |
+| `drivers/gpu/` | a flip's event not held for the frame's end after it | `display.flip-taken`, `display.flip-starved` |
+| `include/video/imx-ipu-v3.h` | two of the IPU's interrupt numbers exchanged | `display.vblank` and the three `display.flip` cases |
+| `drivers/video/backlight/` | half the level | `backlight.levels` |
+| `drivers/pwm/` | half the sample written | `backlight.levels` |
+| `sound/` | the stopped clock not said; a byte short of every MIDI message received | `sound.clock-stopped`; `usb.midi-host` |
+| `drivers/hid/` | relative motion's sign turned | `usb.pointer` |
+| `drivers/input/` | evdev drops a key's release | `usb.keyboard`, `usb.pointer`, `power.switch-key`, `touch.release` |
+| `drivers/pinctrl/` | a drive bit turned in every pad | `pads.as-tree` |
+| `drivers/gpio/` | line names one line off | `gpio.names` |
+| `drivers/leds/` | never lit | `leds.panel` |
+| `drivers/thermal/` | 5 degrees too warm | `thermal.binds` |
+| `drivers/nvmem/` | each fuse word read from its neighbour | `fuses.words`, `thermal.binds`, `thermal.warmer` |
+| `drivers/net/` | outgoing connection requests dropped | `net.fec` |
+| `drivers/watchdog/` | three times the period | `wdt.reset` |
+| `fs/pstore/` | a panic's record written empty | `panic.restart` |
+| `drivers/regulator/` | the LDOs' enable bit wrong | **nothing**: `pmic.unused-off` reads the driver's own word for a rail, which is wrong with it. To be read from the PMIC's registers |
+| `drivers/power/reset/` | the SoC's own power-off does nothing | **nothing**: the power controller cuts the supply, on the deck too, so nothing here depends on that driver. `reboot-mode.c`, which this fork changes and the recovery tree uses, has no case |
+| `drivers/spi/`, `drivers/dma/`, `drivers/usb/` | built, not run | not known: to be run when the emulator has four places |
 
-| Changed | Cases |
-|---|---|
-| `drivers/misc/mculink/` | `link`, `power`, `probing`, `drivers` |
-| `drivers/mtd/` | `nand` |
-| `drivers/gpu/` | `display`, `backlight` |
-| `sound/` | `sound` |
-| `drivers/usb/`, `drivers/hid/` | `usb` |
-| `drivers/input/` | `touch`, `usb` |
-| `drivers/regulator/` | `pmic`, `pd` |
-| `drivers/pinctrl/`, `drivers/gpio/` | `pads`, `gpio`, `link` |
-| `drivers/leds/`, `drivers/video/backlight/`, `drivers/pwm/` | `leds`, `backlight` |
-| `drivers/thermal/`, `drivers/nvmem/` | `thermal`, `fuses` |
-| `drivers/net/` | `net` |
-| `drivers/watchdog/`, `fs/pstore/` | `wdt`, `panic`, `ramoops` |
-| `xz/tests/emu/xzemu/cases/NAME.py` | that file's cases |
-| `xz/docs/`, `xz/src/`, `xz/tests/` outside `emu/`, `.github/`, the pages at the root | none: host tests |
-| Anything else: `arch/`, the configurations, the device trees, `kernel/`, `include/`, the runner, `guest/` | every case |
+A case's line ends with its host seconds, and the run's last line with the seconds it waited for a
+machine: what the run cost, never what a case claims. Every case on one counted machine, beside
+other sessions' machines (key 5673a1b1): 932 s, about 750 s of it work, before `pmic.unused-off` was
+moved to the end of its boot; 631 s, 513 s of it work, after. That case waits for the guest's 36th
+second, and took 90 s when it ran early and 1 s behind the others. One run each, and the host was not
+equally busy: the rest of the difference is not the move's. The longest that remain are
+`panic.restart` (71 s), `power.mute-open` (33 s) and `wdt.reset` (30 s): they wait out the kernel's
+own delays or start the machine cold, and those waits are the property.
 
-The table is by reading of what each group exercises; no mutation has shown that a row's groups
-catch a fault in its files. The device trees and configurations choose every case although a
-change there is often small, because what it reaches cannot be told from the file's name.
-
-With rows 2 and 4 every case over three machines is estimated at four to six minutes on a quiet
-host, bounded below by the machine that has the restarts; to be measured, not promised.
+Not built: `--machines N`, every case over N machines at once, one place each, two at most; three
+only for a whole set before a flash, held by name. It waits for the emulator's four places
+(the umbrella's DEVELOPMENT.md, "Emulator time"). The cases that end a boot stay together on one
+machine, in their order; the rest are dealt by their host seconds, whole groups. It is shown by a
+host test that deals every case once, and by the whole set passing at N of 1 and 2.
 
 ## The microcontrollers' far ends
 
