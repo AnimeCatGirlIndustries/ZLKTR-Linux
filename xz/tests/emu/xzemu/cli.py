@@ -22,7 +22,7 @@ from xzk.cli import services
 
 from . import changed, guest, nand
 from .cases import BOOTS, CASES, Context
-from .machine import BOOT_S, Machine
+from .machine import Machine
 
 HERE = Path(__file__).resolve().parent
 XZ = HERE.parents[2]
@@ -152,7 +152,7 @@ def run_boot(boot, names, ctx, wait):
         up = m.wait_agent()
         if not up:
             for name in names:
-                results.append(report(name, False, f"the {boot} machine's agent did not answer within {BOOT_S} s of the machine's clock", 0))
+                results.append(report(name, False, f"the {boot} machine did not start: {m.silence}", 0))
             return results, waited
         ctx.machine = m
         ctx.boot = boot

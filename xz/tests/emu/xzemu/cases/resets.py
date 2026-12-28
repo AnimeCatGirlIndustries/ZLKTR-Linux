@@ -195,7 +195,7 @@ def power_off(ctx):
     what follows)."""
     m = ctx.m
     m.send("power", power_reply(ctx, on=False))
-    time.sleep(0.3)  # a poll of the host's: the machine may be stopped
+    m.passes(0.3)
     frames = last_frames(m)
     seen = len(m.console())
     detached(ctx, "poweroff -f")

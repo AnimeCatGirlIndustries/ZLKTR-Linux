@@ -37,8 +37,9 @@ WRITTEN = ("panel",)
 # and the jogs' hand on every transfer, and their ready lines are low but while a frame is
 # processed, so the driver clocks them without pause: those sockets are never quiet.
 SPARSE = POLLED + WRITTEN + ("sound",)
-# No wait here is without a bound: a monitor or a socket that does not answer in this long is a
-# failed case with a message, never a run that hangs.
+# No wait on a started machine is without a bound: a monitor or a socket that does not answer in
+# this long (the host's) is a failed case with a message, never a run that hangs. The wait for a
+# start is the launcher's own, `--wait`.
 QMP_S = 30
 SOCKET_S = 10
 # What is kept of a socket's bytes: one that is never quiet is cut at its old end past this.
@@ -100,7 +101,7 @@ class Qmp:
             self.s.close()
 
 
-BOOT_S = 240   # the machine's seconds a start may take until the guest's agent answers
+BOOT_S = 60    # the machine's seconds a start may take until the guest's agent answers: some 3 as measured
 RESET_S = 60   # and those to a reset that is on its way: the longest awaited is a panic's, 10 s after it
 HUNG_S = 300   # the host's seconds after which a machine that did not do what was awaited is taken for hung
 
@@ -190,8 +191,9 @@ class Machine:
         is it over? The seconds are the machine's while its clock moves (what the guest does takes
         the machine's time, and a counted machine under a loaded host runs at a fraction of the
         host's), never fewer than the host's; and the host's alone for a poll (a try that is made
-        again), for a machine that is stopped or has no monitor, and HUNG_S of them for one whose
-        clock stands. The machine's seconds are from a reading of its clock, which may be behind:
+        again) and for a machine that has no clock to read, stopped or without a monitor. One that
+        stops during the wait is given `seconds` of the host's from then, and one whose clock
+        stands HUNG_S of them. The machine's seconds are from a reading of its clock, which may be behind:
         the limit is the seconds less that reading's lag, so a limit is not a measure."""
         began = time.time()
 
@@ -203,15 +205,22 @@ class Machine:
                 pass  # the monitor gone or closing: no clock to go by
             return None
         first = None if poll else clock()
-        last = [first, began]
+        last, read = [first, began], began
 
         def over():
+            nonlocal first, read
             now = time.time()
+            if first is None and not poll:
+                # stopped when the wait began: the machine's seconds count once it runs
+                first = clock()
+                last[:] = first, now
+                read = now if first is not None else read
             if now - began < seconds:
                 return False
             at = None if first is None else clock()
             if at is None:
-                return True
+                return now - read >= seconds
+            read = now
             if at > last[0]:
                 last[:] = at, now
             return at - first >= seconds or now - last[1] > HUNG_S
@@ -260,9 +269,42 @@ class Machine:
     def out(self, cmd, timeout=60):
         return self.sh(cmd, timeout)[1]
 
+    def polls(self, cmd):
+        """A try at `cmd` for a guest that may be stopped or starting, to be made again and
+        again: `sh`'s answer. A try has 5 s of the host's, for its connection may have been cut
+        by a reset, and half as much again after each that ran out, for the host may be slow."""
+        seconds = 5
+
+        def ask():
+            nonlocal seconds
+            began = time.time()
+            got = self.sh(cmd, timeout=seconds, poll=True)
+            if got[0] == 255 and time.time() - began >= 0.9 * seconds:
+                seconds = min(seconds * 1.5, HUNG_S)
+            return got
+        return ask
+
     def wait_agent(self, seconds=BOOT_S):
-        """Wait, at most `seconds` (a `limit`), until the guest's agent answers: whether it did."""
-        return self.until(lambda: not self.alive() or self.sh("true", timeout=5, poll=True)[0] == 0, seconds, 1) and self.alive()
+        """Wait, at most `seconds` (a `limit`), until the guest's agent answers: whether it did. No
+        longer once the machine's process has ended or its kernel has panicked: `silence` says
+        which."""
+        panics, answers = self.panics(), self.polls("true")
+        self.silence = f"the agent did not answer within {seconds} s of the machine's clock, or that clock stood"
+
+        def ended():
+            if not self.alive():
+                self.silence = f"the machine's process ended: {self.stderr_text() or 'it said nothing'}"
+            elif answers()[0] == 0:
+                self.silence = ""
+            elif self.panics() > panics:
+                self.silence = "the kernel panicked"
+            else:
+                return False
+            return True
+        return self.until(ended, seconds, 1) and not self.silence
+
+    def panics(self):
+        return self.console().count("Kernel panic")
 
     def console(self):
         try:
@@ -423,8 +465,8 @@ class Machine:
     def _hears(self, timeout, look):
         """Ask `look(late)` under `hearing`, again as more is heard, until it answers other than
         None or `timeout` seconds (a `limit`) are over: its answer. It is asked a last time then,
-        `late` true. The limit asks the monitor, so it is never asked under `hearing`: the
-        machine may be waiting for a socket to be read before it answers."""
+        `late` true. The limit asks the monitor, so it is never asked under `hearing`, which the
+        thread that reads the sockets needs: what they say is not held up by the monitor."""
         over = self.limit(timeout)
         while True:
             late = over()
@@ -433,18 +475,6 @@ class Machine:
                 if got is not None or late:
                     return got
                 self.hearing.wait(0.2)
-
-    def find(self, label, pattern, timeout=3):
-        """Wait for `pattern` among what a socket heard: what was heard before it (both are
-        then forgotten), or None if it did not come within `timeout` seconds."""
-        def look(late):
-            at = self.heard[label].find(pattern)
-            if at < 0:
-                return None
-            before = bytes(self.heard[label][:at])
-            self._drop(label, at + len(pattern))
-            return before
-        return self._hears(timeout, look)
 
     def find_transfer(self, label, size, match, timeout=3):
         """Wait for a transfer of `size` bytes that `match` accepts, among the whole transfers a

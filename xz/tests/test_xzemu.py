@@ -4,6 +4,7 @@ archive, the NAND page layout, the case table."""
 import gzip
 import io
 import json
+import re
 import sys
 import threading
 
@@ -622,13 +623,18 @@ def slow_machine(tmp_path, monkeypatch, rate=10):
     m = machine.Machine(tmp_path / "slow", *files)
     m.qmp = object()
     m.status = lambda: "running"
-    m.clock = m.mark = lambda: now[0] / rate
+
+    def clock():
+        assert not m.hearing._is_owned(), "the monitor asked under `hearing`"
+        return now[0] / rate
+    m.clock = m.mark = clock
     for label in (*machine.MCUS, "sound"):
         m.heard[label], m.dropped[label] = bytearray(), 0
     heard = {}  # the host's second at which bytes come: (label, bytes)
 
     def wait(seconds=None):
-        now[0] += 0.05 if seconds is None else seconds
+        assert seconds is not None, "a wait without a bound"
+        now[0] += seconds
         for at in [at for at in heard if at <= now[0]]:
             label, data = heard.pop(at)
             m.heard[label] += data
@@ -650,15 +656,24 @@ def test_every_wait_for_what_the_machine_does_ends_by_the_machines_clock(tmp_pat
     now[0] = 0.0
     m.sh = lambda cmd, timeout=60, poll=False: (0 if now[0] >= 20 else 255, "")
     m.alive = lambda: True
-    assert m.wait_agent(3) is True
+    assert m.wait_agent(3) is True and not m.silence
     now[0] = 0.0
-    assert m.wait_agent(1) is False and now[0] >= 10
+    assert m.wait_agent(1) is False and now[0] >= 10 and "did not answer within 1 s" in m.silence
+    now[0], m.console = 0.0, lambda: "Kernel panic\n" * (1 + (now[0] >= 5))  # one before the wait is another boot's
+    assert m.wait_agent(3) is False and 5 <= now[0] < 7 and m.silence == "the kernel panicked"
     now[0], m.alive = 0.0, lambda: False  # its process gone: no wait
-    assert m.wait_agent(3) is False and now[0] < 1
+    assert m.wait_agent(3) is False and now[0] < 1 and "ended" in m.silence
+    # what a start and a reset take is within what they are given: a boot's 10 s, a panic's 10 s and more
+    now[0], m.alive, m.console = 0.0, lambda: True, lambda: ""
+    m.sh = lambda cmd, timeout=60, poll=False: (0 if now[0] >= 150 else 255, "")
+    assert m.wait_agent() is True
+    now[0], m.resets = 0.0, lambda: now[0] >= 150
+    m.qmp = type("Q", (), {"get": lambda *a: 15_000_000_000})()
+    assert m.wait_reset(0) == 15.0
     now[0] = 0.0
     m.resets, m.qmp = (lambda: 1 if now[0] >= 20 else 0), type("Q", (), {"get": lambda *a: 2_000_000_000})()
     assert m.wait_reset(0, seconds=3) == 2.0
-    for take, got in ((lambda: m.recv("power", 4, timeout=3), b"abcd"), (lambda: m.find("power", b"cd", timeout=3), b"ab"),
+    for take, got in ((lambda: m.recv("power", 4, timeout=3), b"abcd"),
                       (lambda: m.find_transfer("power", 4, lambda t: t == b"abcd", timeout=3), (b"", b"abcd")),
                       (lambda: m.recv_transfers("power", 4, 1, timeout=3), b"abcd")):
         now[0], heard[20.0] = 0.0, ("power", b"abcd")
@@ -667,7 +682,7 @@ def test_every_wait_for_what_the_machine_does_ends_by_the_machines_clock(tmp_pat
         assert take() == got
 
     # and what never comes is given up after 3 s of the machine's, not waited for without end
-    for take, got in ((lambda: m.until(lambda: "", 3), ""), (lambda: m.recv("power", 4, timeout=3), b""), (lambda: m.find("power", b"cd", timeout=3), None),
+    for take, got in ((lambda: m.until(lambda: "", 3), ""), (lambda: m.recv("power", 4, timeout=3), b""),
                       (lambda: m.find_transfer("power", 4, lambda t: True, timeout=3), (None, None))):
         now[0] = 0.0
         m.forget("power")
@@ -690,6 +705,80 @@ def test_a_drain_waits_for_quiet_on_the_machines_clock(tmp_path, monkeypatch):
     m.drain()
     assert spoken[0] == 8 and not m.heard["panel"]
 
+    # one that is never quiet: a second of the machine's, whatever it says
+    now[0] = 0.0
+
+    def chatter(seconds):
+        now[0] += seconds
+        m.heard["panel"] += b"frame"
+    monkeypatch.setattr(sys.modules["xzemu.machine"].time, "sleep", chatter)
+    m.drain()
+    assert 10 <= now[0] <= 12 and not m.heard["panel"]
+
+
+def test_a_try_at_a_starting_guest_grows_only_when_it_ran_out(tmp_path, monkeypatch):
+    m, now, _ = slow_machine(tmp_path, monkeypatch)
+    given = []
+
+    def sh(cmd, timeout, poll):
+        given.append(timeout)
+        now[0] += timeout if len(given) > 2 else 0.1  # refused at once twice, then no answer
+        return 255, ""
+    m.sh = sh
+    asks = m.polls("true")
+    for _ in range(5):
+        asks()
+    assert given == [5, 5, 5, 7.5, 11.25]
+
+
+def test_a_limit_counts_the_machines_seconds_from_when_it_runs(tmp_path, monkeypatch):
+    m, now, _ = slow_machine(tmp_path, monkeypatch)
+
+    def ended_at(limit, stopped):
+        now[0] = 0.0
+        m.status = lambda: "paused" if stopped(now[0]) else "running"
+        over = m.limit(limit)
+        while not over():
+            now[0] += 0.5
+        return now[0]
+    # paused as it began and running from the host's 2nd second: 3 s of its clock from there
+    assert 32 <= ended_at(3, lambda at: at < 2) <= 33
+    # paused for a moment after the host's seconds are up: no end
+    assert 30 <= ended_at(3, lambda at: 5 <= at < 6) <= 31
+    # stopped for good on the way: the limit's seconds of the host's from then
+    assert 12.5 <= ended_at(3, lambda at: at >= 10) <= 13.5
+
+
+def test_the_cases_own_loops_end_by_the_machines_clock(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from xzemu.cases import devices, resets, soc
+    m, now, _ = slow_machine(tmp_path, monkeypatch)
+    ctx = SimpleNamespace(m=m)
+    late = lambda value, before: value if now[0] >= 20 else before  # noqa: E731
+    monkeypatch.setattr(soc, "gpc", lambda m: late("on", "off"))
+    assert soc.settle(m, lambda c: c == "on", 3) == "on"
+    now[0] = 0.0
+    assert soc.settle(m, lambda c: False, 3) == "on" and 30 <= now[0] <= 34
+    # a node there, one gone, and a guest that never says
+    key = {"event2": ([1 << devices.KEY_A], 0, "")}
+    is_key = lambda caps: bool(caps)  # noqa: E731
+    now[0] = 0.0
+    monkeypatch.setattr(devices, "input_nodes", lambda ctx: late({n: v[0] for n, v in key.items()} and {"event2": key["event2"]}, {}))
+    assert devices.wait_node(ctx, is_key, seconds=3) == "event2"
+    now[0] = 0.0
+    monkeypatch.setattr(devices, "input_nodes", lambda ctx: late({}, {"event2": key["event2"]}))
+    assert devices.wait_node(ctx, is_key, present=False, seconds=3) is None and now[0] >= 20
+    monkeypatch.setattr(devices, "input_nodes", lambda ctx: None)
+    assert devices.wait_node(ctx, is_key, present=False, seconds=3) == "?"
+    # the supply gone after 2 s of the machine's, the machine shut down a moment later
+    now[0] = 0.0
+    m.far = lambda label, *props: (now.__setitem__(0, now[0] + 0.1), {p: True for p in props})[1]
+    m.qmp = SimpleNamespace(get=lambda path, prop: late(0, 1))
+    m.status = lambda: late("shutdown", "running") if now[0] >= 21 else "running"
+    monkeypatch.setattr(resets, "last_frames", lambda m: late(1, 0))
+    assert resets.watch_power_off(m, 0, 3)[2:4] == ("shutdown", False)
+
 
 def test_no_case_ends_a_wait_by_the_hosts_clock():
     from pathlib import Path
@@ -697,4 +786,6 @@ def test_no_case_ends_a_wait_by_the_hosts_clock():
     from xzemu import cases
     for file in sorted(Path(cases.__file__).parent.glob("*.py")):
         for number, line in enumerate(file.read_text().splitlines(), 1):
-            assert not any(clock in line for clock in ("time.time(", "monotonic(", "perf_counter(")), f"{file.name}:{number}: {line.strip()}"
+            # a pause between two askings is all the cases have of the host's; nor a try's or a limit's host seconds
+            other = re.findall(r"(?<![.\w])time\.(?!sleep\()\w+|from time|import datetime|poll=|limit\([^)]*,", line)
+            assert not other, f"{file.name}:{number}: {line.strip()}"

@@ -2,7 +2,6 @@
 """The power controller's link: the power switch read from its reply, as a level and as a key,
 and the outputs call. The power-off cases come last (resets.py): they stop the machine."""
 import re
-import time
 
 from ..machine import BOOT_S
 from . import case
@@ -79,7 +78,8 @@ def switched_on_again(ctx):
     if m.sh(f"touch {MARK}", timeout=10)[0] != 0:
         return False
     m.send("power", power_reply(ctx, on=True))
-    again = m.until(lambda: m.sh(f"[ -e {MARK} ] && echo same || echo new", timeout=5, poll=True) == (0, "new"), BOOT_S, 0.5)
+    asks = m.polls(f"[ -e {MARK} ] && echo same || echo new")
+    again = m.until(lambda: asks() == (0, "new"), BOOT_S, 0.5)
     if again:
         ctx.booted()
     return again
@@ -304,7 +304,7 @@ def power_mute_open(ctx):
     Leaves the machine started again, the mute open."""
     m = ctx.m
     m.send("power", power_reply(ctx, on=False))
-    time.sleep(0.3)  # a poll of the host's: the machine may be stopped
+    m.passes(0.3)
     again = switched_on_again(ctx)
     if not again:
         return False, "the switch off and on again did not start the machine again"
