@@ -364,7 +364,10 @@ def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_
     every = {group(n) for n in CASES}
     assert groups("drivers/misc/mculink/mculink.c") == {"link", "power", "probing", "drivers"}
     for file in ("drivers/misc/mculink/dev.c", "sound/soc/codecs/d810.c", "drivers/nvmem/imx-ocotp.c"):
-        assert set(changed.EVERY_DRIVER) <= set(changed.cases([file])[0]), file
+        names, why = changed.cases([file, file])
+        assert set(changed.EVERY_DRIVER) <= set(names), file
+        assert [line for line in why if "beside" in line] == [f"beside every driver's change: {' '.join(changed.EVERY_DRIVER)}"]
+    assert not any("beside" in line for line in changed.cases(["AGENTS.md", "arch/a"])[1])
     # the kernel files this fork changes, one of each kind: what is chosen for them is a decision
     for file, wanted in {
             "drivers/gpu/drm/etnaviv/etnaviv_sched.c": {"display", "backlight", "pd"}, "drivers/gpu/drm/imx/ipuv3/ipuv3-crtc.c": {"display", "backlight", "pd"},
@@ -545,6 +548,9 @@ def test_a_key_is_a_trees_when_its_inputs_are(tmp_path):
     assert cli.not_of(record, tmp_path) is None
     (tmp_path / "AGENTS.md").write_text("two")  # no input of a build
     assert cli.not_of(record, tmp_path) is None
+    (tmp_path / "new.c").write_text("")  # not known to git yet
+    assert "new.c" in cli.not_of(record, tmp_path)
+    (tmp_path / "new.c").unlink()
     (tmp_path / "driver.c").write_text("two")
     assert "driver.c" in cli.not_of(record, tmp_path)
     git("commit", "-qam", "two")

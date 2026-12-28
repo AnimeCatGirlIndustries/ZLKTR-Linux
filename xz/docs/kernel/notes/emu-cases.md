@@ -31,8 +31,9 @@ with its property.
 
 ## Targeted runs
 
-A change to a driver runs the cases of what it touches, a few minutes of them; a change of a device
-tree or a configuration runs every case, and so does every key before it is qualified. From this
+A change to a driver runs the cases of what it touches, a few minutes of them; a change that
+reaches further (a device tree, a configuration, `kernel/`, the clocks, the build, the harness) runs
+every case, and so does every key before it is qualified. From this
 repository's root:
 
     ../tools/env uv run --locked --project xz xzemu KEY --changed origin/xdj-xz/7.3 --wait 1800

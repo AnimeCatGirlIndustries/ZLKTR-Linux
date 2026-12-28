@@ -121,8 +121,8 @@ def place(file):
 
 
 def cases(changed):
-    """(the cases the changed files need, in the order they run; a line a file saying why)."""
-    picked, why = set(), []
+    """(the cases the changed files need, in the order they run; why, a line a file)."""
+    picked, why, beside = set(), [], False
     for file in changed:
         wanted, reason = place(file)
         if wanted is None:
@@ -131,8 +131,11 @@ def cases(changed):
         else:
             picked |= {n for n in table.CASES for w in wanted if n == w or n.startswith(w + ".")}
             if any(fits(p, file) for p, _ in ROWS):
-                picked |= set(EVERY_DRIVER)
+                beside = True
             why.append(f"{file}: {' '.join(wanted) if len(wanted) < 6 else f'{len(wanted)} cases'} ({reason})" if wanted else f"{file}: no machine ({reason})")
+    if beside:
+        picked |= set(EVERY_DRIVER)
+        why.append(f"beside every driver's change: {' '.join(EVERY_DRIVER)}")
     return [n for n in table.CASES if n in picked], why
 
 
