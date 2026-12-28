@@ -1416,6 +1416,24 @@ test "a gated device's period changed on the way holds from the next transfer; 0
     try testing.expectEqual(Pace.Action{ .wait = 7_500_000 }, g.decide(7 * ms));
 }
 
+test "the form asked for through the driver's calls is the one the device runs at" {
+    var tx: [max_frame]u8 = undefined;
+    var wake: i64 = 0;
+    var stalled = false;
+    const reply = replyOf(mixer, 8);
+    for ([_]bool{ true, false }, [_]i64{ 200_000, 500_000 }) |grid, left| {
+        try testing.expectEqual(0, mculink_link_add(0, &mixer, 0));
+        defer mculink_link_remove(0);
+        mculink_link_gate(0, ms, grid);
+        for ([_]u64{ ms, 2_300_000 }) |t| { // the second 0.3 ms late
+            try testing.expectEqual(96, mculink_link_step(0, t, true, true, &tx, &wake, &stalled));
+            _ = mculink_link_done(0, true, &reply, t, 0, t + 400_000);
+        }
+        try testing.expectEqual(0, mculink_link_step(0, 2_800_000, true, true, &tx, &wake, &stalled));
+        try testing.expectEqual(left, wake); // to the mark at 3 ms, or to 3.3 ms
+    }
+}
+
 test "a frame written to a paced gated device goes out with the next transfer its period allows" {
     var l: Link = .{};
     l.init(mixer, 0);

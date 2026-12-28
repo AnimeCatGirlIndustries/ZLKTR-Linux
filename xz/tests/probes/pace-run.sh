@@ -15,7 +15,8 @@
 # processor times, interrupts and each link's counts before and after, the period each link
 # says it has, and the records. Read a record on the host with
 # `python -m xzemu.pace OUT/LABEL.first READ_LENGTH`. The period stays as set when the run ends,
-# until the next boot.
+# until the next boot; a run that stops before its end sets its links back to none. OUT/paces
+# has the pace of all three links, those not named too.
 #
 # The files are /sys/kernel/debug/mculink/LABEL.period (microseconds) and LABEL.grid (1 a grid, 0
 # a least interval), of the trial kernel (mculink.gated-pace). Without them a period of 0 is the
@@ -62,6 +63,8 @@ for arg in "$@"; do
         *) echo "$label is not a gated link (mixer, jog-l, jog-r)" >&2; exit 2 ;;
     esac
     case "$period" in ''|*[!0-9]*) echo "$label: a period is microseconds, 0 for none" >&2; exit 2 ;; esac
+    # the driver's own limit
+    { [ ${#period} -le 6 ] && [ "$period" -le 100000 ]; } || { echo "$label: a period is 100000 us at the most" >&2; exit 2; }
     case "$period:$form" in
         0:none|[1-9]*:grid|[1-9]*:least) ;;
         *) echo "$label: a period is PERIOD_US:grid or PERIOD_US:least, and none is 0 alone" >&2; exit 2 ;;
@@ -87,13 +90,22 @@ for arg in "$@"; do
     labels="$labels $label" devs="$devs $dev"
 done
 
-# whatever stops the run, no named link is left unbound
+# whatever stops the run, no named link is left unbound, nor at a pace whose run did not end
+ended=
+leave() {
+    if [ -z "$ended" ]; then
+        for label in $labels; do
+            [ ! -e "$dbg/$label.period" ] || echo 0 > "$dbg/$label.period" || echo "$label may still have a period" >&2
+        done
+    fi
+    bind_all
+}
 bind_all() {
     for d in $devs; do
         [ -e "$drv/$d" ] || echo "$d" > "$drv/bind" || echo "$d could not be bound again" >&2
     done
 }
-trap bind_all EXIT
+trap leave EXIT
 trap 'exit 1' INT TERM HUP         # so that a signal leaves by the line above
 
 # the pace first: it stands through the binding, so the record holds no transfer without it
@@ -127,6 +139,11 @@ for label in $labels; do
     done
 done
 
+# the pace of all three, named in this run or not: one set earlier stands beside it
+for label in mixer jog-l jog-r; do
+    [ ! -e "$dbg/$label.period" ] || echo "$label period-us $(cat "$dbg/$label.period") grid $(cat "$dbg/$label.grid")"
+done > "$out/paces"
+
 snapshot before
 sleep "$seconds"
 snapshot after
@@ -146,4 +163,6 @@ for label in $labels; do
               printf " bad-check %d stalled %d errors %d\n", v[0, "bad-check"] - v[1, "bad-check"], v[0, "stalled"] - v[1, "stalled"], v[0, "errors"] - v[1, "errors"] }
     ' p="$(cat "$out/$label.period")" g="$(cat "$out/$label.grid")" "$out/$label.stats.before" "$out/$label.stats.after"
 done
-echo "records and counts in $out"
+ended=1
+echo "records and counts in $out; the pace of every gated link:"
+cat "$out/paces"
