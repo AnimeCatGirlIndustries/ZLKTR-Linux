@@ -124,9 +124,10 @@ that speak on a change, a second at most; the monitor and the sockets have time-
 for the far end is a wait for a count over the monitor. A case fails with a message; it does
 not hang.
 
-A reply reaches a reader twice after a binding: the first good one is queued at binding, and
-an open is owed one more. The cases that count records read the queue empty first, or expect
-both.
+A reader starts from its open: the state, then the next good reply, whatever was queued
+before. The number of that first reply counts those queued since the binding, so it is 1 where
+one was. A case that acts for a reader waits until the node is open (`reader` in `links.py`:
+the open file, seen in `/proc`), since what comes before is passed over.
 
 ## The test root
 
@@ -172,7 +173,7 @@ both.
 | `link.sequence` | 310 distinct frames written without blocking reach the far end once each, in order, whole, with a reader beside |
 | `link.state` | a device that answers is state answering, said once, before its first frame and carrying its number; a far end that refuses every frame (zeros) answers all the same: the reply the open is owed, numbered after the one queued at binding, and no other record |
 | `link.open-fresh` | an open for reading starts from the present: four replies of a jog queued with no reader, then an open is given the state and one frame, the last of the four, its number three or more |
-| `link.ready-edge` | a gated link's line interrupts once a transfer, on its assertion: over two seconds each line's interrupts in `/proc/interrupts` are its transfers and at most a tenth more, not twice them |
+| `link.ready-edge` | a gated link's line interrupts once a transfer, on its assertion: over two seconds each line's interrupts in `/proc/interrupts` are its transfers within a tenth: not twice them, and not half |
 | `link.first` | the debugfs record of the first transfers holds them in its format: numbered, in time order, the read length, zeros or a frame sent, the reply as received (the mixer's, clocked from binding: zeros, then a written frame; each reply after the first with its check and the inputs stood) |
 | `link.spidev` | handed to spidev, whole frames cross both ways: each microcontroller accepts the frame sent, and its reply comes back with its check and what it should hold (the power controller's switch, the panel's echo, the mixer's and the jogs' inputs; a jog's two transfers on); the shared bus's chip selects keep its two devices apart, by each far end's count of transfers; given back, one device event each |
 | `power.switch-level` | the switch file reads `on` and `off` from byte 27 after a fresh binding; the switch back on, the controller starts the machine again and it reads `on` (`unknown` cannot be held from the far end: the controller's every reply passes its check) |

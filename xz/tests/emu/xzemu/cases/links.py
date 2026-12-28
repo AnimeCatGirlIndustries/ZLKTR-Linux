@@ -207,6 +207,16 @@ class Background:
         return self.result
 
 
+def reader(ctx, label, how):
+    """`xzt link read` of a node beside the case, `how` its count, time and rest: returned once
+    the node is open, since an open passes over what came before it."""
+    bg = Background(ctx, f"xzt link read {NODE[label]} {how}")
+    is_open = f"ls -l /proc/[0-9]*/fd 2>/dev/null | grep -q ' /dev/mcu-{NODE[label]}$'"
+    if not ctx.m.until(lambda: not bg.t.is_alive() or ctx.m.sh(is_open)[0] == 0, 20):
+        raise RuntimeError(f"no reader opened {NODE[label]} in 20 s of the machine's clock")
+    return bg
+
+
 def frame_of(n, first):
     return bytes((first + k) & 0xFF for k in range(n))
 
@@ -385,7 +395,7 @@ def link_changes_only(ctx):
     m.send("jog-l", on_wire(ctx, "jog-l", rest))
     ctx.m.passes(0.3)
     far0 = m.far("jog-l", "accepted")["accepted"]
-    bg = Background(ctx, "xzt link read jog-l 20 2500")
+    bg = reader(ctx, "jog-l", "20 2500")
     for inputs in (x, x, y):
         ctx.m.passes(0.5)
         m.send("jog-l", on_wire(ctx, "jog-l", inputs))
@@ -415,8 +425,8 @@ def link_record(ctx):
     ctx.m.passes(0.2)
     rebind(ctx, "mixer")
     ctx.m.passes(0.3)
-    bg = Background(ctx, f"xzt link read {NODE['mixer']} 3 3000 frames")
-    ctx.m.passes(0.5)
+    bg = reader(ctx, "mixer", "3 10000 frames")
+    ctx.m.passes(0.3)
     t0 = uptime(ctx)
     m.send("mixer", on_wire(ctx, "mixer", reply(ctx, "mixer", **a)))
     ctx.m.passes(0.3)
@@ -531,8 +541,7 @@ def link_panel_armed(ctx):
     after = m.far("panel", "periods")["periods"] - far1["periods"]
     c = counters(ctx, "panel")
     # a reader, given the state and then the next reply: that of a frame more
-    bg = Background(ctx, f"xzt link read {NODE['panel']} 2 5000")
-    ctx.m.passes(0.5)
+    bg = reader(ctx, "panel", "2 10000")
     m.out(f"xzt link write {NODE['panel']} {good(ctx, 'panel', 0x71).hex()}")
     last = [r for r in records(bg.join()[1]) if r[0] == "frame"]
     rebind(ctx, "panel", *GATED)
@@ -776,8 +785,8 @@ def link_open_fresh(ctx):
 @case("link.ready-edge")
 def link_ready_edge(ctx):
     """A gated link's ready line interrupts once a transfer, on its assertion (the link spec's
-    row 2): over two seconds of the guest's, each line's interrupts are its transfers and not
-    twice them."""
+    row 2): over two seconds of the guest's, each line's interrupts are its transfers, within
+    a tenth: not twice them, and not half."""
     m = ctx.m
     f = facts(ctx)
     script = "; ".join(f"echo {label} $(grep -E ' {f[label]['spi']}$' /proc/interrupts | awk '{{print $2+$3+$4+$5}}') "
@@ -788,7 +797,7 @@ def link_ready_edge(ctx):
         w = line.split()
         read_.setdefault(w[0], []).append((int(w[1]), int(w[w.index("transfers") + 1])))
     per = {label: ((b[0] - a[0]), (b[1] - a[1])) for label, (a, b) in read_.items()}
-    ok = len(per) == len(GATED) and all(n >= 50 and i <= n * 1.1 + 2 for i, n in per.values())
+    ok = len(per) == len(GATED) and all(n >= 50 and abs(i - n) <= n * 0.1 + 2 for i, n in per.values())
     return ok, "; ".join(f"{label}: {i} interrupts of its line for {n} transfers ({i / max(n, 1):.2f} each)" for label, (i, n) in per.items())
 
 
