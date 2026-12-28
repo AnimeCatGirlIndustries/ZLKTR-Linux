@@ -127,8 +127,9 @@ not hang.
 
 A reader starts from its open: the state, then the next good reply, whatever was queued
 before. The number of that first reply counts those queued since the binding, so it is 1 where
-one was. A case that acts for a reader waits until the node is open (`reader` in `links.py`:
-the open file, seen in `/proc`), since what comes before is passed over.
+one was. A case that acts for a reader waits until the reader's program asks (`Asking` in
+`links.py`) or, where it does not ask, until the node is open (`reader`: the open file, seen in
+`/proc`), since what comes before is passed over.
 
 ## The test root
 
