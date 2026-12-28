@@ -373,7 +373,7 @@ device's `Link` and its arguments; none sleeps, allocates or calls the kernel.
 | `_step`, `_done`, `_realigned` | the transfer path: what to do now and what to send; a transfer's end, with its reply; a slipped device's partial transfer |
 | `_write`, `_writable`, `_read`, `_readable`, `_counters` | the node's file operations; the six counters for its `stats` attribute (transfers, errors, dropped, bad-check, realigned, stalled: a gated line still asserted 500 ms after a transfer, clocked once more) |
 | `_held`, `_counter` | the first file open for writing (the counter moves while one is), and the counter as last sent for the `counter` attribute |
-| `_switch`, `_outputs`, `_outputs_state`, `_outputs_waited`, `_power_set`, `_power_get`, `_power_off` | the power controller: its switch, its calls, the last frame |
+| `_switch`, `_mute`, `_mute_state`, `_mute_waited`, `_erp_set`, `_erp_get`, `_power_off` | the power controller: its switch, its calls, the last frame |
 | `_mute_start` | the power controller's mute at binding: cold or warm, seen open, when the resets were released |
 | `_standby`, `_standby_prepared` | the mixer's and the jogs' standby request at the power-off, and their answer |
 

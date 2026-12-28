@@ -48,7 +48,7 @@ def muted(frame):
 
 
 def low(out):
-    """The outputs state's bits 0 and 1 (what was asked, whether a transfer carried it) of an
+    """The mute state's bits 0 and 1 (what was asked, whether a transfer carried it) of an
     "ok V" line, as "ok V" again; bits 2 and 3 (the mute, a warm start) are the mute cases'."""
     parts = out.split()
     if len(parts) == 2 and parts[0] == "ok" and parts[1].lstrip("-").isdigit():
@@ -260,7 +260,7 @@ def power_node_closed(ctx):
 # SRC_GPR10, and the driver's two bits in it (dev.c, MCULINK_GPR10_*)
 GPR10 = 0x020D8044
 COLD_SEEN, RELEASED = 0x1, 0x2
-# bits 2 and 3 of the outputs state: the mute open, a warm start
+# bits 2 and 3 of the mute state: the mute open, a warm start
 OPEN, WARM = 0x4, 0x8
 # how long after the line went high bit 2 may come. The driver places the release of the resets
 # at its own clock's zero (less the loader's time where the loader gives it), which comes after
@@ -296,7 +296,7 @@ def up_open(ctx, timeout=40):
 @case("power.mute-open")
 def power_mute_open(ctx):
     """From a cold start (the switch off and on again: the controller cuts the supply and starts
-    the machine, a power-on reset, its 10 s timer anew), the outputs state says the mute closed and
+    the machine, a power-on reset, its 10 s timer anew), the mute state says the mute closed and
     no warm start, GPR10 the driver's cold mark; the waiting mute call with 2 returns when the
     mute is open by the controller's timing, and bit 2 never comes before the machine's mute line
     went high, nor more than BOUND_S after; the driver's mark of the open mute is then in GPR10.
@@ -342,7 +342,7 @@ def power_mute_open(ctx):
 @case("power.mute-warm")
 def power_mute_warm(ctx):
     """After the mute opened, a warm restart (`reboot -f`: the controller sees nothing of it) keeps
-    it open: the first outputs state read after the restart, before anything is asked, says a warm
+    it open: the first mute state read after the restart, before anything is asked, says a warm
     start and the mute open, the line still high and no change of it; the waiting call with 2
     returns at once; GPR10 keeps both of the driver's bits."""
     from .resets import detached
