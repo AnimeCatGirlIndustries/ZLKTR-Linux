@@ -93,6 +93,7 @@ done
 # whatever stops the run, no named link is left unbound, nor at a pace whose run did not end
 ended=
 leave() {
+    trap '' INT TERM HUP           # a second signal must not cut this short
     if [ -z "$ended" ]; then
         for label in $labels; do
             [ ! -e "$dbg/$label.period" ] || echo 0 > "$dbg/$label.period" || echo "$label may still have a period" >&2

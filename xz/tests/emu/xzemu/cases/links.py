@@ -843,6 +843,10 @@ def paced(ctx, period_us, grid, seconds):
     return {label: [r[0] for r in first_records(ctx, label) if r[3] and r[4]] for label in GATED}
 
 
+# between what the two forms gave on the emulated machine: a grid 0.69 to 0.78, a least interval 0.24 to 0.25
+IN_STEP = 0.4
+
+
 def in_step(ends, period):
     """The largest share of `ends` that falls in one fifth of the period, as marks of that
     period have it: near one on a grid, whose late starts are made up; about a fifth where each
@@ -885,7 +889,7 @@ def link_period(ctx):
                 span, median, step = sum(gaps), gaps[len(gaps) // 2], in_step(t, 1_000_000)
                 # an end is late by what its transfer waited for the bus: two periods' worth at the most
                 good_.append(len(t) > 500 and len(gaps) <= span / 1_000_000 + 2 and 900_000 <= median <= 1_300_000
-                             and (step >= 0.5) == bool(grid) and spoiled[k] == 0 and stalled[k] == 0 and stands)
+                             and (step >= IN_STEP) == bool(grid) and spoiled[k] == 0 and stalled[k] == 0 and stands)
                 said.append(f"{'grid' if grid else 'least'} {k}: {len(gaps)} in {span / 1e6:.0f} ms, median {median / 1e6:.3f} ms, in step {step:.0%}, "
                             f"refused or lost {spoiled[k]}, stalled {stalled[k]}, stands {stands}")
         refused = [m.sh(f"echo {v} > {pace}/jog-l.{what}")[0] != 0 for what, v in (("period", 100001), ("grid", 2))]
