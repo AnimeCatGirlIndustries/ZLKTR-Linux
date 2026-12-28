@@ -567,6 +567,7 @@ pub const Link = struct {
     /// reply), and whether the kernel is powering off (the last frame is what is sent).
     switch_on: ?bool = null,
     powering_off: bool = false,
+    level: u8 = light_level >> 6,
     /// The power controller: the fields its frame is composed from (`setPower`).
     /// `lights_set`: the program has set a state of its own since it opened the node, so the
     /// outputs call leaves the lights alone.
@@ -637,9 +638,25 @@ pub const Link = struct {
         l.state.reserved = .{ 0, 0 };
         l.state_sent_ns = null;
         powerFrame(&l.state, l.tx[0..power_frame_len]);
+        l.levelled();
         l.written = true;
         l.pace.tx_since_ns = now;
         l.pace.tx_pending = true;
+    }
+
+    /// The trial's: the two level bits of the lights (byte 105), 0 to 3, over whatever state
+    /// stands. A state set anew takes the level it finds; no time the driver keeps moves.
+    pub fn setLevel(l: *Link, level: u8) void {
+        if (!l.power or level > 3 or level == l.level) return;
+        l.level = level;
+        l.levelled();
+    }
+
+    fn levelled(l: *Link) void {
+        l.tx[light_level_at] = l.level << 6;
+        const c = crc16(l.tx[0 .. power_frame_len - 4]);
+        l.tx[power_frame_len - 4] = @truncate(c >> 8);
+        l.tx[power_frame_len - 3] = @truncate(c);
     }
 
     /// The last file open for writing was closed, by a program that stopped or one that
@@ -1016,6 +1033,12 @@ export fn mculink_link_gate(index: u32, period_ns: u32, grid: bool) void {
     l.pace.setGate(period_ns, grid);
 }
 
+/// The trial's level of the decks' lights, 0 to 3; for any device but the power controller nothing.
+export fn mculink_link_level(index: u32, level: u8) void {
+    const l = slot(index) orelse return;
+    l.setLevel(level);
+}
+
 /// It was unbound.
 export fn mculink_link_remove(index: u32) void {
     const l = slot(index) orelse return;
@@ -1340,6 +1363,32 @@ fn assertedAndClocked(g: *Pace, t: u64) !void {
     g.asserted_anew = true;
     try testing.expectEqual(Pace.Action.transfer, g.decide(t));
     g.transferred(t, t + 400_000, false);
+}
+
+test "the lights' level (the trial's): the two bits of byte 105 at once, the rest of the frame and the mute's timing as they stood; past 3 and as the machine goes off nothing" {
+    var l: Link = .{};
+    l.init(power, 0);
+    var up = PowerState.unheld;
+    up.mute_off = 1;
+    l.setPower(up, 0);
+    l.state_sent_ns = 5;
+    const was = l.tx;
+    for ([_]u8{ 0, 1, 3 }) |level| {
+        l.setLevel(level);
+        try testing.expectEqual(level << 6, l.tx[light_level_at]);
+        const c = crc16(l.tx[0 .. power_frame_len - 4]);
+        try testing.expectEqualSlices(u8, &.{ @truncate(c >> 8), @truncate(c), 0, 0 }, l.tx[power_frame_len - 4 .. power_frame_len]);
+        try testing.expectEqualSlices(u8, was[0..light_level_at], l.tx[0..light_level_at]);
+        try testing.expectEqualSlices(u8, was[light_level_at + 1 .. power_frame_len - 4], l.tx[light_level_at + 1 .. power_frame_len - 4]);
+        try testing.expectEqual(@as(?u64, 5), l.state_sent_ns);
+    }
+    l.setLevel(4);
+    try testing.expectEqual(@as(u8, 3 << 6), l.tx[light_level_at]);
+    // a state set by a program keeps the level
+    l.setPower(up, 9);
+    try testing.expectEqual(@as(u8, 3 << 6), l.tx[light_level_at]);
+    l.setLevel(2);
+    try testing.expectEqualSlices(u8, &was, &l.tx);
 }
 
 test "a gated device with a period: an assertion before it is due waits for it and is no stall, in either form" {

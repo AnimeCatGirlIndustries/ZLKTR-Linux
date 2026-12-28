@@ -163,6 +163,7 @@ struct mculink_power_state {
 int mculink_link_add(u32 index, const struct mculink_kind *kind, u64 now);
 void mculink_link_opened(u32 index);
 void mculink_link_gate(u32 index, u32 period_ns, bool grid);
+void mculink_link_level(u32 index, u8 level);
 void mculink_link_remove(u32 index);
 int mculink_link_step(u32 index, u64 now, bool line, bool anew, u8 *tx_out, s64 *wake_ns, bool *stalled);
 int mculink_link_done(u32 index, bool ok, const u8 *rx, u64 start, u64 edge, u64 after);
@@ -244,6 +245,7 @@ static struct mculink_gate mculink_gates[MCULINK_MAX];	/* under devs_lock */
 static DEFINE_MUTEX(devs_lock);		/* probe and remove pick and release slots */
 static struct workqueue_struct *mculink_wq;
 static struct dentry *mculink_debugfs;
+static u8 mculink_level = 2;		/* the trial's: the decks' lights, 0 to 3; 2 as shipped */
 
 static void mculink_first_keep(struct mculink_dev *d, bool ok, u64 after, int len);
 
@@ -420,6 +422,8 @@ static void mculink_run(struct mculink_dev *d)
 		if (d->gate)
 			mculink_link_gate(d->index, READ_ONCE(d->gate->period_us) * NSEC_PER_USEC,
 					  READ_ONCE(d->gate->grid));
+		if (d->power)
+			mculink_link_level(d->index, READ_ONCE(mculink_level));
 		len = mculink_link_step(d->index, start, mculink_line(d), anew, d->tx, &wake, &stalled);
 		/* no transfer, but the device's state may have changed: that is a record too */
 		queued = !len && mculink_link_readable(d->index);
@@ -544,6 +548,21 @@ static int mculink_gate_grid_set(void *data, u64 val)
 	return 0;
 }
 DEFINE_DEBUGFS_ATTRIBUTE(mculink_gate_grid_fops, mculink_gate_grid_get, mculink_gate_grid_set, "%llu\n");
+
+static int mculink_level_get(void *data, u64 *val)
+{
+	*val = READ_ONCE(mculink_level);
+	return 0;
+}
+
+static int mculink_level_set(void *data, u64 val)
+{
+	if (val > 3)
+		return -EINVAL;
+	WRITE_ONCE(mculink_level, val);
+	return 0;
+}
+DEFINE_DEBUGFS_ATTRIBUTE(mculink_level_fops, mculink_level_get, mculink_level_set, "%llu\n");
 
 /* The label's pace, with its two files the first time the label is bound. Under devs_lock. */
 static struct mculink_gate *mculink_gate_of(const char *label)
@@ -1442,6 +1461,7 @@ static int __init mculink_init(void)
 	if (!mculink_wq)
 		return -ENOMEM;
 	mculink_debugfs = debugfs_create_dir("mculink", NULL);
+	debugfs_create_file_unsafe("lights.level", 0600, mculink_debugfs, NULL, &mculink_level_fops);
 	ret = spi_register_driver(&mculink_spi_driver);
 	if (ret) {
 		debugfs_remove(mculink_debugfs);

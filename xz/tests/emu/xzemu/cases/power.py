@@ -229,6 +229,32 @@ def power_state(ctx):
                 f"mute_off 2, a reserved byte, read-only, the panel's node: {refusals}")
 
 
+@case("power.level")
+def power_level(ctx):
+    """The trial kernel's file for the decks' lights (the link spec's row 4, for the look at the
+    unit): 0 to 3 stands in the two top bits of byte 105 of every frame the controller is sent,
+    each accepted, the rest as it was; past 3 is refused, 2 is the frame as shipped."""
+    m = ctx.m
+    path = "/sys/kernel/debug/mculink/lights.level"
+    if m.sh(f"cat {path}")[1] != "2":
+        return False, "this kernel has no level file, or it does not start at 2"
+    last = lambda: bytes.fromhex(m.qmp.get("/machine/mcu-power", "last-frame"))  # noqa: E731
+    was = last()
+    seen, ok = {}, was[105] == 0x80
+    for level in (0, 1, 3, 2):
+        m.out(f"echo {level} > {path}")
+        m.passes(0.1)
+        before, now = m.far("power", "accepted", "refused"), last()
+        m.passes(0.1)
+        after = m.far("power", "accepted", "refused")
+        same = now[:105] == was[:105] and now[106:112] == was[106:112]
+        seen[level] = f"{now[105]:#04x}"
+        ok = ok and now[105] == level << 6 and same and after["accepted"] > before["accepted"] and after["refused"] == before["refused"]
+    ok = ok and last() == was
+    refused = m.sh(f"echo 4 > {path}")[0] != 0
+    return ok and refused, f"byte 105 of the last accepted frame at each level {seen}, the rest of the frame as it was and none refused: {ok}; 4 refused {refused}"
+
+
 @case("power.node-closed")
 def power_node_closed(ctx):
     """When the last file open for writing on the node is closed, by a stop or by a program
