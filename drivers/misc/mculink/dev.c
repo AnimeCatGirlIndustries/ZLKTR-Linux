@@ -360,14 +360,16 @@ static irqreturn_t mculink_line_irq(int irq, void *data)
 	struct mculink_dev *d = data;
 
 	/*
-	 * The time a frame is stamped with is when the line was asserted: the first such edge
-	 * since the last transfer. The line's release is an event too, but not that one.
+	 * The line was asserted. Not asserted any more, a transfer has answered that assertion
+	 * before this handler ran (it is a thread, and may be late): the time now is not the next
+	 * frame's, and there is nothing to clock.
 	 */
-	if ((gpiod_cansleep(d->line) ? gpiod_get_value_cansleep(d->line) : gpiod_get_value(d->line)) > 0) {
-		atomic64_cmpxchg(&d->edge_ns, 0, ktime_get_ns());
-		/* the line asserted anew: link.zig clocks a gated device once per assertion */
-		atomic_inc(&d->asserts);
-	}
+	if ((gpiod_cansleep(d->line) ? gpiod_get_value_cansleep(d->line) : gpiod_get_value(d->line)) <= 0)
+		return IRQ_HANDLED;
+	/* the time a frame is stamped with: the first assertion since the last transfer */
+	atomic64_cmpxchg(&d->edge_ns, 0, ktime_get_ns());
+	/* the line asserted anew: link.zig clocks a gated device once per assertion */
+	atomic_inc(&d->asserts);
 	mculink_kick(d);
 	return IRQ_HANDLED;
 }
@@ -381,7 +383,7 @@ static enum hrtimer_restart mculink_timer(struct hrtimer *timer)
 }
 
 /*
- * Run on an edge of the device's line, when a frame is written, and when the time link.zig
+ * Run when the device's line is asserted, when a frame is written, and when the time link.zig
  * asked for is up (a polled device: its period). Transfers for as long as link.zig says so,
  * then arms the timer if it wants to be run again without an event.
  */
@@ -564,8 +566,8 @@ static int mculink_open(struct inode *inode, struct file *file)
 		return -ENOMEM;
 	f->dev = d;
 	f->generation = d->generation;
-	/* one reader a node: records leave one queue, and an open resets what its reader has
-	 * been told. Writers are not counted */
+	/* one reader a node: records leave one queue, and an open empties it and resets what
+	 * its reader has been told. Writers are not counted */
 	mutex_lock(&d->lock);
 	if (file->f_mode & FMODE_READ) {
 		if (d->reader) {
@@ -574,7 +576,8 @@ static int mculink_open(struct inode *inode, struct file *file)
 			return -EBUSY;
 		}
 		d->reader = true;
-		/* the reader of a node just opened is told the device's state first */
+		/* the reader of a node just opened is told the device's state first, then the
+		 * present reply: what was queued before is passed over */
 		mculink_link_opened(d->index);
 	}
 	/* the first writer holds the node: its frames' counter moves (link.zig, stamp) */
@@ -1206,8 +1209,11 @@ static int mculink_probe(struct spi_device *spi)
 	}
 	spi_set_drvdata(spi, d);
 	if (d->line) {
+		/* its assertion only: nothing is owed at the release, which the transfer's end
+		 * brings and the next decision reads */
 		ret = request_any_context_irq(d->irq, mculink_line_irq,
-					      IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
+					      gpiod_is_active_low(d->line) ? IRQF_TRIGGER_FALLING :
+									     IRQF_TRIGGER_RISING,
 					      dev_name(dev), d);
 		if (ret < 0) {
 			dev_err_probe(dev, ret, "interrupt\n");
