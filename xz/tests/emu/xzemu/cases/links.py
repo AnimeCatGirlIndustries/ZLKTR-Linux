@@ -888,43 +888,61 @@ def paced(ctx, period_us, grid, seconds):
     return {label: [r[0] for r in first_records(ctx, label) if r[3] and r[4]] for label in GATED}
 
 
+def in_step(ends, period):
+    """The largest share of `ends` that falls in one fifth of the period, as marks of that
+    period have it: near one on a grid, whose late starts are made up; about a fifth where each
+    start is counted from the last, whose lateness adds up."""
+    tenths = [0] * 10
+    for t in ends:
+        tenths[(t - ends[0]) % period * 10 // period] += 1
+    return max(tenths[i] + tenths[i - 1] for i in range(10)) / max(len(ends), 1)
+
+
 @link_case("link.period")
 def link_period(ctx):
-    """A period for each gated link, in both forms (the link spec's row 3; the trial kernel's
-    debugfs files): at 1 ms never more transfers than a period each, and half of them within
-    0.9 to 1.3 ms of the one before; the far ends refuse and lose nothing and no stall is
-    counted. What is set stands through a binding; one past 100 ms and a form past 1 are
-    refused; 0 again is no pace. (How many a second is said and not asked: a start the machine
+    """A period for each gated link, in both forms (the link spec's row 3; debugfs): at 1 ms
+    never more transfers than a period each, their median 0.9 to 1.3 ms after the one before;
+    a grid's keep step with its marks and a least interval's do not; the far ends refuse and
+    lose nothing and no stall is counted. What is set stands through a binding; one past
+    100 ms and a form past 1 are refused; 0 again is no pace. It asks of the machine that
+    each link's median with no period is under 0.9 ms, and says so where it is not: such a
+    machine shows no period. (How many a second is said and not asked: a start the machine
     makes late by more than a period is a mark lost, and it makes some, on the polled link
-    too. What tells the forms apart is link.zig's host tests'.)"""
+    too.)"""
     m = ctx.m
     pace = "/sys/kernel/debug/mculink"
     files = " ".join(f"{pace}/{label}.{what}" for label in GATED for what in ("period", "grid"))
     if m.sh(f"ls {files}")[0] != 0:
         return False, "this kernel has no pace files"
     count = lambda: {k: sum(m.far(k, "refused", "lost").values()) for k in GATED}  # noqa: E731
-    said, good_ = [], []
-    for grid in (1, 0):
-        ends = paced(ctx, 1000, grid, 3)
-        before = count()
-        m.passes(1)
-        spoiled = {k: n - before[k] for k, n in count().items()}
-        stands = m.out(f"cat {files}").split() == ["1000", str(grid)] * len(GATED)
-        stalled = {k: counters(ctx, k).get("stalled", -1) for k in GATED}
-        for k, t in ends.items():
-            gaps = sorted(b - a for a, b in zip(t, t[1:], strict=False)) or [0]
-            span, median = sum(gaps), gaps[len(gaps) // 2]
-            # an end is late by what its transfer waited for the bus: two periods' worth at the most
-            good_.append(len(t) > 500 and len(gaps) <= span / 1_000_000 + 2 and 900_000 <= median <= 1_300_000
-                         and spoiled[k] == 0 and stalled[k] == 0 and stands)
-            said.append(f"{'grid' if grid else 'least'} {k}: {len(gaps)} in {span / 1e6:.0f} ms, half of them {median / 1e6:.3f} ms or less after the "
-                        f"one before, refused or lost {spoiled[k]}, stalled {stalled[k]}, stands {stands}")
-    refused = [m.sh(f"echo {v} > {pace}/jog-l.{what}")[0] != 0 for what, v in (("period", 100001), ("grid", 2))]
-    ends = paced(ctx, 0, 0, 1)
-    free = {k: (len(t) - 1) * 1e9 / (t[-1] - t[0]) if len(t) > 1 else 0 for k, t in ends.items()}
-    rebind(ctx, *GATED)
-    ok = all(good_) and all(refused) and all(n > 1100 for n in free.values())
-    return ok, "; ".join(said) + f"; past the bounds refused {refused}; at 0 again a second: {({k: round(n) for k, n in free.items()})}"
+    gaps_of = lambda t: sorted(b - a for a, b in zip(t, t[1:], strict=False)) or [0]  # noqa: E731
+    said, good_, free = [], [], {}
+    try:
+        for grid in (1, 0):
+            ends = paced(ctx, 1000, grid, 3)
+            before = count()
+            m.passes(1)
+            spoiled = {k: n - before[k] for k, n in count().items()}
+            stands = m.out(f"cat {files}").split() == ["1000", str(grid)] * len(GATED)
+            stalled = {k: counters(ctx, k).get("stalled", -1) for k in GATED}
+            for k, t in ends.items():
+                gaps = gaps_of(t)
+                span, median, step = sum(gaps), gaps[len(gaps) // 2], in_step(t, 1_000_000)
+                # an end is late by what its transfer waited for the bus: two periods' worth at the most
+                good_.append(len(t) > 500 and len(gaps) <= span / 1_000_000 + 2 and 900_000 <= median <= 1_300_000
+                             and (step >= 0.5) == bool(grid) and spoiled[k] == 0 and stalled[k] == 0 and stands)
+                said.append(f"{'grid' if grid else 'least'} {k}: {len(gaps)} in {span / 1e6:.0f} ms, median {median / 1e6:.3f} ms, in step {step:.0%}, "
+                            f"refused or lost {spoiled[k]}, stalled {stalled[k]}, stands {stands}")
+        refused = [m.sh(f"echo {v} > {pace}/jog-l.{what}")[0] != 0 for what, v in (("period", 100001), ("grid", 2))]
+    finally:
+        free = {k: gaps_of(t) for k, t in paced(ctx, 0, 0, 1).items()}
+        rebind(ctx, *GATED)
+    medians = {k: gaps[len(gaps) // 2] for k, gaps in free.items()}
+    fast = all(0 < n < 900_000 for n in medians.values())
+    said = "; ".join(said) + f"; past the bounds refused {refused}; at 0 again the median {({k: round(n / 1e6, 3) for k, n in medians.items()})} ms"
+    if not fast:
+        said = "with no period this machine is not under a millisecond a transfer, so it cannot show one, or 0 did not take the period away: " + said
+    return all(good_) and all(refused) and fast, said
 
 
 @link_case("link.first")

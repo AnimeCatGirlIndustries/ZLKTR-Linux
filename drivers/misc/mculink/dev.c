@@ -240,7 +240,8 @@ struct mculink_dev {
 };
 
 static struct mculink_dev devs[MCULINK_MAX];
-static struct mculink_gate mculink_gates[MCULINK_MAX];	/* under devs_lock */
+/* the labels under devs_lock; the two values each read and written alone */
+static struct mculink_gate mculink_gates[MCULINK_MAX];
 static DEFINE_MUTEX(devs_lock);		/* probe and remove pick and release slots */
 static struct workqueue_struct *mculink_wq;
 static struct dentry *mculink_debugfs;
