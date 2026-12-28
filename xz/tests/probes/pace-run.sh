@@ -30,6 +30,14 @@ set -eu
 out=$1 seconds=$2
 shift 2
 case "$seconds" in ''|*[!0-9]*|0*) echo "SECONDS is a whole number of seconds, 1 or more" >&2; exit 2 ;; esac
+# the utility image's root has links to only some of BusyBox's tools: the rest by BusyBox itself
+for tool in awk basename cat cut grep mkdir mount sleep tr; do
+    command -v "$tool" > /dev/null && continue
+    rc=0
+    busybox "$tool" --help > /dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 127 ] || { echo "no $tool here, and no BusyBox that has it" >&2; exit 1; }
+    eval "$tool() { busybox $tool \"\$@\"; }"
+done
 dbg=/sys/kernel/debug/mculink
 drv=/sys/bus/spi/drivers/mculink
 
