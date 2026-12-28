@@ -877,6 +877,56 @@ def link_ready_edge(ctx):
     return ok, "; ".join(f"{label}: {i} interrupts of its line for {n} transfers ({i / max(n, 1):.2f} each)" for label, (i, n) in per.items())
 
 
+def paced(ctx, period_us, grid, seconds):
+    """The gated links bound again at a pace, each with a frame: the ends of each one's transfers
+    with that frame, in ns, from its record."""
+    pace = "/sys/kernel/debug/mculink"
+    ctx.m.out("; ".join(f"echo {grid} > {pace}/{label}.grid; echo {period_us} > {pace}/{label}.period" for label in GATED))
+    rebind(ctx, *GATED)
+    for label in GATED:
+        ctx.m.out(f"xzt link write {NODE[label]} {good(ctx, label, 0x15).hex()}")
+    ctx.m.passes(seconds)
+    return {label: [r[0] for r in first_records(ctx, label) if r[3] and r[4]] for label in GATED}
+
+
+@link_case("link.period")
+def link_period(ctx):
+    """A period for each gated link, in both forms (the link spec's row 3; the trial kernel's
+    debugfs files): at 1 ms a grid gives 990 to 1,000 transfers a second and no more than 11 in
+    any 10 ms, a least interval never two ends closer than the period, less 0.1 ms for a
+    transfer's own length; with either the far ends refuse and lose nothing and no stall is
+    counted. What is set stands through a binding; one past 100 ms and a form past 1 are
+    refused; 0 again is no pace."""
+    m = ctx.m
+    pace = "/sys/kernel/debug/mculink"
+    files = " ".join(f"{pace}/{label}.{what}" for label in GATED for what in ("period", "grid"))
+    if m.sh(f"ls {files}")[0] != 0:
+        return False, "this kernel has no pace files"
+    count = lambda: {k: sum(m.far(k, "refused", "lost").values()) for k in GATED}  # noqa: E731
+    said, good_ = [], []
+    for grid in (1, 0):
+        ends = paced(ctx, 1000, grid, 3)
+        before = count()
+        m.passes(1)
+        spoiled = {k: n - before[k] for k, n in count().items()}
+        stands = m.out(f"cat {files}").split() == ["1000", str(grid)] * len(GATED)
+        stalled = {k: counters(ctx, k).get("stalled", -1) for k in GATED}
+        for k, t in ends.items():
+            rate = (len(t) - 1) * 1e9 / (t[-1] - t[0]) if len(t) > 1 else 0
+            least = min((b - a for a, b in zip(t, t[1:], strict=False)), default=0)
+            crowd = max((sum(1 for x in t[i:i + 40] if x < t[i] + 10_000_000) for i in range(len(t))), default=0)
+            held = 990 <= rate <= 1000.5 and crowd <= 11 if grid else 500 <= rate <= 1000.5 and least >= 900_000
+            good_.append(held and len(t) > 1000 and spoiled[k] == 0 and stalled[k] == 0 and stands)
+            said.append(f"{'grid' if grid else 'least'} {k}: {rate:.1f} a second of {len(t)}, the closest {least / 1e6:.3f} ms, "
+                        f"at most {crowd} in 10 ms, refused or lost {spoiled[k]}, stalled {stalled[k]}, stands {stands}")
+    refused = [m.sh(f"echo {v} > {pace}/jog-l.{what}")[0] != 0 for what, v in (("period", 100001), ("grid", 2))]
+    ends = paced(ctx, 0, 0, 1)
+    free = {k: (len(t) - 1) * 1e9 / (t[-1] - t[0]) if len(t) > 1 else 0 for k, t in ends.items()}
+    rebind(ctx, *GATED)
+    ok = all(good_) and all(refused) and all(n > 1100 for n in free.values())
+    return ok, "; ".join(said) + f"; past the bounds refused {refused}; at 0 again a second: {({k: round(n) for k, n in free.items()})}"
+
+
 @link_case("link.first")
 def link_first(ctx):
     """The debugfs record of the first transfers holds them in its format: numbered from 0,
