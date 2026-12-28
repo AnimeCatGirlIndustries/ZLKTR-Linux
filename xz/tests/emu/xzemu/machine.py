@@ -100,6 +100,8 @@ class Qmp:
             self.s.close()
 
 
+BOOT_S = 240   # the machine's seconds a start may take until the guest's agent answers
+RESET_S = 60   # and those to a reset that is on its way: the longest awaited is a panic's, 10 s after it
 HUNG_S = 300   # the host's seconds after which a machine that did not do what was awaited is taken for hung
 
 
@@ -215,6 +217,18 @@ class Machine:
             return at - first >= seconds or now - last[1] > HUNG_S
         return over
 
+    def until(self, test, seconds, pause=0.05):
+        """Ask `test` until it answers with something true, at most `seconds` (a `limit`): its last
+        answer. It is asked once more after the limit is over. `pause` is the host's, between two
+        askings, so the machine may be stopped; it is no delay a case may count on."""
+        over = self.limit(seconds)
+        while True:
+            late = over()
+            got = test()
+            if got or late:
+                return got
+            time.sleep(pause)
+
     def sh(self, cmd, timeout=60, poll=False):
         """Run `cmd` under the guest's /bin/sh: (exit status, what it wrote). Status 255 and
         what came when the agent could not be reached or did not finish in `timeout` (`limit`:
@@ -246,14 +260,9 @@ class Machine:
     def out(self, cmd, timeout=60):
         return self.sh(cmd, timeout)[1]
 
-    def wait_agent(self, deadline):
-        while time.time() < deadline:
-            if not self.alive():
-                return False
-            if self.sh("true", timeout=5, poll=True)[0] == 0:
-                return True
-            time.sleep(1)
-        return False
+    def wait_agent(self, seconds=BOOT_S):
+        """Wait, at most `seconds` (a `limit`), until the guest's agent answers: whether it did."""
+        return self.until(lambda: not self.alive() or self.sh("true", timeout=5, poll=True)[0] == 0, seconds, 1) and self.alive()
 
     def console(self):
         try:
@@ -350,24 +359,21 @@ class Machine:
                 best = ((before + after) / 2 - uptime - 0.005, (after - before) / 2 + 0.005)
         return best
 
-    def wait_reset(self, before, zero=0.0, seconds=HUNG_S):
-        """Wait until the machine has been reset more than `before` times: the guest's uptime
-        at which it was reset, by the machine's clock (`zero` from uptime_at_zero, taken before;
-        without it the answer only says that a reset came); or None if no reset came. `seconds` is the host's and only ends a wait on a machine that
-        is hung: no case reads it as a time."""
-        t0 = time.time()
-        while time.time() - t0 < seconds:
-            if self.resets() > before:
-                return self.qmp.get("/machine", "reset-ns") / 1e9 - zero
-            time.sleep(0.1)
+    def wait_reset(self, before, zero=0.0, seconds=RESET_S):
+        """Wait, at most `seconds` (a `limit`), until the machine has been reset more than `before`
+        times: the guest's uptime at which it was reset, by the machine's clock (`zero` from
+        uptime_at_zero, taken before; without it the answer only says that a reset came); or
+        None if no reset came."""
+        if self.until(lambda: self.resets() > before, seconds, 0.1):
+            return self.qmp.get("/machine", "reset-ns") / 1e9 - zero
         return None
 
-    def reboot(self, seconds=240):
+    def reboot(self, seconds=BOOT_S):
         """Reset and start the machine (from a shutdown too) and wait for its agent."""
         self.qmp.cmd("system_reset")
         if self.status() != "running":
             self.qmp.cmd("cont")
-        return self.wait_agent(time.time() + seconds)
+        return self.wait_agent(seconds)
 
     # ---- the microcontrollers' and the sound path's sockets ----
     def _listen(self):
@@ -410,56 +416,60 @@ class Machine:
         return {p: self.qmp.get(f"/machine/mcu-{label}", p) for p in props}
 
     def far_reaches(self, label, prop, value, timeout=5):
-        """Wait, at most `timeout` seconds, for a model's count to reach `value`: the count."""
-        end = time.time() + timeout
+        """Wait, at most `timeout` seconds (a `limit`), for a model's count to reach `value`: the count."""
+        self.until(lambda: self.far(label, prop)[prop] >= value, timeout, 0.02)
+        return self.far(label, prop)[prop]
+
+    def _hears(self, timeout, look):
+        """Ask `look(late)` under `hearing`, again as more is heard, until it answers other than
+        None or `timeout` seconds (a `limit`) are over: its answer. It is asked a last time then,
+        `late` true. The limit asks the monitor, so it is never asked under `hearing`: the
+        machine may be waiting for a socket to be read before it answers."""
+        over = self.limit(timeout)
         while True:
-            got = self.far(label, prop)[prop]
-            if got >= value or time.time() >= end:
-                return got
-            time.sleep(0.02)
+            late = over()
+            with self.hearing:
+                got = look(late)
+                if got is not None or late:
+                    return got
+                self.hearing.wait(0.2)
 
     def find(self, label, pattern, timeout=3):
         """Wait for `pattern` among what a socket heard: what was heard before it (both are
         then forgotten), or None if it did not come within `timeout` seconds."""
-        end = time.time() + timeout
-        with self.hearing:
-            buf = self.heard[label]
-            while True:
-                at = buf.find(pattern)
-                if at >= 0:
-                    before = bytes(buf[:at])
-                    self._drop(label, at + len(pattern))
-                    return before
-                left = end - time.time()
-                if left <= 0:
-                    return None
-                self.hearing.wait(left)
+        def look(late):
+            at = self.heard[label].find(pattern)
+            if at < 0:
+                return None
+            before = bytes(self.heard[label][:at])
+            self._drop(label, at + len(pattern))
+            return before
+        return self._hears(timeout, look)
 
     def find_transfer(self, label, size, match, timeout=3):
         """Wait for a transfer of `size` bytes that `match` accepts, among the whole transfers a
         socket heard since it was last forgotten: (what was heard before it, the transfer), both
         then forgotten; or (None, None) if none came within `timeout` seconds. For a written
         frame, whose counter and check the driver stamps, compared by its content."""
-        end = time.time() + timeout
+        # by the stream's place, not the buffer's: a forgetting that landed inside a transfer
+        # leaves its tail, which is no transfer and may still be on its way
         with self.hearing:
-            buf = self.heard[label]
-            # by the stream's place, not the buffer's: a forgetting that landed inside a transfer
-            # leaves its tail, which is no transfer and may still be on its way
             first = at = self._edge(label, size)
-            while True:
-                first, at = max(first, self._edge(label, size)), max(at, self._edge(label, size))
-                while at + size <= self.dropped[label] + len(buf):
-                    k = at - self.dropped[label]
-                    t = bytes(buf[k:k + size])
-                    if match(t):
-                        before = bytes(buf[first - self.dropped[label]:k])
-                        self._drop(label, k + size)
-                        return before, t
-                    at += size
-                left = end - time.time()
-                if left <= 0:
-                    return None, None
-                self.hearing.wait(left)
+
+        def look(late):
+            nonlocal first, at
+            buf = self.heard[label]
+            first, at = max(first, self._edge(label, size)), max(at, self._edge(label, size))
+            while at + size <= self.dropped[label] + len(buf):
+                k = at - self.dropped[label]
+                t = bytes(buf[k:k + size])
+                if match(t):
+                    before = bytes(buf[first - self.dropped[label]:k])
+                    self._drop(label, k + size)
+                    return before, t
+                at += size
+            return None
+        return self._hears(timeout, look) or (None, None)
 
     def _edge(self, label, size):
         """The stream's place of the first whole transfer of `size` bytes among what is kept."""
@@ -468,20 +478,16 @@ class Machine:
     def recv_transfers(self, label, size, count, timeout=3):
         """Up to `count` whole transfers of `size` bytes a socket heard, from the first whole
         one kept, within `timeout` seconds; they and what was before them are then forgotten."""
-        deadline = time.time() + timeout
-        with self.hearing:
+        def look(late):
             buf = self.heard[label]
-            while True:
-                k = self._edge(label, size) - self.dropped[label]
-                have = max(0, len(buf) - k) // size
-                left = deadline - time.time()
-                if have >= count or left <= 0:
-                    break
-                self.hearing.wait(left)
-            n = min(have, count)
+            k = self._edge(label, size) - self.dropped[label]
+            n = min(max(0, len(buf) - k) // size, count)
+            if n < count and not late:
+                return None
             data = bytes(buf[k:k + n * size])
             self._drop(label, k + n * size if n else 0)
-        return data
+            return data
+        return self._hears(timeout, look)
 
     def forget(self, label):
         """Forget what one socket has heard so far."""
@@ -490,34 +496,32 @@ class Machine:
 
     def recv(self, label, n, timeout=3):
         """Up to n bytes the SoC clocked out to a microcontroller, within `timeout` seconds."""
-        deadline = time.time() + timeout
-        with self.hearing:
-            buf = self.heard[label]
-            while len(buf) < n and self.hearing.wait(max(0.0, deadline - time.time())):
-                pass
-            data = bytes(buf[:n])
+        def look(late):
+            data = bytes(self.heard[label][:n])
+            if len(data) < n and not late:
+                return None
             self._drop(label, n)
-        return data
+            return data
+        return self._hears(timeout, look)
 
-    def take(self, label, timeout):
-        """Everything heard on a socket so far, waiting up to `timeout` for the first of it."""
+    def take(self, label):
+        """Everything heard on a socket so far."""
         with self.hearing:
-            buf = self.heard[label]
-            if not buf:
-                self.hearing.wait_for(lambda: buf, timeout)
-            data = bytes(buf)
+            data = bytes(self.heard[label])
             self._drop(label)
         return data
 
     def drain(self, quiet=0.1, limit=1.0):
         """Forget what the sockets have heard, once those that speak only on a change have been
-        quiet for `quiet` seconds, or after `limit` seconds whatever they do."""
-        end = time.time() + limit
-        with self.hearing:
-            while time.time() < end:
-                sizes = [len(self.heard[k]) for k in SPARSE]
-                self.hearing.wait_for(lambda s=sizes: s != [len(self.heard[k]) for k in SPARSE], quiet)
-                if sizes == [len(self.heard[k]) for k in SPARSE]:
-                    break
-            for label in self.heard:
-                self._drop(label)
+        quiet for `quiet` seconds of the machine's, or after `limit` seconds whatever they do."""
+        over = self.limit(limit)
+        said = None
+        while True:
+            late = over()
+            with self.hearing:
+                before, said = said, [self.dropped[k] + len(self.heard[k]) for k in SPARSE]
+                if said == before or late:
+                    for label in self.heard:
+                        self._drop(label)
+                    return
+            self.passes(quiet)

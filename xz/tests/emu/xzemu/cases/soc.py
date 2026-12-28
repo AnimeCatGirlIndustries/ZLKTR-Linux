@@ -7,7 +7,6 @@ import json
 import re
 import time
 
-from ..machine import HUNG_S
 from . import case
 
 OCOTP_SHADOW = 0x021BC400  # the fuse controller's shadow registers, a word each 0x10 apart
@@ -92,8 +91,8 @@ def resting(ctx):
     for gpu in GPUS:
         use(ctx, gpu, False)
     c = gpc(m)
-    end = time.time() + 5
-    while time.time() < end:
+    over = m.limit(5)
+    while not over():
         m.passes(0.4)
         again = gpc(m)
         idle = all(m.out(f"cat /sys/bus/platform/devices/{g}/power/runtime_status") == "suspended" for g in GPUS)
@@ -104,10 +103,11 @@ def resting(ctx):
 
 
 def settle(m, test, seconds):
-    end = time.time() + seconds
+    over = m.limit(seconds)
     while True:
+        late = over()
         c = gpc(m)
-        if test(c) or time.time() > end:
+        if test(c) or late:
             return c
         m.passes(0.1)
 
@@ -248,9 +248,7 @@ def machine_mark(ctx):
             zero = "refused"
     finally:
         m.qmp.cmd("cont")
-    hung = time.time() + HUNG_S
-    while time.time() < hung and m.qmp.get("/machine", "clock-mark") != number:
-        time.sleep(0.001)  # a poll of the host's: the machine may be stopped
+    m.until(lambda: m.qmp.get("/machine", "clock-mark") == number, 5, 0.001)
     came = m.qmp.get("/machine", "clock-mark")
     second = m.qmp.get("/machine", "clock-mark-ns") / 1e9
     after = m.mark()

@@ -9,12 +9,10 @@ import threading
 import time
 
 from .. import nand as image
-from ..machine import HUNG_S
+from ..machine import HUNG_S, RESET_S
 from . import case
 from .links import at_rest, content, facts, power_reply, stamp
 from .nand import mtds, scratch
-
-BOOT_S = 240
 
 
 def detached(ctx, cmd):
@@ -24,7 +22,7 @@ def detached(ctx, cmd):
 
 def back(ctx):
     """Wait for the agent after the machine started again; the links at rest again."""
-    up = ctx.m.wait_agent(time.time() + BOOT_S)
+    up = ctx.m.wait_agent()
     if up:
         ctx.booted()
     return up
@@ -49,9 +47,9 @@ def watch_power_off(m, frames, seconds):
     readings saw a last frame at the controller with the mixer not yet prepared or a jog not yet
     standing by, the last frames sent, the machine's status, whether the supply is still on, and
     the jogs as they stood at the last reading with the supply on."""
-    deadline = time.time() + seconds
+    over = m.limit(seconds)
     status, supply, early, sent, jogs = "", True, 0, 0, (False, {})
-    while time.time() < deadline and status != "shutdown" and supply:
+    while status != "shutdown" and supply and not over():
         prepared_there = m.far("mixer", "prepared")["prepared"]
         standing = jogs_standing_by(m)
         sent = last_frames(m) - frames
@@ -62,7 +60,7 @@ def watch_power_off(m, frames, seconds):
             jogs = standing
     # the supply read gone after the status was read: the machine stops a moment after the
     # supply goes, so read its status again until it does (or the watch's time is up)
-    while time.time() < deadline and not supply and status != "shutdown":
+    while not supply and status != "shutdown" and not over():
         time.sleep(0.05)  # a poll of the host's: the machine may be stopped
         status = m.status()
     return early, sent, status, supply, jogs
@@ -106,11 +104,7 @@ def panic_restart(ctx):
     zero, width = m.uptime_at_zero()
     seen = len(m.console())
     m.out("touch /tmp/panic")
-    deadline = time.time() + HUNG_S
-    while time.time() < deadline and "Kernel panic" not in m.console()[seen:]:
-        time.sleep(0.05)  # a poll of the host's: the machine may be stopped
-
-    said = "Kernel panic" in m.console()[seen:]
+    said = m.until(lambda: "Kernel panic" in m.console()[seen:], RESET_S)
     at = m.wait_reset(resets, zero)
     line = next((x for x in m.console()[seen:].splitlines() if "Kernel panic" in x), "")
     # both ends on the guest's clocks: the line's own stamp (the kernel's log clock, which starts
@@ -154,7 +148,7 @@ def power_off_switch_on(ctx):
     text = m.console()[seen:]
     in_order = said_in_order(text)
     m.send("power", power_reply(ctx, on=True))
-    up = m.reboot(BOOT_S)
+    up = m.reboot()
     if up:
         at_rest(ctx)
     ok = asked and not was["prepared"] and now["prepared"] and now["accepted"] > was["accepted"] and in_order and early == 0 and sent > 0 \
@@ -184,7 +178,7 @@ def nand_fault_busy(ctx):
     ctx.m.passes(0.5)
     timed_out = "gpmi-nand 112000.nand-controller: DMA timeout" in m.console()[seen:]
     resets = m.resets()
-    up = m.reboot(BOOT_S)
+    up = m.reboot()
     if up:
         ctx.booted()
     again = m.sh(f"nanddump -n -s {offset} -l {image.PAGE} -f /tmp/page /dev/mtd{mtds(ctx)['kernel_b'][0]} 2>&1; echo exit $?")[1] if up else ""
@@ -210,7 +204,7 @@ def power_off(ctx):
     in_order = said_in_order(text)
     stayed = "the supply is still on" in text
     m.send("power", power_reply(ctx, on=True))
-    up = m.reboot(BOOT_S)
+    up = m.reboot()
     if up:
         at_rest(ctx)
     ok = status == "shutdown" and sent > 0 and not stayed and early == 0 and jogs[0] and in_order and up

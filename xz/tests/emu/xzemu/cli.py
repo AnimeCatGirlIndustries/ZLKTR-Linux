@@ -22,14 +22,13 @@ from xzk.cli import services
 
 from . import changed, guest, nand
 from .cases import BOOTS, CASES, Context
-from .machine import Machine
+from .machine import BOOT_S, Machine
 
 HERE = Path(__file__).resolve().parent
 XZ = HERE.parents[2]
 REPO = XZ.parent
 CACHE = XZ / ".cache" / "xzemu"
 VARIANTS = ("utility", "recovery", "release")
-BOOT_S = 240
 # The emulator build the cases are written against: a tag of xz-emu's store, and the commit it
 # is. The cases name what that build's machine does (the five microcontrollers as models of
 # their firmware, their counts over the monitor), so a run takes that build and no other: a
@@ -150,10 +149,10 @@ def run_boot(boot, names, ctx, wait):
         m.start(wait)
         waited = time.time() - asked
         print(f"{boot} machine started at {time.strftime('%H:%M:%S')}, process {m.proc.pid}, SSH port {m.port}, {built_from(rd.path)}", flush=True)
-        up = m.wait_agent(time.time() + BOOT_S)
+        up = m.wait_agent()
         if not up:
             for name in names:
-                results.append(report(name, False, f"the {boot} machine's agent did not answer within {BOOT_S} s", 0))
+                results.append(report(name, False, f"the {boot} machine's agent did not answer within {BOOT_S} s of the machine's clock", 0))
             return results, waited
         ctx.machine = m
         ctx.boot = boot
@@ -164,7 +163,7 @@ def run_boot(boot, names, ctx, wait):
                 break
             if m.sh("true", 10)[0] != 0:
                 # a case left the machine without its agent: start it again for the next
-                if not m.reboot(BOOT_S):
+                if not m.reboot():
                     break
                 ctx.booted()
         done = {r[0] for r in results}

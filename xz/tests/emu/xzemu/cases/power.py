@@ -4,6 +4,7 @@ and the outputs call. The power-off cases come last (resets.py): they stop the m
 import re
 import time
 
+from ..machine import BOOT_S
 from . import case
 from .links import Background, at_rest, facts, first_records, power_reply, rebind, stamp
 
@@ -78,14 +79,10 @@ def switched_on_again(ctx):
     if m.sh(f"touch {MARK}", timeout=10)[0] != 0:
         return False
     m.send("power", power_reply(ctx, on=True))
-    end = time.time() + 240
-    while time.time() < end:
-        status, out = m.sh(f"[ -e {MARK} ] && echo same || echo new", timeout=5, poll=True)
-        if status == 0 and out == "new":
-            ctx.booted()
-            return True
-        time.sleep(0.5)  # a poll of the host's: the machine may be stopped
-    return False
+    again = m.until(lambda: m.sh(f"[ -e {MARK} ] && echo same || echo new", timeout=5, poll=True) == (0, "new"), BOOT_S, 0.5)
+    if again:
+        ctx.booted()
+    return again
 
 
 @case("power.switch-level")
@@ -349,7 +346,7 @@ def power_mute_warm(ctx):
     it open: the first outputs state read after the restart, before anything is asked, says a warm
     start and the mute open, the line still high and no change of it; the waiting call with 2
     returns at once; GPR10 keeps both of the driver's bits."""
-    from .resets import BOOT_S, detached
+    from .resets import detached
     m = ctx.m
     line_before = bool(m.qmp.get("/machine/mcu-power", "mute-line"))
     if not line_before:
@@ -359,7 +356,7 @@ def power_mute_warm(ctx):
     resets = m.resets()
     detached(ctx, "reboot -f")
     took = m.wait_reset(resets)
-    up = m.wait_agent(time.time() + BOOT_S)
+    up = m.wait_agent()
     first = bits(m.out("xzt outputs /dev/mcu-power r get")) if up else None
     if up:
         ctx.booted()

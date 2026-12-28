@@ -2,15 +2,14 @@
 """The board's other devices as the kernel's own drivers take them on the machine: the display
 path, the touch controller, the panel's LEDs, the sound card, the USB-A hub and what is plugged
 behind it, the Ethernet controller."""
+import contextlib
 import itertools
 import re
 import socket
 import struct
 import threading
-import time
 
 from .. import tree
-from ..machine import HUNG_S
 from . import case
 from .links import Background
 from .soc import cpu_list, irqs_sent_to
@@ -148,23 +147,18 @@ def plug(ctx, image):
 def pull(ctx):
     m = ctx.m
     m.qmp.cmd("device_del", id="xzstick")
-    deadline = time.time() + 10
-    while time.time() < deadline:
+
+    def freed():
         try:
             m.qmp.cmd("blockdev-del", **{"node-name": "xzstick"})
-            return
+            return True
         except RuntimeError:
-            ctx.m.passes(0.2)
+            return False
+    m.until(freed, 10, 0.2)
 
 
 def wait_disk(ctx, present, seconds=20):
-    deadline = time.time() + seconds
-    while time.time() < deadline:
-        there = ctx.m.sh("test -b /dev/sda")[0] == 0
-        if there == present:
-            return True
-        ctx.m.passes(0.5)
-    return False
+    return ctx.m.until(lambda: (ctx.m.sh("test -b /dev/sda")[0] == 0) == present, seconds, 0.5)
 
 
 @case("usb.stick")
@@ -201,23 +195,18 @@ def usb_midi_host(ctx):
     m.qmp.cmd("device_add", driver="xdj-xz-usb-midi", bus="usb-bus.1", chardev="xzmidi", id="xzmidi")
     peer = socket.socket(socket.AF_UNIX)
     peer.connect(str(path))
-    peer.settimeout(5)
-    deadline = time.time() + 20
-    node = ""
-    while time.time() < deadline and not node:
-        node = m.out("ls /dev/snd/ | grep -m1 '^midiC'")
-        ctx.m.passes(0.5)
+    peer.settimeout(0.5)
+    node = m.until(lambda: m.out("ls /dev/snd/ | grep -m1 '^midiC'"), 20, 0.5)
     out_bytes = bytes([0x90, 0x3C, 0x40])
     m.out(f"printf '\\220\\074\\100' > /dev/snd/{node}") if node else None
     heard = b""
-    try:
-        while len(heard) < 3:
-            chunk = peer.recv(16)
-            if not chunk:
-                break
-            heard += chunk
-    except OSError:
-        pass
+
+    def three():
+        nonlocal heard
+        with contextlib.suppress(OSError):
+            heard += peer.recv(16)
+        return len(heard) >= 3
+    m.until(three, 5)
     bg = Background(ctx, f"timeout 5 dd if=/dev/snd/{node} bs=3 count=1 2>/dev/null | od -An -tx1")
     ctx.m.passes(0.8)
     threading.Thread(target=lambda: peer.sendall(bytes([0x80, 0x3C, 0x00])), daemon=True).start()
@@ -268,13 +257,15 @@ def wait_node(ctx, what, present=True, seconds=20):
     """The event node that `what` says yes to (a node found by what it can do, as a program
     with no udev finds it), once there; with `present` false, None once the guest says there is
     none, and "?" if it never said."""
-    deadline = time.time() + seconds
-    while True:
+    found = "?"
+
+    def settled():
+        nonlocal found
         nodes = input_nodes(ctx)
         found = "?" if nodes is None else next((n for n, caps in nodes.items() if what(caps)), None)
-        if (nodes is not None and (found is not None) == present) or time.time() >= deadline:
-            return found if present or found else None
-        ctx.m.passes(0.5)
+        return nodes is not None and (found is not None) == present
+    ctx.m.until(settled, seconds, 0.5)
+    return found
 
 
 def port_of(ctx, node):
@@ -462,17 +453,22 @@ def net_fec(ctx):
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
     srv.listen(1)
-    srv.settimeout(10)
+    srv.settimeout(0.5)
     port = srv.getsockname()[1]
     bg = Background(ctx, f"echo xzemu-net | nc -w 3 10.0.2.2 {port}")
-    heard = b""
-    try:
-        conn, _ = srv.accept()
-        conn.settimeout(5)
-        heard = conn.recv(64)
+    conn, heard = None, b""
+
+    def carried():
+        nonlocal conn, heard
+        with contextlib.suppress(OSError):
+            if conn is None:
+                conn, _ = srv.accept()
+                conn.settimeout(0.5)
+            heard = conn.recv(64)
+        return heard
+    m.until(carried, 10)
+    if conn:
         conn.close()
-    except OSError:
-        pass
     srv.close()
     bg.join()
     ok = info == ["fec", "1", "100", "full", "up"] and heard.strip() == b"xzemu-net"
@@ -505,9 +501,7 @@ def display_scanout(ctx):
     m = ctx.m
     card = drm_card(ctx)
     bg = Background(ctx, f"xzt drm {card} 3000 0")
-    deadline = time.time() + 10
-    while time.time() < deadline and not m.qmp.get("/machine/ipu1", "scanning"):
-        ctx.m.passes(0.2)
+    m.until(lambda: m.qmp.get("/machine/ipu1", "scanning"), 10, 0.2)
     ctx.m.passes(0.5)
     scanning = m.qmp.get("/machine/ipu1", "scanning")
     dump = m.run / "scanout.ppm"
@@ -670,12 +664,12 @@ def backlight_levels(ctx):
     bl = "/sys/class/backlight/backlight"
     default, top = (int(x) for x in m.out(f"cat {bl}/brightness {bl}/max_brightness").split())
     bg = Background(ctx, f"xzt drm {drm_card(ctx)} 6000 0")
-    deadline = time.time() + 10
+    over = m.limit(10)
     # polled with no pause: the gap to the enable line is measured on the machine's clock, from the
     # reading taken before the last poll that found the PWM off (it came on no earlier). None if
     # the first poll found it on: then nothing says when it came on
     pwm_on, read = None, m.clock()
-    while time.time() < deadline and not m.qmp.get("/machine/pwm1", "enabled"):
+    while not m.qmp.get("/machine/pwm1", "enabled") and not over():
         pwm_on, read = read, m.clock()
 
     def enable():
@@ -689,9 +683,7 @@ def backlight_levels(ctx):
     def at_machine():
         return "hi" if m.qmp.word(0x020AC000) >> 19 & 1 else "lo"
     first = at_machine()
-    hung = time.time() + HUNG_S
-    while time.time() < hung and m.clock() < read + 3 and at_machine() != "hi":
-        pass
+    m.until(lambda: at_machine() == "hi", 3, 0)
     # to a mark taken after the poll that found the line high (it was high no later)
     gap = m.mark() - pwm_on if pwm_on is not None else None
 
@@ -737,7 +729,7 @@ def sound_capture(ctx, cmd, timeout=60):
     finally:
         m.qmp.set("/machine/sound", "capture", False)
     ctx.m.passes(0.5)
-    data = m.take("sound", 0)
+    data = m.take("sound")
     whole = len(data) // SOUND_RECORD.size * SOUND_RECORD.size
     return list(SOUND_RECORD.iter_unpack(data[:whole])), out
 
