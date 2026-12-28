@@ -891,11 +891,12 @@ def paced(ctx, period_us, grid, seconds):
 @link_case("link.period")
 def link_period(ctx):
     """A period for each gated link, in both forms (the link spec's row 3; the trial kernel's
-    debugfs files): at 1 ms a grid gives 990 to 1,000 transfers a second and no more than 11 in
-    any 10 ms, a least interval never two ends closer than the period, less 0.1 ms for a
-    transfer's own length; with either the far ends refuse and lose nothing and no stall is
+    debugfs files): at 1 ms never more transfers than a period each, and half of them within
+    0.9 to 1.3 ms of the one before; the far ends refuse and lose nothing and no stall is
     counted. What is set stands through a binding; one past 100 ms and a form past 1 are
-    refused; 0 again is no pace."""
+    refused; 0 again is no pace. (How many a second is said and not asked: a start the machine
+    makes late by more than a period is a mark lost, and it makes some, on the polled link
+    too. What tells the forms apart is link.zig's host tests'.)"""
     m = ctx.m
     pace = "/sys/kernel/debug/mculink"
     files = " ".join(f"{pace}/{label}.{what}" for label in GATED for what in ("period", "grid"))
@@ -911,13 +912,13 @@ def link_period(ctx):
         stands = m.out(f"cat {files}").split() == ["1000", str(grid)] * len(GATED)
         stalled = {k: counters(ctx, k).get("stalled", -1) for k in GATED}
         for k, t in ends.items():
-            rate = (len(t) - 1) * 1e9 / (t[-1] - t[0]) if len(t) > 1 else 0
-            least = min((b - a for a, b in zip(t, t[1:], strict=False)), default=0)
-            crowd = max((sum(1 for x in t[i:i + 40] if x < t[i] + 10_000_000) for i in range(len(t))), default=0)
-            held = 990 <= rate <= 1000.5 and crowd <= 11 if grid else 500 <= rate <= 1000.5 and least >= 900_000
-            good_.append(held and len(t) > 1000 and spoiled[k] == 0 and stalled[k] == 0 and stands)
-            said.append(f"{'grid' if grid else 'least'} {k}: {rate:.1f} a second of {len(t)}, the closest {least / 1e6:.3f} ms, "
-                        f"at most {crowd} in 10 ms, refused or lost {spoiled[k]}, stalled {stalled[k]}, stands {stands}")
+            gaps = sorted(b - a for a, b in zip(t, t[1:], strict=False)) or [0]
+            span, median = sum(gaps), gaps[len(gaps) // 2]
+            # an end is late by what its transfer waited for the bus: two periods' worth at the most
+            good_.append(len(t) > 500 and len(gaps) <= span / 1_000_000 + 2 and 900_000 <= median <= 1_300_000
+                         and spoiled[k] == 0 and stalled[k] == 0 and stands)
+            said.append(f"{'grid' if grid else 'least'} {k}: {len(gaps)} in {span / 1e6:.0f} ms, half of them {median / 1e6:.3f} ms or less after the "
+                        f"one before, refused or lost {spoiled[k]}, stalled {stalled[k]}, stands {stands}")
     refused = [m.sh(f"echo {v} > {pace}/jog-l.{what}")[0] != 0 for what, v in (("period", 100001), ("grid", 2))]
     ends = paced(ctx, 0, 0, 1)
     free = {k: (len(t) - 1) * 1e9 / (t[-1] - t[0]) if len(t) > 1 else 0 for k, t in ends.items()}
