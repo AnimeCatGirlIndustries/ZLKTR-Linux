@@ -142,6 +142,10 @@ def pmic_binds(ctx):
 
 # The regulator core switches off what nobody claims 30 s after the kernel's start-up calls end.
 SWEEP_S = 36
+# the PF0100's own switches, by its data sheet: a rail's register and the bits that are zero when it
+# is off (an LDO's and VREFDDR's enable, the boost's mode in normal operation). Not from the driver,
+# whose table is what they are read to check. VSNVS has none; the bucks' are not the driver's to turn.
+PF0100_ON = {"swbst": (0x66, 0x0c), "vrefddr": (0x6a, 0x10), **{f"vgen{n}": (0x6b + n, 0x10) for n in range(1, 7)}}
 
 
 # late: it waits for the guest's SWEEP_S-th second, and run early it pays for that wait alone (90 s
@@ -150,7 +154,9 @@ SWEEP_S = 36
 def pmic_unused_off(ctx):
     """After the regulator core's sweep, a rail the tree keeps (regulator-always-on) is on and
     a rail it does not keep is off, wherever the driver can switch the rail: what feeds nothing
-    on the board is not left running, and nothing that feeds something is lost."""
+    on the board is not left running, and nothing that feeds something is lost. By the driver's
+    word and by the chip's own registers, read past the driver's cache. (The emulator's chip
+    starts with every rail off, so the off ones show no switching; the kept ones do.)"""
     all_nodes = ctx.tree(ctx.boot)
     pmic = next(path for path, props in all_nodes if "fsl,pfuze100" in tree.strings(props, "compatible"))
     kept = {path.rsplit("/", 1)[1]: "regulator-always-on" in props
@@ -161,6 +167,7 @@ def pmic_unused_off(ctx):
                     "$(cat $r/state 2>/dev/null || echo none); done")
     lines = [line.split() for line in out.splitlines()]
     bound = [w[1] for w in lines if len(w) == 2 and w[0] == "bound"]
+    chip = pf0100_on(ctx.m.out(f"cd /sys/kernel/debug/regmap/{bound[0]} && echo Y > cache_bypass; cat registers; echo N > cache_bypass")) if bound else {}
     state = {w[1].lower(): w[2] for w in lines if len(w) == 3 and bound and w[0] == bound[0]}
     switched = {rail: state[rail] for rail in kept if state.get(rail) in ("enabled", "disabled")}
     wrong = sorted(rail for rail, st in switched.items() if (st == "enabled") != kept[rail])
@@ -168,10 +175,19 @@ def pmic_unused_off(ctx):
     on = sorted(rail for rail, st in switched.items() if st == "enabled")
     fixed = sorted(rail for rail in kept if rail not in switched)
     unkept = sorted(rail for rail in kept if not kept[rail])
-    ok = bool(unkept) and not wrong and set(off) == set(unkept) & set(switched) and bool(on)
+    differ = sorted(rail for rail in PF0100_ON if rail not in kept or chip.get(rail) != kept[rail])
+    ok = bool(unkept) and not wrong and set(off) == set(unkept) & set(switched) and bool(on) and not differ
     return ok, (f"read at {at} s; the tree does not keep {' '.join(unkept) or 'any'}; "
                 f"off: {' '.join(off) or 'none'}; on: {' '.join(on) or 'none'}; no switch in the driver: {' '.join(fixed) or 'none'}"
-                + (f"; against the tree: {' '.join(wrong)}" if wrong else ""))
+                + (f"; against the tree: {' '.join(wrong)}" if wrong else "")
+                + f"; on by the chip's registers: {' '.join(sorted(r for r, on in chip.items() if on)) or 'none'}"
+                + (f", against the tree: {' '.join(differ)}" if differ else ""))
+
+
+def pf0100_on(registers):
+    """Which rails the PF0100's registers have on, from the kernel's listing of them ("6c: 10")."""
+    held = {int(at, 16): int(value, 16) for at, value in re.findall(r"^([0-9a-f]+): ([0-9a-f]+)$", registers, re.MULTILINE)}
+    return {rail: bool(held[at] & bits) for rail, (at, bits) in PF0100_ON.items() if at in held}
 
 
 @case("pads.as-tree")
