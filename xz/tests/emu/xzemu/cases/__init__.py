@@ -19,19 +19,21 @@ class Case:
     boot: str
     doc: str
     fn: object
+    late: bool = False
 
 
-def case(name, boot="utility"):
+def case(name, boot="utility", late=False):
     def register(fn):
-        CASES[name] = Case(name, boot, " ".join((fn.__doc__ or "").split()), fn)
+        CASES[name] = Case(name, boot, " ".join((fn.__doc__ or "").split()), fn, late)
         return fn
     return register
 
 
 def ordered(modules):
-    """The table in the order cases run on a boot: by module, as listed, then as written."""
+    """The table in the order cases run on a boot: by module, as listed, then as written; a
+    `late` one after the others that share the boot, before the last module's, which end it."""
     rank = {m.__name__: i for i, m in enumerate(modules)}
-    table = sorted(CASES.values(), key=lambda c: rank[c.fn.__module__])
+    table = sorted(CASES.values(), key=lambda c: len(modules) - 1.5 if c.late else rank[c.fn.__module__])
     CASES.clear()
     CASES.update((c.name, c) for c in table)
 

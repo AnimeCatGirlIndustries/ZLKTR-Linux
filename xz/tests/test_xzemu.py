@@ -354,3 +354,150 @@ def test_a_guest_command_ends_with_its_status_its_limit_or_its_agents_silence(tm
     assert m.sh("anything", timeout=30) == (255, "")
     server.close()
     assert m.sh("anything", timeout=30) == (255, "")
+
+
+def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_them():
+    from xzemu import changed
+    group = lambda name: name.split(".")[0]  # noqa: E731
+    groups = lambda *files: {group(n) for n in changed.cases(files)[0]}  # noqa: E731
+    every = {group(n) for n in CASES}
+    assert groups("drivers/misc/mculink/mculink.c") == {"link", "power", "probing", "drivers"}
+    # two rows joined, in the order the cases run
+    assert groups("drivers/mtd/nand/raw/a.c", "sound/soc/fsl/b.c") == {"nand", "sound", "usb"}
+    names, _ = changed.cases(["sound/soc/fsl/b.c", "drivers/mtd/nand/raw/a.c"])
+    assert names == [n for n in CASES if group(n) in ("nand", "sound") or n == "usb.midi-host"]
+    # the longest prefix counts
+    assert groups("xz/tests/emu/xzemu/machine.py") == every and groups("xz/tests/test_store.py") == set()
+    # nothing for a machine: host tests have these
+    assert changed.cases(["xz/docs/kernel/README.md", "xz/src/xzk/store.py", "AGENTS.md", "xz/tests/test_store.py"])[0] == []
+    # no row: every case, and the file that asked for it named
+    for file in ("arch/arm/boot/dts/nxp/imx/imx6q-xdj-xz.dts", "arch/arm/configs/xz.config", "kernel/irq/manage.c",
+                 "xz/tests/emu/xzemu/machine.py", "xz/tests/emu/guest/xzt.zig", "xz/build.sh", "a-new-page.txt"):
+        names, why = changed.cases(["sound/soc/fsl/b.c", file])
+        assert names == list(CASES), file
+        assert any(file in line and "every case" in line for line in why), why
+    # a file of cases: its own, and those of the files that use its helpers
+    assert groups("xz/tests/emu/xzemu/cases/resets.py") == {"wdt", "panic", "power", "nand", "ramoops"}
+    links, _ = changed.cases(["xz/tests/emu/xzemu/cases/links.py"])
+    assert {n for n in CASES if CASES[n].fn.__module__.endswith((".links", ".power", ".resets"))} <= set(links)
+    # one that takes a helper inside its own function too
+    assert "link.spidev" in changed.cases(["xz/tests/emu/xzemu/cases/power.py"])[0]
+    assert "power.mute-warm" in changed.cases(["xz/tests/emu/xzemu/cases/resets.py"])[0]
+    assert changed.cases(["xz/tests/emu/xzemu/cases/__init__.py"])[0] == list(CASES)
+    # a new group is named by a row, or said to be the whole set's alone
+    named = {group(g) for _, row in changed.ROWS for g in row}
+    assert named | set(changed.WHOLE_SET_ONLY) == every and not named & set(changed.WHOLE_SET_ONLY)
+
+
+def test_the_files_changed_are_the_branchs_and_the_working_trees(tmp_path):
+    import subprocess
+
+    from xzemu import changed
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=tmp_path, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(name):
+        (tmp_path / name).write_text(name)
+        git("add", name)
+        git("commit", "-qm", name)
+
+    git("init", "-qb", "main")
+    commit("base")
+    git("switch", "-qc", "topic")
+    commit("ours")
+    git("switch", "-q", "main")
+    commit("theirs")
+    git("switch", "-q", "topic")
+    git("mv", "base", "moved")
+    (tmp_path / "untracked").write_text("")
+    # not what the base gained since; a move is both its names
+    assert changed.files(tmp_path, "main") == ["base", "moved", "ours", "untracked"]
+    with pytest.raises(ValueError, match="no-such"):
+        changed.files(tmp_path, "no-such")
+
+
+def test_the_case_that_waits_for_the_guests_uptime_runs_last_on_the_shared_boot():
+    names = list(CASES)
+    ends = min(names.index(n) for n in names if CASES[n].fn.__module__.endswith(".resets"))
+    assert names[ends - 1] == "pmic.unused-off"
+
+
+def test_a_run_says_what_each_case_and_the_wait_for_a_machine_cost(tmp_path, monkeypatch, capsys):
+    from xzemu import cases
+
+    now = [1000.0]
+    monkeypatch.setattr(cli.time, "time", lambda: now[0])
+
+    class Standing:
+        def __init__(self, *files, **options):
+            self.proc, self.port = type("P", (), {"pid": 1}), 22
+
+        def start(self, wait):
+            now[0] += 181
+
+        def wait_agent(self, until):
+            now[0] += 20
+            return True
+
+        def alive(self):
+            return True
+
+        def sh(self, cmd, timeout=60):
+            return 0, ""
+
+        def stop(self):
+            pass
+
+    def takes(seconds, ok):
+        def fn(ctx):
+            now[0] += seconds
+            return ok, "read"
+        return fn
+
+    monkeypatch.setattr(cli, "Machine", Standing)
+    monkeypatch.setattr(cli, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(cli, "built_from", lambda run: "a stand-in")
+    monkeypatch.setattr(cli.Context, "booted", lambda self: None)
+    monkeypatch.setattr(cli.store, "require", lambda key, variant: (tmp_path / key, {"source": {"commit": "c0ffee"}}))
+    monkeypatch.setattr(cli.source, "hold", lambda commit, repo: None)
+    monkeypatch.setattr(cli, "emulator", lambda: (tmp_path / "zlktr-emu", "a stand-in emulator"))
+    monkeypatch.setattr(cli.guest, "initramfs", lambda cache: (tmp_path / "root.cpio.gz", "a stand-in root"))
+    monkeypatch.setattr(cli.nand, "make", lambda image: None)
+    table = {"a.quick": cases.Case("a.quick", "utility", "a", takes(3.2, True)), "a.slow": cases.Case("a.slow", "utility", "a", takes(41, False))}
+    monkeypatch.setattr(cli, "CASES", table)
+    assert cli.main(["key"]) == 1
+    said = capsys.readouterr().out.splitlines()
+    assert "PASS a.quick: read [3 s]" in said and "FAIL a.slow: read [41 s]" in said
+    assert "245 s, 181 s of it waiting for a machine" in said[-1]  # the whole set: nothing left to name
+    monkeypatch.setattr(cli.changed, "files", lambda repo, base: ["xz/docs/a.md", "drivers/x.c"])
+    monkeypatch.setattr(cli.changed, "cases", lambda listed: (["a.quick"], ["drivers/x.c: a.quick (a row)"]))
+    assert cli.main(["key", "--changed", "main"]) == 0
+    said = capsys.readouterr().out
+    assert "drivers/x.c: a.quick (a row)" in said and "a targeted run, 1 of 2 cases: a(1 of 2)" in said
+    assert said.splitlines()[-1] == "xzemu: NOT the whole set: 1 cases were not run: a(1 of 2)"
+    monkeypatch.undo()
+    # a change that needs no machine starts none
+    monkeypatch.setattr(cli.store, "require", None)
+    monkeypatch.setattr(cli.changed, "files", lambda repo, base: ["xz/docs/a.md"])
+    monkeypatch.setattr(cli, "Machine", None)
+    assert cli.main(["key", "--changed", "main"]) == 0
+    assert "no case" in capsys.readouterr().out
+
+
+def test_every_file_our_tree_changes_is_placed(monkeypatch, capsys):
+    import io
+    import subprocess
+
+    from xzemu import changed
+    # this repository's own part; the kernel files we change are asked of GitHub in CI
+    ours = subprocess.run(["git", "ls-files", "--full-name", "."], cwd=cli.REPO / "xz", check=True, capture_output=True, text=True).stdout.split("\n")
+    assert changed.unplaced([f for f in ours if f]) == []
+    monkeypatch.setattr("sys.stdin", io.StringIO("drivers/spi/spi-imx.c\ndrivers/new/thing.c\n"))
+    assert changed.main() == 1
+    assert "drivers/new/thing.c: name the cases it needs" in capsys.readouterr().out
+    monkeypatch.setattr("sys.stdin", io.StringIO("drivers/spi/spi-imx.c\n"))
+    assert changed.main() == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert changed.main() == 1  # a list that could not be read is no pass

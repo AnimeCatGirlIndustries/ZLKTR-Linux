@@ -144,7 +144,9 @@ def pmic_binds(ctx):
 SWEEP_S = 36
 
 
-@case("pmic.unused-off")
+# late: it waits for the guest's SWEEP_S-th second, and run early it pays for that wait alone (90 s
+# of the host's); behind the other cases the guest is past it. Leave it there.
+@case("pmic.unused-off", late=True)
 def pmic_unused_off(ctx):
     """After the regulator core's sweep, a rail the tree keeps (regulator-always-on) is on and
     a rail it does not keep is off, wherever the driver can switch the rail: what feeds nothing

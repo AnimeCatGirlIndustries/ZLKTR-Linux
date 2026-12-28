@@ -19,7 +19,7 @@ from pathlib import Path
 from xzk import source, store
 from xzk.cli import services
 
-from . import guest, nand
+from . import changed, guest, nand
 from .cases import BOOTS, CASES, Context
 from .machine import Machine
 
@@ -87,6 +87,14 @@ def chosen(names):
     return picked
 
 
+def groups(names):
+    """The groups of these cases, one that is not whole with its count."""
+    of = {}
+    for n in CASES:
+        of.setdefault(n.split(".")[0], []).append(n in names)
+    return " ".join(g if all(there) else f"{g}({sum(there)} of {len(there)})" for g, there in of.items() if any(there))
+
+
 class RunDir:
     """A machine's run directory under the cache, reached by a short link in /tmp (the
     sockets' paths are limited to 104 bytes)."""
@@ -110,7 +118,9 @@ class RunDir:
 
 def run_boot(boot, names, ctx, wait):
     """Start a machine for `boot` ("utility" or "recovery"), run the named cases on it in order,
-    and stop it. Returns the results."""
+    and stop it. Returns the results, and the seconds waited until there was a machine (the
+    emulator's lease, nearly all of it)."""
+    waited = 0
     results = []
     rd = RunDir(boot)
     image = rd.path / "nand.img"
@@ -119,13 +129,15 @@ def run_boot(boot, names, ctx, wait):
     m = Machine(rd.path, ctx.emu, variant / "zImage", variant / "imx6q-xdj-xz-emu.dtb", ctx.initrd, image, counted=ctx.counted)
     ok = False
     try:
+        asked = time.time()
         m.start(wait)
+        waited = time.time() - asked
         print(f"{boot} machine started at {time.strftime('%H:%M:%S')}, process {m.proc.pid}, SSH port {m.port}, {built_from(rd.path)}", flush=True)
         up = m.wait_agent(time.time() + BOOT_S)
         if not up:
             for name in names:
                 results.append(report(name, False, f"the {boot} machine's agent did not answer within {BOOT_S} s"))
-            return results
+            return results, waited
         ctx.machine = m
         ctx.boot = boot
         ctx.booted()
@@ -143,7 +155,7 @@ def run_boot(boot, names, ctx, wait):
             if name not in done:
                 results.append(report(name, False, "not run: the machine was lost by a case before it"))
         ok = all(r[1] for r in results)
-        return results
+        return results, waited
     finally:
         m.stop()
         left = rd.close(keep=not ok)
@@ -151,19 +163,22 @@ def run_boot(boot, names, ctx, wait):
             print(f"{boot} machine's run directory kept (without its NAND image): {left}", flush=True)
 
 
-def report(name, ok, detail):
-    print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}", flush=True)
+def report(name, ok, detail, took=None):
+    """A case's line. The host's seconds at its end are what the run paid for it, never what
+    the case claims."""
+    print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}" + (f" [{took:.0f} s]" if took is not None else ""), flush=True)
     return name, ok, detail
 
 
 def run_case(name, ctx):
     c = CASES[name]
+    began = time.time()
     try:
         ok, detail = c.fn(ctx)
     except Exception as e:  # a case that broke is a failed case, with where
         tb = traceback.extract_tb(e.__traceback__)[-1]
         ok, detail = False, f"the case raised {type(e).__name__}: {e} ({Path(tb.filename).name}:{tb.lineno})"
-    return report(name, bool(ok), detail)
+    return report(name, bool(ok), detail, time.time() - began)
 
 
 def main(argv=None):
@@ -173,6 +188,7 @@ def main(argv=None):
     p.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="queue this long for the emulator lease")
     p.add_argument("--host-clock", action="store_true", help="the machines on the host's clock, both of the emulator's places for each: to compare with; "
                    "as it comes a machine is on the emulator's counted clock and takes one place")
+    p.add_argument("--changed", metavar="BASE", help="the cases that the files changed since BASE need (changed.py), beside any that are named")
     p.add_argument("--list", action="store_true", help="name every case and its property, and stop")
     a = p.parse_args(argv)
     if a.list:
@@ -183,7 +199,20 @@ def main(argv=None):
         p.error("the key is needed")
     started = time.time()
     load = os.getloadavg()
-    names = chosen(a.cases)
+    names = chosen(a.cases) if a.cases or not a.changed else []
+    if a.changed:
+        try:
+            listed = changed.files(REPO, a.changed)
+        except ValueError as why:
+            sys.exit(f"xzemu: {why}")
+        wanted, why = changed.cases(listed)
+        print(f"xzemu: {len(listed)} files changed since {a.changed}:", *(f"  {line}" for line in why), sep="\n")
+        names = [n for n in CASES if n in names or n in wanted]
+        if not names:
+            print("xzemu: no case is needed for them: nothing was run")
+            return 0
+        if len(names) < len(CASES):
+            print(f"xzemu: a targeted run, {len(names)} of {len(CASES)} cases: {groups(names)}")
     variants, record = {}, None
     try:
         for v in VARIANTS:
@@ -200,7 +229,7 @@ def main(argv=None):
         ctx.emu, which = emulator()
     print(f"xzemu: key {entry.name}, commit {record['source']['commit']}; {which}; host load {load[0]:.1f} {load[1]:.1f} {load[2]:.1f} "
           f"on {os.cpu_count()} processors at the start", flush=True)
-    results = []
+    results, waited = [], 0
     for name in [n for n in names if CASES[n].boot == "none"]:
         results.append(run_case(name, ctx))
     for boot in BOOTS:
@@ -210,11 +239,15 @@ def main(argv=None):
         if ctx.initrd is None:
             ctx.initrd, said = guest.initramfs(CACHE)
             print(f"xzemu: {said}", flush=True)
-        results += run_boot(boot, wanted, ctx, a.wait)
+        ran, queued = run_boot(boot, wanted, ctx, a.wait)
+        results += ran
+        waited += queued
     passed = sum(1 for r in results if r[1])
     failed = len(results) - passed
     print(f"xzemu: {passed} passed, {failed} failed, of {len(results)} cases; host load {load[0]:.1f} {load[1]:.1f} {load[2]:.1f} "
-          f"at the start; {time.time() - started:.0f} s", flush=True)
+          f"at the start; {time.time() - started:.0f} s, {waited:.0f} s of it waiting for a machine", flush=True)
+    if len(names) < len(CASES):
+        print(f"xzemu: NOT the whole set: {len(CASES) - len(names)} cases were not run: {groups([n for n in CASES if n not in names])}", flush=True)
     return 0 if failed == 0 and results else 1
 
 
