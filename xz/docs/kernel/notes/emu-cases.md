@@ -266,13 +266,13 @@ the open file, seen in `/proc`), since what comes before is passed over.
 The firmware's models cannot make these, and neither can the deck (the mixer's and the jogs'
 lines are away for a frame's processing, 2 ms at most, once their firmware runs; the 6 s a jog
 has no line after its supply comes are a cold start's first seconds, which every `link` case
-and both `power.off` cases wait out before they begin). They are `Pace`'s and `Link`'s rules, checked on the
-host by `zig test drivers/misc/mculink/link.zig`:
+but `link.nodes` and both `power.off` cases wait out before they begin). They are `Pace`'s and
+`Link`'s rules, checked on the host by `zig test drivers/misc/mculink/link.zig`:
 
 | Case, as it was | Property | Why it is not built |
 |---|---|---|
 | `link.gated-idle` | a gated device with its line idle is not clocked | no line stays idle. Its other half is `link.gated-pace` |
-| `link.ready-timeout` | a line that never comes is "not answering" after 500 ms, and other devices go on | no line stays away 500 ms |
+| `link.ready-timeout` | a line that never comes is "not answering" after 500 ms, and other devices go on | the rule is gone: a line that does not come is no fault, however long (the link spec), as a jog's in its first 6 s |
 | `link.send-gated`, the wait | a frame for a gated device waits for its line | the same; that it goes out and stays is still the case |
 | `link.state`, the change | not answering and answering again are state records, in order with the frames | nothing makes a device not answering: neither a line that stays away nor a transfer that fails |
 | `link.changes-only`, after not answering | a reply is delivered once after the device was not answering | the same |
