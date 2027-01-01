@@ -40,7 +40,7 @@ Offsets are this driver's wire order, decimal, from 0.
 | 104 bit 0 | the standby light (the light of the second key, shared with REC) | the pin is driven to the bit's inverse; 1 lights it. Taken only when the byte differs from the last one applied, and the controller leaves that at 1 with the light off when its own first 7 s end and when it leaves mode 1 or 2 (byte 108): a 1 sent then lights nothing until a 0 has been sent | FW; FW-L; SM (the light's transistor) |
 | 105 bits 7 and 6 | the key lights' level (`light_level` in the driver): the eight of byte 49 and the eight of byte 101, and nothing else | two levels: 0 and 1 light them in 11 scans of 21, about half; 2 and 3 in every scan. The stock host sends its user's brightness setting, 1 to 4, less one: `80` in the traced starts. The controller's own first value is 3 | FW-L; HOST; TR |
 | 106, 107 | not read | | FW |
-| 108 | a mode for the controller's request and write lines (`ERP_REQ`, `ERP_WRITE`, `ERP_PNL_WRITE`) | 0 as stock runs: the request line low. 3: the request line copies `ERP_CONT`. 4: the request line high. 5: the two write lines copy `ERP_CONT`, the request line low. 1: every light off; 2: every light on; the controller writes them again at every tick while the value holds, over whatever the frame says, and when it is left shows its own idle lights until the next frame; the request line low. Any other value acts as 0. The stock host's factory port tests of these lines fit it (INF) | FW; 1 and 2 FW-L |
+| 108 | a mode for the controller's request and write lines (`ERP_REQ`, `ERP_WRITE`, `ERP_PNL_WRITE`) | 0 as stock runs: the request line low. 3: the request line copies `ERP_CONT`. 4: the request line high. 5: the two write lines copy `ERP_CONT`, the request line low. 1: every light off; 2: every light on (the stock host's display test sends them, HOST); the controller writes them again at every tick while the value holds, over whatever the frame says, and when it is left shows its own idle lights until the next frame; the request line low. Any other value acts as 0. The stock host's factory port tests of these lines fit it (INF) | FW; 1 and 2 FW-L |
 | 109 bit 0 | `bMuteOff` (the stock host's name; `mute_off` in the driver): the request to release the analogue mute | 1: requested. Read only when the byte changes | FW; HOST |
 | 110 | `55`: the controller blanks its lights and enters its firmware update | never sent by this driver | FW |
 | 111 | the standby request (the stock host's name; its `goStandby` path; `power_down` in the driver): `53`: power down. Any other value but 0 is latched and makes the controller deaf to a later `53` from the SoC until its next power-down by the switch or a fault | never sent but in the last frame | FW; TR (the last frame) |
@@ -79,7 +79,9 @@ eight, and the rest follow by their resistors (INF); the stock host orders them 
 |---|---|---|---|---|---|---|---|---|
 | Key light | RELOOP | SLIP | REV | VINYL | MASTER | SYNC | MASTER TEMPO | TEMPO RESET |
 
-These are applied only when the byte changes. In normal running the controller itself lights
+These are applied only when the byte changes; the controller's own idle lights leave VINYL's bit as
+the last one applied, so a first 0 is a change and puts VINYL out (FW-L).
+In normal running the controller itself lights
 REV, VINYL, SYNC and MASTER in one scan of 21, whatever the frame says: a faint glow when off.
 
 The controller has no fade, blink or pattern for the SoC to ask for.

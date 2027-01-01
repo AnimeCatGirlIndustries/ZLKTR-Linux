@@ -401,7 +401,7 @@ the archived deck project's supervisor about a second into the boot, left the pa
 the PWM's registers exactly as set, and it stayed so until the backlight was switched fully off
 and on: that step was a rise of duty from 64 % to 81 %, near stock's setting 2. With the table
 the right way up a step while lit shows nothing of the kind. That write went
-with the archived deck project. The deck's program (zlktr-xz, `src/deck/display/xdj_xz/Backlight.zig`,
+with the archived deck project. The deck's program (zlktr-xz, `Backlight.zig`,
 main 05fbbcc0f) writes two levels and no step between lit ones: 0 at its stop, and at a start
 that finds 0 the default's share of the greatest level, 89/248.
 
