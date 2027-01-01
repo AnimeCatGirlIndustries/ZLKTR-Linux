@@ -248,6 +248,7 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | `leds.panel` | every LED the tree names exists, starts off, and drives its line high when lit |
 | `sound.card` | the deck's card binds with its two links |
 | `sound.playback` | a stream played reaches the link's far end, on each link |
+| `sound.line-at-rest` | the last frames a stream writes to the far end are ones, whatever its samples were: for a stream that ends, one whose program is killed, and one beside a recording. Frames the emulator flags as short of a word are left out: it sends 0 at an underrun where the chip sends its last word again |
 | `sound.capture` | the record input is captured from the far end |
 | `sound.clock-stopped` | a link whose clock stops suspends its stream |
 | `sound.dma-stopped` | no sound DMA goes on once the kernel has shut its devices down, as before a kexec: with a stream playing on each link and the record input read, their three channels, enabled until then, are not after a halt |
