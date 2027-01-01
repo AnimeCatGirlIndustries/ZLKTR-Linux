@@ -143,7 +143,7 @@ off frames first, and one that died leaves its lights until it is started again.
 ### What zlktr-xz changes
 
 - The mute call returns at once: wait on the state read (bit 1) or use the waiting call
-  at a stop. The state read is 0 to 3, never -1.
+  at a stop. The state read is 0 to 15, never -1.
 - Nothing is written to the erp node (it wrote nothing).
 - The lights of its own, when it has them, by the state call; until then "up" lights stock's
   settled lights.

@@ -159,11 +159,13 @@ The request lines of `erp` and `panel-update` stay in the tree as wiring; the dr
 
 **The transfer path.** For a gated device the ready line's interrupt takes the time of the first
 asserting edge since the last transfer and queues the device's work item. For a polled device an
-hrtimer queues it. The work runs on the driver's own high-priority work queue. It asks the Zig
+hrtimer queues it. The work runs on the driver's own
+high-priority work queue, the power controller's on a real-time worker of its own. It asks the Zig
 half what to do, then makes one full-duplex SPI transfer of 8-bit words, with the mutex
 released. Each transfer clocks the longer of the kind's two lengths. Before the program's first
-write it sends zeros; after it, the last frame written (or, for the power controller, the frame
-the mute call set), on every transfer. Then the Zig half checks the reply and decides whether
+write the mixer and the jogs are sent zeros and the panel's port nothing; after it, the last frame
+written, on every transfer (the panel's port, once). The power controller is sent the frame the
+driver composes, the unheld one from its first transfer. Then the Zig half checks the reply and decides whether
 to queue it, and the work wakes any reader or writer. If the Zig half asks to be called again
 later, the work arms the timer for that time. Under the fully pre-emptible kernel the interrupt
 handler and the work are both threads. The path's departures from the real-time rules are listed
@@ -184,9 +186,9 @@ gets `EBUSY`. A write must be exactly the write length. It is taken only while n
 waits to go out, so each frame goes out once and in order, and the node polls writable exactly
 then.
 
-**Realigning a slipped polled device.** The power controller's serial port counts bits from its
-own power-up, not from the chip select, and it runs on the standby supply. A frame cut part way
-leaves it some bits out of step, across our boots, and every reply then fails its check. The
+**Realigning a slipped polled device.** The power controller frames a transfer by
+the chip select, and it runs on the standby supply. It was still seen some bits out of step,
+across our boots, every reply then failing its check; the cause is not established. The
 panel controller has slipped the same way after restarts. When a polled device's reply fails,
 the driver tries it moved by 1 to 7 bits. When three replies in a row pass at the same slip, the
 next transfer clocks that many bits alone: one short word of zeros, its reply thrown away. That
@@ -217,7 +219,7 @@ driver's input device, `xdj-xz power switch`.
 **Power-off.** The driver registers a power-off handler. From the prepare step on, every
 transfer to the power controller carries the last frame: all zeros except byte 109 = 1 and
 byte 111 = 0x53, then its check. The step then waits 3 s for the supply to go. The power
-controller keeps the supply while its switch is on. So if the supply is still there after the
+controller obeys that frame whatever its switch says. If the supply is still there after the
 wait, the driver logs `power-off: the supply is still on after 3000 ms: the power controller has not
 taken the last frame; it is still being sent` and stays there, the last frame still going out.
 
