@@ -651,6 +651,7 @@ def display_flip_idle(ctx):
     return ok, f"the vblank-off delay {was} ms, 50 for the case; {said}"
 
 
+PWM_NS = 992900  # the period chosen, a level for each count of it
 PWM_MHZ = 66  # the backlight's PWM counts on this clock (notes/board-values.md, pwm1.*); PWMPR holds two less than the period
 # a level's share of the top one: stock's luminance setting 3 (a duty of 64 %), the default, and
 # setting 0 (96 %), its dimmest. The fractions are levels of the tree's first table, which had 248
@@ -717,7 +718,8 @@ def backlight_levels(ctx):
     # the gap when the PWM was on before the first poll. Both need the machine's own stamps of
     # the two events (the notes: uncovered)
     delayed = frames >= 1 and (gap is None or gap <= 0.05)
-    ok = (default == round(top * STOCK_DEFAULT) and all(lit(default if k == "default" else k, v) for k, v in seen.items() if k != 0)
+    ok = (ns == PWM_NS and top == ns * PWM_MHZ // 1000 and default == round(top * STOCK_DEFAULT)
+          and all(lit(default if k == "default" else k, v) for k, v in seen.items() if k != 0)
           and seen[0][0] is False and seen[0][3] == "lo" and delayed)
     said = "; ".join(f"level {default if k == 'default' else k}{' (as found)' if k == 'default' else ''}: "
                      + (f"sample {v[1]} of {v[2] + 2}" if v[0] else "the PWM off") + f", enable {v[3]}" for k, v in seen.items())
