@@ -464,17 +464,24 @@ def test_what_killed_builds_left_is_removed_before_the_room_is_asked(docker, sou
     assert (docker / 'ran-0').exists()
 
 
-def test_a_signal_while_an_ended_build_is_cleaned_up_does_not_leave_the_container(docker, source, monkeypatch):
-    plain = cli.docker
+def test_a_signal_while_an_ended_build_is_cleaned_up_does_not_leave_the_container(docker, source, monkeypatch, signals):
+    """And it is asked to end before it is removed, to the end of that wait: the signal cuts the first one short."""
+    plain, asked, ended_ones = cli.docker, [], []
 
     def signalled(*args):
-        if args[0] == 'stop':
+        if args[0] not in ('stop', 'rm'):
+            return plain(*args)
+        asked.append(args[0])
+        if len(asked) == 1:
             os.kill(os.getpid(), signal.SIGTERM)
-        return plain(*args)
+        said = plain(*args)
+        ended_ones.append(args[0])
+        return said
     monkeypatch.setattr(cli, 'docker', signalled)
     with pytest.raises(SystemExit) as ended_by:
         cli.main(['build'])
     assert ended_by.value.code == 128 + signal.SIGTERM
+    assert asked == ['stop', 'stop', 'rm'] and ended_ones == ['stop', 'rm']
     assert not list(docker.glob('c-*')) and not list((store.STORE.with_name('kernel-work')).iterdir())
 
 

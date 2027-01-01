@@ -103,7 +103,8 @@ def end(container):
     the middle of: a kept object cut short would pass for a whole one in the next build."""
     try:
         docker('stop', '-t', '10', container)
-    finally:                    # a signal that ends this xzk meanwhile
+    finally:                    # a signal that ends this xzk cuts that wait short: asked again, which is nothing once it has stopped
+        docker('stop', '-t', '10', container)
         docker('rm', '-f', container)
 
 
