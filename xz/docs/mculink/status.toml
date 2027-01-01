@@ -51,7 +51,7 @@ estimate = 5
 [[task]]
 id = "mculink.output"
 session = "linux"
-title = "Output frames: the program writes stock's idle frame (deck/input/outframe.zig, from the transmit fixtures) to the panel, the mixer and both jogs at every open, never to the power controller; shown on the emulator. What each field lights or shows waits for the output map"
+title = "Output frames: the program writes stock's idle frame (from the traced starts) to the panel, the mixer and both jogs at every open, never to the power controller; shown on the emulator. What each field lights or shows waits for the output map"
 state = "active"
 phase = "instrument"
 needs = ["mculink.frame-layouts"]
@@ -59,7 +59,7 @@ estimate = 4
 
 [[task]]
 id = "mculink.power-controller"
-title = "What the power microcontroller expects of the SoC: nothing while the switch is on; with it off, a last frame before it removes the supply (board hardware.md)"
+title = "What the power microcontroller expects of the SoC: nothing while the switch is on; with it off, a last frame before it removes the supply"
 state = "done"
 phase = "first-contact"
 needs = ["bench.erp-capture"]

@@ -13,7 +13,7 @@ Where each statement comes from is marked:
 | FW-F | the microcontroller's firmware and the stock host program, read statically by zlktr-xz's controls and power line on 2026-12-05 |
 | FW-M | the microcontroller's firmware, read statically a second time for this file on 2026-12-05, with a fuller decompilation, by the kernel position |
 | FW-K | the keys, the switches, the lights, the effects' state, the settings and the player and beat records, in this firmware, the panel's and the host program, read statically on 2027-01-01 by zlktr-xz's control-surface position |
-| HOST | the stock host program (1.26) read statically: zlktr-xz's branch `review/firmware-inventory-20261124`, `docs/components/deck/notes/controller-protocol-fields.md`; with the program's symbols; the settings', effects' and play states' names, 2027-01-01 |
+| HOST | the stock host program (1.26) read statically on 2026-11-24 by zlktr-xz's firmware review; with the program's symbols; the settings', effects' and play states' names, 2027-01-01 |
 | SM | the service manual: RRV4699 MAIN 13/15 (PDF p. 19), RRV4698 p. 20 |
 | TR | a trace or a sitting on the unit, named where used |
 | INF | inferred; the reason is given |
@@ -106,8 +106,8 @@ second byte of player 2's tempo word (bytes 32 to 35): the host's getter gives 1
 a player that is not there yet. It is a value, not a control; the mixer has no rule about
 first frames, and reads the word only when byte 11 bit 5 is set. FW.
 
-The frame stock settles on, as zlktr-xz's program keeps it (`src/deck/links/idle_frames.zig`
-on its main, from two traced starts): byte 0 = `20`, 4 = `2c`, 5 = `01`, 6 = `05`, 7 = `a1`,
+The frame stock settles on, as zlktr-xz's program keeps it (`src/deck/links/mixer_frame.zig`,
+from two traced starts): byte 0 = `20`, 4 = `2c`, 5 = `01`, 6 = `05`, 7 = `a1`,
 10 = `03`, 11 = `30`, bytes 16 to 19 and 28 to 31 `7f ff ff ff`, the rest zero but the
 counter and the check (TR). By the host's code byte 0 is `00` until its engine is up and
 `a0` while it asks for standby (FW-F); the traced cold start had `20` from its first frame

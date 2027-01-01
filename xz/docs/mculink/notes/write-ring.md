@@ -30,9 +30,7 @@ anything.
 ## What stock's wire shows
 
 From both traced starts (2026-11-16, 2026-11-17; about 111,000 transfers a gated link each),
-bytes in the driver's order; the record is the archived deck project's
-`docs/components/bench/reference/stock-start-links.json`, made by its
-`unit_capture/bus_trace/analyze.py`.
+bytes in the driver's order; the record was the archived deck project's.
 
 | Fact | Mixer (96 bytes) | Jog (148) | Power (116), panel (20) |
 |---|---|---|---|
@@ -73,7 +71,7 @@ the program's. The driver has no start sequence.
 | Today | Then |
 |---|---|
 | A written frame goes out once, then is repeated unchanged; the next `write` waits until it has gone | the ring; the driver's counter and check |
-| The program stamps the counter and the check (`outframe.zig`), counts transfers and repeats, and writes after every read to keep the counter moving | the program queues content when content changes |
+| The program stamps the counter and the check, counts transfers and repeats, and writes after every read to keep the counter moving | the program queues content when content changes |
 | Link counters in debugfs, utility variant only | the header page, every variant |
 | The spec's gap "the driver resends the last written frame unchanged, so the counter moves only when the program writes" | closed |
 

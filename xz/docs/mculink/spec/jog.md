@@ -16,7 +16,7 @@ Where each statement comes from is marked:
 
 | Mark | Evidence |
 |---|---|
-| FW | the RT jog firmware, read statically on 2026-12-05, by the kernel position. It builds on zlktr-xz's review of 2026-11-24 (branch `review/firmware-inventory-20261124`, `docs/components/deck/notes/controller-protocol-fields.md`) |
+| FW | the RT jog firmware, read statically on 2026-12-05, by the kernel position. It builds on zlktr-xz's firmware review of 2026-11-24 |
 | HOST | the stock host program (1.26), read statically: by the kernel position with the firmware; zlktr-xz's review; and its reading of the reply, 2026-11-25 |
 | SM | the service manual, RRV4699, the jog boards' sheets (the SH board's: that the RT board keeps its nets is INF) |
 | TR | a trace or a sitting, named where used. "the stock starts": the archived deck project's `docs/components/bench/reference/stock-start-links.json` (two starts) and stock's cold start of 2026-11-24; "the cue capture": the jog display capture of 2026-11-18 |
