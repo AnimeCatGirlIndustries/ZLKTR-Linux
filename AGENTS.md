@@ -28,7 +28,7 @@ holder can have"). `XS=../zlktr-services/.venv/bin/xs` from this submodule's roo
 |---|---|---|
 | A kernel build | `kernel-build` | taken by `xzk build` |
 | The emulator | `emulator` | any emulated machine |
-| The unit | `unit` | all access to the shared unit, including inspection |
+| The unit | `unit` | anything that changes the shared unit: a load, a restart, standby, a write to its storage, lights or registers. Reading it (ssh, dmesg, /proc, logs, versions) needs no lease and no asking, and interrupts nothing running there |
 
 Held by another: exit status 75 and the holder's name. Wait or do something else; never work
 around a refusal and never ask another session to. Release before going idle.
