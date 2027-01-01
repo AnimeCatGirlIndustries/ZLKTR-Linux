@@ -251,6 +251,7 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | `sound.capture` | the record input is captured from the far end |
 | `sound.clock-stopped` | a link whose clock stops suspends its stream |
 | `sound.dma-stopped` | no sound DMA goes on once the kernel has shut its devices down, as before a kexec: with a stream playing on each link and the record input read, their three channels, enabled until then, are not after a halt |
+| `sound.pads-off-at-shutdown` | the links' eight pads are on the links while the system runs, inputs after a halt and on the links again after the next start. The emulator has neither the pads' muxing kept through a warm reset nor what the mux's defaults drive |
 | `usb.hub` | the hub driver releases the hub; 0451:8027 at high speed |
 | `usb.stick` | a stick behind the hub is a disk at high speed; pulled and plugged again |
 | `usb.midi-host` | a MIDI device behind the hub is a raw MIDI node, bytes both ways (`kernel.usb-midi`) |

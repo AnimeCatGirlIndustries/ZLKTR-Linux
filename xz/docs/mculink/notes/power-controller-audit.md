@@ -25,7 +25,7 @@ and today's sitting (2026-12-05:
 | 4 | A frame written to the node could carry byte 110 = `55` (the controller's firmware update) or a byte 111 other than `53` (which blocks every later power-down from the SoC) | fixed: the node takes no written frame; the driver composes |
 | 5 | A power-off asked with the switch on is obeyed by the controller: the machine goes to standby (the standby light lit; back on the second key or the switch). The spec said the controller keeps the supply, and the driver's answer was to wait 3 s and restart; the emulator's model ignores the last frame with the switch on | fixed: the power-off is stock's order (the mixer's standby request and its answer, then the last frame until the supply goes), with no restart; xz-emu's model obeys the last frame with the switch on |
 | 6 | The second key is reply byte 24 bit 0; the standby light is sent byte 104 bit 0; neither had been read on the unit | the light is a field of the state call; the key reaches the program in the node's records. Both to see on the unit |
-| 7 | One transfer of zeros makes the mixer's reply drop byte 0 from `08` to `00`; it comes back about 0.74 s after the program's first frame (2.317 s today; 694 transfers on 2026-11-21). Silence does not drop it: the first reply after the loader's seconds still had `08`. Stock never clocks the mixer zeros | open: [below](#the-click-at-a-boot). Later: by the mixer's firmware bit 3 is an idle flag with no path from the SoC's frames, so "the mixer drops its host" is not what it shows; the trace stays unexplained ([mixer.md](../spec/mixer.md#where-the-sources-disagree)) |
+| 7 | One transfer of zeros makes the mixer's reply drop byte 0 from `08` to `00`; it comes back about 0.74 s after the program's first frame (2.317 s today; 694 transfers on 2026-11-21). Silence does not drop it: the first reply after the loader's seconds still had `08`. Stock never clocks the mixer zeros | open: [below](#the-click-at-a-boot). Later: by the mixer's firmware bit 3 is an idle flag with no path from the SoC's frames, so "the mixer drops its host" is not what it shows; the trace was a pulse at the DSP's input, 2027-01-01 ([mixer.md](../spec/mixer.md#where-the-sources-disagree)) |
 | 8 | The reply carries no acknowledgement of the mute, the supply or a fault: "in effect" can only be time since the frame went out | the mute call's state read says asked and in effect, by that time |
 
 ## What the driver did at each moment, and does now
@@ -80,6 +80,13 @@ and is read again there. Until then the driver's unheld frame clears the request
 darkens the lights: what the hearing calls muted, and harmless by the documents.
 
 ## The click at a boot
+
+Later (2027-01-01): cause 3 is found in the audio links, not in the pins as inputs. Through a warm
+restart the SoC drove the DSP's clocks and deck 1's data, from the reset to 0.16 s into the
+kernel, and no longer does ([audio spec](../../audio/spec/README.md#starting-and-stopping-against-stock)).
+That accounts for a pulse at 0.17 s, and for cause 2's trace, a meter's light holding the idle
+flag down for 2 s after it. A click at 1.6 to 1.8 s it does not account for, and pops were
+still heard during restarts with the fix (`audio.outputs-transients`).
 
 Heard about 1.6 to 1.8 s after the kernel starts, at every restart through the loader, 8 s
 before the program could ask the outputs up. Causes, most likely first:

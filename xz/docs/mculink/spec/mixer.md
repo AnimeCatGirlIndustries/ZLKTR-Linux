@@ -189,8 +189,9 @@ for a power-off only: the main supply's going and return is what resets the micr
 The converters: when the DSP answers alive, the microcontroller waits 10 ms and writes two
 fixed tables over I2C, to two devices, each read back; again whenever the DSP's answer is
 lost and comes back. Nothing else writes them: no frame field reaches a converter. It drives
-no mute line and no converter's reset, in standby or ever. FW. Which device is which
-converter: NK.
+no mute line and no converter's reset, in standby or ever. FW. The converters' reset
+(`ADDA_xRST`) is an output of the DSP (SM, MAIN 15/15 and the audio board 6/12). Which device is
+which converter: NK.
 
 The tick is 1 ms by FW-M's reading of the timer's divider; FW-F leaves it not determined.
 It has not been measured on the unit, so every time above is the firmware's count of ticks.
@@ -259,7 +260,7 @@ use, the XPAD's bytes.
 
 | | One says | Another says |
 |---|---|---|
-| Reply byte 0 bit 3 | this spec until today, from one warm start on the unit: `08` "while it takes the host for present", dropped by one transfer of zeros, back about a second (694 transfers) after the program's frames began (TR) | FW-M: an idle flag fed by the meters and the controls, with no path from the SoC's frames; FW-F: 0 then 1 after the first reply. The trace's fall is not explained by the firmware. It is not the mixer's tasks starting: under stock the bit holds 1 from the second reply through that start ([the traced stock starts](#the-traced-stock-starts-against-this)). To see: reply byte 0 against each sent frame on our kernel, faders still, no sound |
+| Reply byte 0 bit 3 | this spec until 2026-12-05: `08` "while it takes the host for present", dropped by one transfer of zeros, back about a second after the program's frames began (TR) | FW-M: an idle flag fed by the meters and the controls, with no path from the SoC's frames. Settled on the unit, 2027-01-01: a meter's light holds the flag down for 2.000 s after a pulse at the DSP's input, and the fall at our warm starts ended 2.00 s after the audio mux's probe, where the kernel put such a pulse ([audio spec](../../audio/spec/README.md#starting-and-stopping-against-stock)). It catches few single pulses (1 of 8 made on purpose) |
 | Sent byte 1 bits 4, 3 | HOST, FW-F: port state | FW-M: read only in test mode, as a test code for the panel |
 | Sent byte 10 bits 1, 0 | HOST: set by the host always | FW-M: the link flags of players 2 and 1, like bits 3 and 2 |
 | Reply 4 to 7 | HOST: the last key | FW-M: no writer found |
@@ -274,7 +275,7 @@ use, the XPAD's bytes.
 | What the DSP's parameter words each do; what the MIDI message setting (sent byte 5) changes | the effects code in the firmware; more of the mixer's tasks |
 | Which play states the stock player sends, and whether its player records carry the unit's own decks | the host's sender of the players' status |
 | The panel's legend for the beat effect's channel positions (reply 30), named here by what the host tests | a look at the unit's panel |
-| Which converter each I2C device is; who drives the converters' reset net | the service manual's audio sheets |
+| Which converter each I2C device is | the service manual's audio sheets |
 | What the two calls and the DSP word of the standby sequence do; whether the host's power manager gives up waiting for "prepared" | FW-F's list |
 | The times in real time (the tick; the 11 and 71 passes); the mirrored bits; standby on the unit | a sitting. Standby is not to be tried without the owner's word: it ends in the DSP's reset |
 | From a cold power-on on the unit: when the line first goes low, and the replies before the DSP is up | the first-transfers record (`mixer.first`) of a cold start |
