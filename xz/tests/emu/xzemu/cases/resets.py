@@ -128,7 +128,7 @@ def net_fec_stopped(ctx):
     """The FEC receives nothing more once the kernel has shut its devices down, as it does before a
     kexec too: its receive ring, active with the interface up, is not after a halt. Left active it
     writes the next packet into memory the next kernel uses. With the interface down the halt ends
-    the same way, and neither warns."""
+    the same way. Neither says WARNING, BUG or Oops, or that the FEC's transmit stop did not complete."""
     m = ctx.m
     before = m.qmp.word(RDAR)
     got = {}
@@ -138,7 +138,7 @@ def net_fec_stopped(ctx):
         detached(ctx, f"{first}echo eth0 is $(cat /sys/class/net/eth0/operstate) > /dev/kmsg; halt -f")
         halted = m.until(lambda seen=seen: "System halted" in m.console()[seen:], RESET_S)
         as_asked = f"eth0 is {state}" in m.console()[seen:]
-        said = [x for x in m.console()[seen:].splitlines() if "WARNING" in x or "BUG" in x or "Oops" in x]
+        said = [x for x in m.console()[seen:].splitlines() if any(w in x for w in ("WARNING", "BUG", "Oops", "did not complete"))]
         got[state] = as_asked, bool(halted), m.qmp.word(RDAR), said
         m.qmp.cmd("system_reset")
         if not back(ctx):
