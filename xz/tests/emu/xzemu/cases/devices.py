@@ -774,7 +774,7 @@ def sound_playback(ctx):
 
 @case("sound.line-at-rest")
 def sound_line_at_rest(ctx):
-    """A stream's last frames at the far end are ones, -1, whatever its samples were: the level
+    """The last frames a stream writes to the far end are ones, -1, whatever its samples were: the level
     the data line goes to undriven, by its pull-up. So for a stream that ends, and for one whose
     program is killed while it plays, on each link; and on deck 2's with the record input read."""
     seen, ok = [], True
@@ -784,7 +784,8 @@ def sound_line_at_rest(ctx):
             ("ended beside a capture", 1, "xzt pcm /dev/snd/pcmC0D1c c 88200 >/dev/null & c=$!; sleep 0.5; "
                                           "xzt pcm /dev/snd/pcmC0D1p p 8192; kill $c; wait $c 2>/dev/null; true")):
         recs, _ = sound_capture(ctx, run)
-        sent = [(r[4], r[5]) for r in recs if r[1] == SENT and r[2] == link]
+        # a frame flagged short of a word is an underrun: the emulator sends 0, the chip its last word again
+        sent = [(r[4], r[5]) for r in recs if r[1] == SENT and r[2] == link and not r[3]]
         ones = next((i for i, x in enumerate(reversed(sent)) if x != (0xFFFFFF, 0xFFFFFF)), len(sent))
         good = len(sent) > 4096 and ones >= 2
         ok &= good
