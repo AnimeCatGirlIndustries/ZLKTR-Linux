@@ -305,6 +305,15 @@
 		compatible = "simple-audio-card";
 		/* the card id the program looks for is this name without the comma */
 		simple-audio-card,name = "ALPHATHETA,D810";
+		/*
+		 * The links' pads are the card's, not the audio mux's: a device's pads are set before
+		 * its driver runs, and out of a reset the mux sends AUD3 what AUD4's input reads, as a
+		 * driven output (PDCR3 0x6000). The mux's driver starts long before the card, so here
+		 * the pads go from a pulled-up input to a data line the SSI does not drive: no edge,
+		 * which the DSP, reading all the while, would take for a sample.
+		 */
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_audmux>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 
@@ -347,8 +356,6 @@
  * Ports are numbered from 0 here, so SSI1 is 0, SSI2 is 1, AUD3 is 2, AUD5 is 4.
  */
 &audmux {
-	pinctrl-names = "default";
-	pinctrl-0 = <&pinctrl_audmux>;
 	status = "okay";
 
 	mux-ssi1 {
