@@ -38,5 +38,7 @@ idle SECONDS
     /dev/mcu-mixer: the deck program held, under the unit's lease. A pulse that lights a meter holds it down for 2.000 s.
 
 start-pulse.py FILE LABEL
-    On the host (uv run --project xz python xz/tests/probes/start-pulse.py), on a copy of /sys/kernel/debug/mculink/mixer.first: whether the idle flag was down in a start, and
-    until when; 2.000 s before that end is when the pulse was. A start without it may still have had one.
+    On the host (uv run --project xz python xz/tests/probes/start-pulse.py), on a copy of
+    /sys/kernel/debug/mculink/mixer.first: whether the idle flag was down in a start, and until when. No control
+    moved, 2.000 s before that end is when the pulse was; a fall of one reply at the start is not such a pulse.
+    A start without a fall may still have had one.
