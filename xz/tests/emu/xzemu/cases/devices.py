@@ -651,25 +651,24 @@ def display_flip_idle(ctx):
     return ok, f"the vblank-off delay {was} ms, 50 for the case; {said}"
 
 
-# the backlight's PWM as this kernel sets it (notes/board-values.md, pwm1.*): 50 kHz is 1320
-# counts of its 66 MHz clock (PWMPR holds two less), and the sample of each level looked at:
-# the default, stock's luminance setting 3, a duty of 159/248; the top; stock's dimmest,
-# setting 0, a duty of 238/248
-PWM_PERIOD = 1318
-PWM_SAMPLES = {89: 846, 248: 0, 10: 1266}
+PWM_MHZ = 66  # the backlight's PWM counts on this clock (notes/board-values.md, pwm1.*); PWMPR holds two less than the period
+# a level's share of the top one: stock's luminance setting 3, the default, and setting 0, its dimmest
+STOCK_DEFAULT, STOCK_DIMMEST = 89 / 248, 10 / 248
 
 
 @case("backlight.levels")
 def backlight_levels(ctx):
     """The backlight's levels rise with the light, which is its PWM's duty falling (the LED
     driver trims its current down by the duty): with the display on, the default level is
-    stock's setting 3, a sample of 846 of 1320 counts (64 %); the top level is a duty of
-    nothing; level 10 a sample of 1266 (96 %); and level 0 is the PWM off and the enable line
-    low. Turned on from off, the panel is lit after its backlight-after-frames whole frames, the
+    stock's setting 3, a duty of 64 %; the top level is a duty of nothing; stock's dimmest one
+    of 96 %; and level 0 is the PWM off and the enable line low. The period is the tree's, and
+    each sample the level's share of it, to a count. Turned on from off, the panel is lit after its backlight-after-frames whole frames, the
     trim first and the enable straight after (the driver chip's order)."""
     m = ctx.m
     bl = "/sys/class/backlight/backlight"
     default, top = (int(x) for x in m.out(f"cat {bl}/brightness {bl}/max_brightness").split())
+    dimmest = round(top * STOCK_DIMMEST)
+    period = tree.cells(dict(ctx.tree(ctx.boot))["/backlight"], "pwms")[2] * PWM_MHZ // 1000  # the tree's is in ns
     bg = Asking(ctx, f"xzt drm {drm_card(ctx)} asked 0")
     over = m.limit(10)
     # polled with no pause: the gap to the enable line is measured on the machine's clock, from the
@@ -702,10 +701,13 @@ def backlight_levels(ctx):
                 m.qmp.get("/machine/pwm1", "period"), line[0] if len(line) == 1 else f"{len(line)} lines")
 
     bg.asked()  # the display is on, and stays on until the levels are read
-    seen = {"default": now(None), top: now(top), 10: now(10), 0: now(0), default: now(default)}
+    seen = {"default": now(None), top: now(top), dimmest: now(dimmest), 0: now(0), default: now(default)}
     bg.done()
     bg.join()
-    lit = lambda level: (True, PWM_SAMPLES.get(level), PWM_PERIOD, "hi")  # noqa: E731
+
+    def lit(level, got):
+        on, sample, counts, line = got
+        return on and line == "hi" and counts + 2 == period and abs(sample - period * (top - level) / top) <= 1
     # turned on from off by the kernel (nothing hands the light over on the machine): the enable
     # no later than 50 ms after the trim (the gap is from before the PWM came on to after the line
     # was found high: the polling can only make it seem longer). Not shown by polling: that the
@@ -713,8 +715,8 @@ def backlight_levels(ctx):
     # the gap when the PWM was on before the first poll. Both need the machine's own stamps of
     # the two events (the notes: uncovered)
     delayed = frames >= 1 and (gap is None or gap <= 0.05)
-    ok = (default in PWM_SAMPLES and top in PWM_SAMPLES and seen["default"] == lit(default) and seen[top] == lit(top)
-          and seen[10] == lit(10) and seen[0][0] is False and seen[0][3] == "lo" and seen[default] == lit(default) and delayed)
+    ok = (default == round(top * STOCK_DEFAULT) and all(lit(default if k == "default" else k, v) for k, v in seen.items() if k != 0)
+          and seen[0][0] is False and seen[0][3] == "lo" and delayed)
     said = "; ".join(f"level {default if k == 'default' else k}{' (as found)' if k == 'default' else ''}: "
                      + (f"sample {v[1]} of {v[2] + 2}" if v[0] else "the PWM off") + f", enable {v[3]}" for k, v in seen.items())
     measured = ("the gap not measured: the PWM was on before the first poll" if gap is None else
