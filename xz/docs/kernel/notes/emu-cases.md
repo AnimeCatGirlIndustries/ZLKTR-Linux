@@ -256,7 +256,7 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | `usb.keyboard` | a keyboard plugged behind the hub is an event node with letter keys, found by its capability bits; a key pressed and released is read there, the kernel's repeats aside; pulled with a key held, the key is released to the reader and the node goes |
 | `usb.pointer` | a relative pointer plugged beside a keyboard is an event node of its own with X and Y; motion, a button and a wheel step are read there and a key on the keyboard's node, neither on the other's (sent interleaved, both readers open); pulled, its node goes and the keyboard's stays |
 | `net.fec` | the FEC comes up on its fixed link and passes packets |
-| `net.fec-stopped` | the FEC receives nothing more once the kernel has shut its devices down, as before a kexec: its receive ring (`RDAR`), active with the interface up, is not after a halt |
+| `net.fec-stopped` | the FEC receives nothing more once the kernel has shut its devices down, as before a kexec: its receive ring (`RDAR`), active with the interface up, is not after a halt, and the kernel warns of nothing on the way; a second halt with the interface down the same |
 
 ### Not built
 
@@ -287,7 +287,7 @@ uboot's case, through its own route.
 
 Not covered: a kernel started by kexec from a running system. Every case starts its kernel on a fresh
 machine, or after a reset, so what the kernel before left running does not show in it. The one
-fault of that kind seen on the unit is held from the other side, by `net.fec-stopped`.
+fault on the unit taken to be of that kind is answered from the other side, by `net.fec-stopped`.
 
 ## On key 5673a1b1, xz-emu v20261228-1
 
