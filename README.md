@@ -57,7 +57,7 @@ built, `build.sh` runs the link driver's logic tests (`zig test drivers/misc/mcu
 
 The project builds through `xzk` (`uv run --project xz xzk build`), which names each build by a
 key over its inputs and keeps it once in a kernel store, so the programs that use the kernel
-pin one build by its key. It takes a build lease from ZLKTR-Services' `xs` tool first.
+pin one build by its key.
 
 ## Testing
 
@@ -82,4 +82,4 @@ pin one build by its key. It takes a build lease from ZLKTR-Services' `xs` tool 
 | [ZLKTR-Linux](https://github.com/AnimeCatGirlIndustries/ZLKTR-Linux) | The Linux kernel for the XDJ-XZ, with its drivers: the microcontroller links, the audio card, the display |
 | [ZLKTR-UBoot](https://github.com/AnimeCatGirlIndustries/ZLKTR-UBoot) | The U-Boot loader and boot tooling for the XDJ-XZ: network boot by TFTP and the NAND slots |
 | [ZLKTR-Emulation](https://github.com/AnimeCatGirlIndustries/ZLKTR-Emulation) | QEMU, its extensions and tooling for emulating the XDJ-XZ, used to test without the hardware |
-| [ZLKTR-Services](https://github.com/AnimeCatGirlIndustries/ZLKTR-Services) | Development tools for the project's resources: image packaging, the TFTP server, unit and emulator leases, NAND writers |
+| [ZLKTR-Services](https://github.com/AnimeCatGirlIndustries/ZLKTR-Services) | Development tools for the project's resources: image packaging, the TFTP server, the unit's lease, NAND writers |
