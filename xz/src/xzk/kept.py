@@ -3,8 +3,7 @@
 
     python3 kept.py ARCHIVE SOURCE OBJECTS IMAGE COMMIT [BASE REMOVED]
 
-Run in the build's container before xz/build.sh, under the kernel-build lease, so it has one
-user at a time. A file whose bytes are those of the archive is left as it is, with its time:
+Run before xz/build.sh in the build's container, the only one on these directories. A file whose bytes are those of the archive is left as it is, with its time:
 the objects kept beside it were built against that time, and make compiles again only what is
 newer. A file that is new or changed is written with the present time, never the commit's,
 which may be older than the objects. What the archive does not hold is removed. The result is

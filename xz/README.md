@@ -29,8 +29,8 @@ a change to them is made here and in the deck's project together.
 ## Building
 
 A build is named by a key over the committed build inputs, the container's image ID and the
-variants, and is kept once in the store; `xzk build` runs `build.sh` under the `kernel-build`
-lease. The same inputs give the same bytes: no host, user, time or build count goes into the
+variants, and is kept once in the store; `xzk build` runs `build.sh` in
+the build's container. The same inputs give the same bytes: no host, user, time or build count goes into the
 image, and `LOCALVERSION` is set, empty, so the release stays `7.3.4` past the tag.
 
 The build's source is the commit, never the working files. `xzk build` first has the commit
@@ -45,23 +45,24 @@ build compiles what changed and not the whole kernel. Inside the container, befo
 `build.sh`, `xzk/kept.py` brings the kept source to the archive by content: a file whose
 bytes are unchanged keeps its time, a changed or new one is written with the present time,
 and what the archive does not hold is removed. The kept source says which commit it was last
-brought to (`.xzk-commit`), and the store remembers which it was last sent (`refs/xzk/kept`):
+brought to (`.xzk-commit`), and the store remembers which it was last sent (`refs/xzk/kept-N`):
 the next build sends only what differs from that commit and the names no longer there, which
 `kept.py` takes only if the directory says that same commit. Otherwise (another host's
 directory, a bringing that died, a volume removed, more than 2,000 files changed) the build is
 run again at once with the whole archive, as with `--fresh`. A tree that held a file or directory whose name ends `.xzk-new`,
 or `.xzk-commit` at its top, would be refused: those names are the tool's. A part takes away only the
 names the commit dropped: a file that is not the tree's, should anything ever write one into
-the kept source (`build.sh` writes none), stays until the next whole archive. A checkout from
-before 2026-12-25 runs its own older `kept.py`, which does not take the record away first: if
-one dies while bringing the source, run the next build with `--fresh`. On macOS the two are the Docker volumes
-`xz-kbuild-src` and `xz-kbuild-obj`, where the compiler's file traffic stays inside the
-virtual machine; on Linux they are `kernel-work/src` and `kernel-work/kobj` in the build
-directory, written by the container's user: with a Docker that runs as root they are
-root's, and `xzk build --fresh` is what empties them. They have one user at a time: the
-build's container, named `xz-kbuild`, started under the `kernel-build` lease. It has an init,
-so a signal that ends the build ends the container; one that a killed build left all the
-same is removed by the next build, under the lease, before its own starts. The kept objects
+the kept source (`build.sh` writes none), stays until the next whole archive.
+A build starts at once, whatever else builds. The kept directories are numbered pairs, each used
+by one container, `xz-kbuild-N`: Docker gives a name to one container only, and a build takes the
+first number whose name it gets. A pair costs about 2.5 GB, and the first build in a new one
+compiles everything. On macOS a pair is the Docker volumes `xz-kbuild-src-N` and
+`xz-kbuild-obj-N`, where the compiler's file traffic stays inside the virtual machine; on Linux it
+is two directories of those names in `kernel-work` in the build directory, written by the
+container's user: with a Docker that runs as root they are root's, and `xzk build --fresh` is what
+empties them. The container has an init, so a signal that ends the build ends the container; one
+that a killed `xzk` left all the same is removed by the next build, which knows it by the process
+in its label `xzk.builder`. Two builds of one key both finish, and the first makes the entry. The kept objects
 are another build's only while this build image made them and none is later than the
 present time; otherwise they are emptied and everything is built (make does not see a
 changed compiler or Zig behind an unchanged command line, nor a source written by a clock
@@ -69,14 +70,14 @@ behind the one its object was made under). `xzk build --fresh` empties both dire
 first. `ZLKTR_BUILD_JOBS=N` holds the container to N processors (the umbrella's `tools/wide`
 sets it beside other use of the host). The published bytes do not depend on what was kept:
 [status](docs/kernel/status.toml) records the check. Only the requested artifacts cross
-back. All builds use the same container, input key, lease and manifest checks.
+back. All builds use the same container, input key and manifest checks.
 
 A worktree's checkout is made from that store by the umbrella's `tools/kernel-checkout`:
 sparse, its objects borrowed from the store (git's alternates), fetching from the store and
 pushing to the published repository. The store has one writer at a time (a lock directory
 beside it, naming its holder's process; the others wait). It is published, not cache: nothing
 prunes it, and it is not removed while a checkout stands, whose objects are in it. Whoever then
-removes it holds the `kernel-build` lease and that lock. An emulator run puts its built commit
+removes it holds that lock, with no build running. An emulator run puts its built commit
 there before it starts a machine, and its cases read the driver's source there.
 `git grep PATTERN HEAD` in a checkout searches the whole tree, files outside the sparse set too.
 
@@ -117,11 +118,8 @@ can be given by a prefix of at least 7 hex digits that fits exactly one build. T
 - each variant's release and its files, with kind, bytes and SHA-256.
 
 `xzk build` refuses a tree with changes and does nothing when the key is already in the store.
-Otherwise it runs `build.sh` in the container under zlktr-services' `kernel-build` lease, into a
-temporary directory in the store. The lease's command is the `xs` of the Services checkout beside
-this one (`ZLKTR_SERVICES_DIR`, else the umbrella's, else the one beside the main checkout); when
-its environment is not synced the build is refused with the command that syncs it,
-`(cd zlktr-services && uv sync --locked)`. That directory becomes `<key>` once the manifest is written; an
+Otherwise it runs `build.sh` in the container, into a
+temporary directory in the store. That directory becomes `<key>` once the manifest is written; an
 entry is never changed afterwards. A consumer names a key or a commit. It is refused unless the
 manifest is that entry's, the source was not modified, and every file it uses has the manifest's
 hash. Nothing is found by "latest".

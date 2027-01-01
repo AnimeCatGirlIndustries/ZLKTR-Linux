@@ -7,7 +7,7 @@ tree reads it here: a build's source archive, a built commit's files for the emu
 
 One writer at a time, by a lock directory beside it; the others wait. It is published, not
 cache, and the checkouts' objects are in it: it is not removed while one stands, and whoever
-then removes it holds the kernel-build lease and this lock (a rule; nothing here removes it)."""
+then removes it holds this lock, with no build running (a rule; nothing here removes it)."""
 import os
 import re
 import shutil
@@ -134,7 +134,7 @@ def archive(commit, out):
 
 PART_MOST = 2000        # changed files a part archive names on git's command line; past it the whole archive is quicker to trust
 PART_BYTES = 200_000    # and their names' bytes there, well under what one command line takes
-KEPT = 'refs/xzk/kept'
+KEPT = 'refs/xzk/kept-'  # and the number of the kept directories
 
 
 def part(base, commit, out, most=PART_MOST):
@@ -170,16 +170,16 @@ def part(base, commit, out, most=PART_MOST):
     return removed if made.returncode == 0 else None
 
 
-def kept(commit=None):
-    """The commit the kept source directory was last sent, as the store remembers it; given
+def kept(number, commit=None):
+    """The commit the kept source directory of a number was last sent, as the store remembers it; given
     one, remember it. A guess for which part to send, never trusted: the directory itself says
     what it holds (xzk/kept.py), and the name also keeps that commit in the store."""
     if commit is not None:
-        git('update-ref', KEPT, commit, check=False)      # a guess: one not written costs a whole archive, no more
+        git('update-ref', f'{KEPT}{number}', commit, check=False)      # a guess: one not written costs a whole archive, no more
         return commit
     if not path().is_dir():
         return None
-    said = git('rev-parse', '--verify', '-q', KEPT, check=False)
+    said = git('rev-parse', '--verify', '-q', f'{KEPT}{number}', check=False)
     return said.stdout.strip() if said.returncode == 0 else None
 
 
