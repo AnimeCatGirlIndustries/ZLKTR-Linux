@@ -80,7 +80,7 @@ What the tree describes:
 |---|---|
 | Memory | 1 GiB at 0x10000000 |
 | Console | UART1 at 115200 |
-| Microcontrollers | one `mcu@N` node each under ECSPI2 to ECSPI5 (next section): `jog-r` on ECSPI2, `jog-l` on ECSPI3, `erp` and `panel` on ECSPI4 (two chip selects), `mixer` on ECSPI5. No bus takes a DMA channel |
+| Microcontrollers | one `mcu@N` node each under ECSPI2 to ECSPI5 (next section): `jog-r` on ECSPI2, `jog-l` on ECSPI3, `erp` and `panel-update` on ECSPI4 (two chip selects), `mixer` on ECSPI5. No bus takes a DMA channel |
 | NAND | the GPMI controller with fixed partitions: `boot`, `bb1`, `env`, `kernel_a`, `kernel_b` where the loader reads them (0 to 25 MiB), `ubi` from 25 MiB to 255 MiB, `bbt` the last megabyte. No bad-block table on flash |
 | Sound | a `simple-audio-card` with two links to the DSP, the audio mux and both SSIs ([Audio](#audio)) |
 | Display | IPU1, the LDB's channel 0, an LVDS panel and a PWM backlight ([The display](#the-display)) |
@@ -150,12 +150,12 @@ The five links and their kinds, each chosen by the node's `compatible`:
 
 | Kind | Labels | Reply, written frame | When it transfers |
 |---|---|---|---|
-| power | `erp` | 36, 116 bytes | polled: 2 ms after the previous transfer ended |
-| panel | `panel` | 20, 20 bytes | polled, the same |
-| mixer | `mixer` | 56, 96 bytes | gated: while its ready line is asserted, at least 1 ms apart |
+| erp | `erp` | 36, 116 bytes | polled: every 2 ms, start to start, and at least 1 ms after a transfer's end |
+| panel | `panel-update` | 20, 20 bytes | once for each frame written, at least 2 ms after a transfer's end |
+| mixer | `mixer` | 56, 96 bytes | gated: once each time its ready line is asserted |
 | jog | `jog-l`, `jog-r` | 24, 148 bytes | gated, the same |
 
-The polled devices' request lines stay in the tree as wiring; the driver does not use them.
+The request lines of `erp` and `panel-update` stay in the tree as wiring; the driver does not use them.
 
 **The transfer path.** For a gated device the ready line's interrupt takes the time of the first
 asserting edge since the last transfer and queues the device's work item. For a polled device an
@@ -179,8 +179,7 @@ nanoseconds, a sequence number, the length and a kind) and the reply, exactly th
 When the queue is full the oldest record goes, and the gap shows in the sequence numbers. A
 reply is queued only when it differs from the last one queued. One is always queued after an
 open and after the device was not answering, so a reader starts with the present reply. A state
-record tells the reader whether the device answers: "not answering" means a transfer failed, or
-a written frame waited 500 ms for a ready line. A node has one reader; a second open for reading
+record tells the reader whether the device answers: "not answering" means a transfer failed. A node has one reader; a second open for reading
 gets `EBUSY`. A write must be exactly the write length. It is taken only while no earlier frame
 waits to go out, so each frame goes out once and in order, and the node polls writable exactly
 then.
@@ -201,11 +200,13 @@ stops after the transfer on the bus ends, so no frame is cut by the reset or the
 At a power-off the power controller's link keeps running to carry the last frame, and so do
 the links that carry a standby request.
 
-**The mute call.** The power controller holds the machine's analogue mute. Two `ioctl`s on
-`/dev/mcu-erp` only let the program bring the outputs up (stock's settled frame becomes what
-is sent) or take them down (stock's wound-down frame), and read back what it last asked. The
-driver never sends either frame of its own accord, so a kernel with no program, recovery
-included, leaves the outputs muted. The numbers and errors are in
+**The mute call.** The power controller holds the machine's analogue mute. Five `ioctl`s on
+`/dev/mcu-erp` only let the program ask for the outputs up (stock's settled frame becomes what
+is sent) or down (the unheld frame, with the request taken back), wait until a frame has gone or
+the mute is open, read back how far the request has come, and set the lights and the other fields.
+When the last file open for writing is closed the unheld frame goes out again. The driver asks for
+nothing of its own accord, so a kernel with no program, recovery included, never releases the
+mute. The numbers and errors are in
 [the mute call](mculink/spec/README.md#the-power-controllers-calls).
 
 **The power switch.** Byte 27 of every good power reply is the switch. A change is logged and

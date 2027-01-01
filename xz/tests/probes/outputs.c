@@ -1,7 +1,8 @@
 /* outputs [0|1|state] [HOLD_SECONDS]: the link driver's mute call on /dev/mcu-erp, for a test
- * with the deck program held: 1 asks the outputs up (the running frame), 0 down (the wound-down
- * frame), state reads what was last asked. The frame asked for stays on the link after the node
- * is closed (xz-linux xz/docs/mculink/spec, The power controller's calls); HOLD_SECONDS keeps it open anyway. */
+ * with the deck program held: 1 asks the outputs up (stock's settled frame), 0 down (the unheld
+ * frame), state reads the request's state, 0 to 15. The request lasts only while the node is open:
+ * at its close the unheld frame goes out again (xz-linux xz/docs/mculink/spec, The power
+ * controller's calls), so give HOLD_SECONDS for as long as the outputs are to stay asked up. */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>

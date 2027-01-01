@@ -272,7 +272,6 @@ What disagrees, and what this adds:
 | "the microcontroller paces the link by its line" (Behaviour, the gated row) | the reason given for one transfer per assertion | the line says only that a transfer is armed. The firmware sets no pace: stock's host did, at 1 ms. The owner's rule (act on the signal) holds under (b): the line still starts every transfer |
 | The emulator's jog model | the line high 50 us after a frame, taken from the mixer's | not measured; under 124 us by the computed time on the wire, and perhaps under 30 us by the measured: the model may hold longer than the unit does. A run sets it (`hold-us`) |
 | The emulator's mixer model | builds the reply at the exchange's first byte | the firmware builds it before the line goes low. The difference shows only in a case that reads how old a reply is |
-| `link.gated-pace`'s description (`xz/tests/emu/xzemu/cases/links.py`) | names the 500 ms after which a line that stayed away would be "not answering" | retired ([What can go wrong](#what-can-go-wrong-and-the-one-answer-to-each)); the case's check is unaffected |
 
 What shows each change, to be written failing first:
 
@@ -381,7 +380,7 @@ The file operations, and what each does beyond its return value:
 
 | Operation | Side effects |
 |---|---|
-| `open` | allocates the per-file record; nothing on the bus |
+| `open` | allocates the per-file record; for reading, passes over what the queue held, and the reader is told the state and the present reply anew; nothing on the bus |
 | `read` | removes one record from the queue. May sleep, in the caller's context, when nothing waits |
 | `write` | takes the frame if none waits and queues the device's work (a transfer follows when the pacing allows); otherwise `EAGAIN`, or waits until the slot frees when the file is blocking. On `/dev/mcu-erp` refused (`EOPNOTSUPP`) whatever its length |
 | `poll` | none: readable when a record waits, writable when no written frame does |

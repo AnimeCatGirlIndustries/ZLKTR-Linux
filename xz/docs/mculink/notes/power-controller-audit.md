@@ -26,15 +26,15 @@ and today's sitting (2026-12-05:
 | 5 | A power-off asked with the switch on is obeyed by the controller: the machine goes to standby (the standby light lit; back on the second key or the switch). The spec said the controller keeps the supply, and the driver's answer was to wait 3 s and restart; the emulator's model ignores the last frame with the switch on | fixed: the power-off is stock's order (the mixer's standby request and its answer, then the last frame until the supply goes), with no restart; xz-emu's model obeys the last frame with the switch on |
 | 6 | The second key is reply byte 24 bit 0; the standby light is sent byte 104 bit 0; neither had been read on the unit | the light is a field of the state call; the key reaches the program in the node's records. Both to see on the unit |
 | 7 | One transfer of zeros makes the mixer's reply drop byte 0 from `08` to `00`; it comes back about 0.74 s after the program's first frame (2.317 s today; 694 transfers on 2026-11-21). Silence does not drop it: the first reply after the loader's seconds still had `08`. Stock never clocks the mixer zeros | open: [below](#the-click-at-a-boot). Later: by the mixer's firmware bit 3 is an idle flag with no path from the SoC's frames, so "the mixer drops its host" is not what it shows; the trace stays unexplained ([mixer.md](../spec/mixer.md#where-the-sources-disagree)) |
-| 8 | The reply carries no acknowledgement of the mute, the supply or a fault: "in effect" can only be time since the frame went out | the outputs call's state read says asked and in effect, by that time |
+| 8 | The reply carries no acknowledgement of the mute, the supply or a fault: "in effect" can only be time since the frame went out | the mute call's state read says asked and in effect, by that time |
 
 ## What the driver did at each moment, and does now
 
 | Moment | Before | The controller, by the evidence | Now |
 |---|---|---|---|
 | Binding to the program's call | zeros every 2.8 ms | every frame dropped; its state as before the reset. Today's `power.first`: 3,363 transfers of zeros to 10.004 s, the reply the same 36 bytes throughout 45 s | the unheld frame from the first transfer |
-| The outputs call, up | stock's settled frame, whole | the release requested (if not yet released: the controller's own 10 s and 2 s); the lights lit | the same frame, composed; returns at once, `MCULINK_IOC_MUTE_STATE` says when it is on the wire |
-| The outputs call, down | stock's wound-down frame | the lights dark; byte 109 still set, so by the firmware no change to the mute | the unheld frame (the lights dark and the request cleared); by the firmware it closes nothing once the mute was released |
+| The mute call, up | stock's settled frame, whole | the release requested (if not yet released: the controller's own 10 s and 2 s); the lights lit | the same frame, composed; returns at once, `MCULINK_IOC_MUTE_STATE` says when it is on the wire |
+| The mute call, down | stock's wound-down frame | the lights dark; byte 109 still set, so by the firmware no change to the mute | the unheld frame (the lights dark and the request cleared); by the firmware it closes nothing once the mute was released |
 | A frame written to the node | sent as written | whatever it held, bytes 110 and 111 included | refused |
 | The program dies | the last frame stays | as it was | the unheld frame |
 | A restart, a kexec, a halt | the link stops at a frame's end, whatever stood on it | unchanged across the reset | the same: the controller cannot know |
@@ -134,9 +134,9 @@ off frames first, and one that died leaves its lights until it is started again.
 
 ### What zlktr-xz changes
 
-- The outputs call returns at once: wait on the state read (bit 1) or use the waiting call
+- The mute call returns at once: wait on the state read (bit 1) or use the waiting call
   at a stop. The state read is 0 to 3, never -1.
-- Nothing is written to the power node (it wrote nothing).
+- Nothing is written to the erp node (it wrote nothing).
 - The lights of its own, when it has them, by the state call; until then "up" lights stock's
   settled lights.
 - A restart of the program is a start: the outputs are down when it opens the node.
@@ -152,7 +152,7 @@ off frames first, and one that died leaves its lights until it is started again.
 | What | How | Decides |
 |---|---|---|
 | The boot click and the reset pop with this key | a `reboot` with the owner listening | cause 1 against 3 |
-| Whether the mute line moves at "down" | a meter on `ERP_xAMUTE` while the outputs call goes up and down, the machine minutes up; failing that, by ear with the state call, one field at a time, a tone playing | finding 2 |
+| Whether the mute line moves at "down" | a meter on `ERP_xAMUTE` while the mute call goes up and down, the machine minutes up; failing that, by ear with the state call, one field at a time, a tone playing | finding 2 |
 | The mixer's host-present | zeros then the idle frame to `/dev/mcu-mixer`, kernel long up | cause 2 |
 | The standby light and the second key | the state call with `standby_light` 1; press the key while reading `/dev/mcu-erp` (reply byte 24) | finding 6 |
 | A power-off with the switch on | needs the owner's word: the machine goes to standby | finding 5 |

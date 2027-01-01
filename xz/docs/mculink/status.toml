@@ -20,7 +20,7 @@ estimate = 2
 
 [[task]]
 id = "mculink.on-unit"
-title = "The driver on the unit's ECSPI buses: all five links answered stock's frames through spidev first; then the driver bound and running there from November (the outputs call heard on 2026-11-21, key a6b8afad; the power controller's slip realigned on 2026-11-26), and on 2026-12-05 key c011bf6b00b6 by kexec and through the loader, the five links counting with no error. What is still to show on the unit is mculink.unit-rest"
+title = "The driver on the unit's ECSPI buses: all five links answered stock's frames through spidev first; then the driver bound and running there from November (the mute call heard on 2026-11-21, key a6b8afad; the power controller's slip realigned on 2026-11-26), and on 2026-12-05 key c011bf6b00b6 by kexec and through the loader, the five links counting with no error. What is still to show on the unit is mculink.unit-rest"
 state = "done"
 phase = "bring-up"
 estimate = 3
@@ -117,7 +117,7 @@ estimate = 2
 
 [[task]]
 id = "mculink.power-running"
-title = "The machine's outputs are the deck program's to bring up and take down, through the outputs call on the power controller's node; the driver sends neither frame of its own accord, at binding or going down. Found on the unit: a driver default released the mute from binding and after two seconds with a transient that clips, after ten seconds clean; the wound-down frame mutes. Done: the call heard on the unit (2026-11-21, a6b8afad) and zlktr-xz's program using it, its wait 10 s from the kernel's start heard clean (2026-11-28); what the early release needs is the line-recorded sitting's, under mculink.standby and the spec's gaps"
+title = "The machine's outputs are the deck program's to bring up and take down, through the mute call on the power controller's node; the driver sends neither frame of its own accord, at binding or going down. Found on the unit: a driver default released the mute from binding and after two seconds with a transient that clips, after ten seconds clean; the wound-down frame mutes. Done: the call heard on the unit (2026-11-21, a6b8afad) and zlktr-xz's program using it, its wait 10 s from the kernel's start heard clean (2026-11-28); what the early release needs is the line-recorded sitting's, under mculink.standby and the spec's gaps"
 state = "done"
 phase = "bring-up"
 estimate = 2
@@ -125,7 +125,7 @@ estimate = 2
 [[task]]
 id = "mculink.power-fields"
 session = "linux"
-title = "The power controller's protocol (spec/power-controller.md) and the driver following it, built: the frame composed from named fields, unheld and held, the kernel's power-off in stock's order, nothing at a restart, a kexec or a halt. Shown by the host tests, the emulator's power.* cases, the firmware run in a harness, and on the unit a power-off and the power-on after it heard clean (2026-12-05, key d818480b65cd, the owner listening). Left: the mute line itself, never measured on the unit (no probe has been on ERP_xAMUTE) while the outputs call goes up and down (notes/power-controller-audit.md, what closes the mute)"
+title = "The power controller's protocol (spec/power-controller.md) and the driver following it, built: the frame composed from named fields, unheld and held, the kernel's power-off in stock's order, nothing at a restart, a kexec or a halt. Shown by the host tests, the emulator's power.* cases, the firmware run in a harness, and on the unit a power-off and the power-on after it heard clean (2026-12-05, key d818480b65cd, the owner listening). Left: the mute line itself, never measured on the unit (no probe has been on ERP_xAMUTE) while the mute call goes up and down (notes/power-controller-audit.md, what closes the mute)"
 state = "active"
 phase = "bring-up"
 estimate = 3
@@ -215,7 +215,7 @@ estimate = 2
 
 [[task]]
 id = "mculink.node-names"
-title = "The power controller is named erp, the schematic's name, in the kernel: the tree's compatible and label, the driver's kind, SPI id, worker and records, and its calls (row 6 of the spec's table; The rename's strings). The owner's word of 2026-12-25; one key, no second name kept, the input device's name xdj-xz power switch as it was. The emulator's power cases make each call by its number (xzt) on the node's new name; the host tests hold the frames. Still to land in the consumers against the new key: zlktr-xz's users of the node, xz-uboot's imported tree, and xz-emu's own names for the far end (row 6 lists them)"
+title = "The power controller is named erp, the schematic's name, in the kernel: the tree's compatible and label, the driver's kind, SPI id, worker and records, and its calls (row 6 of the spec's table; The rename's strings). The owner's word of 2026-12-25; one key, no second name kept, the input device's name xdj-xz power switch as it was. The emulator's power cases make each call by its number (xzt) on the node's new name; the host tests hold the frames. Still to land in the consumers against the new key: zlktr-xz's users of the node and xz-uboot's imported tree (row 6 lists them); xz-emu's names for the far end are in its v20261231-1"
 state = "done"
 phase = "bring-up"
 estimate = 2

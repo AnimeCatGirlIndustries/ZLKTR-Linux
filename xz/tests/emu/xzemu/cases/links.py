@@ -372,8 +372,7 @@ def link_gated_pace(ctx):
     as the driver counts and refusing none (a second transfer into one assertion would reach a
     microcontroller still busy with the frame before), no stall counted (the firmware models
     drop the line at each frame's end, so the driver never waits out a line that stayed), and
-    in the driver's record the longest gap between two transfers under the 500 ms after which
-    a line that stayed away would be "not answering", and nothing the far end counts as `lost`
+    in the driver's record the longest gap between two transfers under 500 ms, and nothing the far end counts as `lost`
     (bytes clocked while its port was not armed, its line not asserted: the driver clocked
     without the line's leave; a stall with nothing lost is the model's line, not the driver).
     (How many a second depends on how long the microcontroller holds its line away after a
