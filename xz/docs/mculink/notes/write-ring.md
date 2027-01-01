@@ -30,7 +30,8 @@ anything.
 ## What stock's wire shows
 
 From both traced starts (2026-11-16, 2026-11-17; about 111,000 transfers a gated link each),
-bytes in the driver's order; the record was the archived deck project's.
+bytes in the driver's order (the archived deck project's
+`docs/components/bench/reference/stock-start-links.json`).
 
 | Fact | Mixer (96 bytes) | Jog (148) | Power (116), panel (20) |
 |---|---|---|---|

@@ -101,8 +101,10 @@ def left(process):
 def end(container):
     """End a container and remove it. First asked to, so that make takes back the file it is in
     the middle of: a kept object cut short would pass for a whole one in the next build."""
-    docker('stop', '-t', '10', container)
-    docker('rm', '-f', container)
+    try:
+        docker('stop', '-t', '10', container)
+    finally:                    # a signal that ends this xzk meanwhile
+        docker('rm', '-f', container)
 
 
 def discard(out, digest):
@@ -146,6 +148,9 @@ def staged(digest):
     work = store.kernel().with_name('kernel-work')
     work.mkdir(exist_ok=True)
     clear_left(work, digest)
+    free = shutil.disk_usage(work).free
+    if free < ROOM:
+        raise store.Refused(f'{work} has {free / 10**9:.1f} GB free: a build starts with {ROOM // 10**9}')
     staging = work / f'{STAGING}{this()}'
     staging.mkdir()
     try:
@@ -297,9 +302,6 @@ def build(variants, fresh=False):
         return build_key, False
     upstream = upstream_version(commit)
     kernels.mkdir(exist_ok=True)
-    free = shutil.disk_usage(kernels).free
-    if free < ROOM:
-        raise store.Refused(f'{kernels} has {free / 10**9:.1f} GB free: a build starts with {ROOM // 10**9}')
     out = kernels / f'.{build_key[:12]}-{this()}'
     out.mkdir()
     try:

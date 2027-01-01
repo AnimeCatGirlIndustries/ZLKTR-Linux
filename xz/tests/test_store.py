@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """The store and xzk with a stand-in build: no Docker, no kernel."""
+import errno
 import json
 import os
 import shutil
@@ -449,10 +450,40 @@ def test_a_second_signal_does_not_leave_the_container(docker, source, monkeypatc
     assert not list(docker.glob('c-*')) and not list((store.STORE.with_name('kernel-work')).iterdir())
 
 
-def test_a_build_is_refused_on_a_disk_with_too_little_room(source, monkeypatch, capsys):
+def test_a_build_is_refused_on_a_disk_with_too_little_room(docker, source, monkeypatch, capsys):
     monkeypatch.setattr(cli.shutil, 'disk_usage', lambda path: type('', (), {'free': cli.ROOM - 1})())
     assert cli.main(['build']) == 1
     assert 'GB free' in capsys.readouterr().err and not [p for p in store.STORE.iterdir() if p.name.startswith('.')]
+
+
+def test_what_killed_builds_left_is_removed_before_the_room_is_asked(docker, source, monkeypatch):
+    left = store.STORE.with_name('kernel-work') / f'{cli.STAGING}{ended()}'
+    left.mkdir(parents=True)
+    monkeypatch.setattr(cli.shutil, 'disk_usage', lambda path: type('', (), {'free': 0 if left.exists() else cli.ROOM})())
+    cli.main(['build'])
+    assert (docker / 'ran-0').exists()
+
+
+def test_a_signal_while_an_ended_build_is_cleaned_up_does_not_leave_the_container(docker, source, monkeypatch):
+    plain = cli.docker
+
+    def signalled(*args):
+        if args[0] == 'stop':
+            os.kill(os.getpid(), signal.SIGTERM)
+        return plain(*args)
+    monkeypatch.setattr(cli, 'docker', signalled)
+    with pytest.raises(SystemExit) as ended_by:
+        cli.main(['build'])
+    assert ended_by.value.code == 128 + signal.SIGTERM
+    assert not list(docker.glob('c-*')) and not list((store.STORE.with_name('kernel-work')).iterdir())
+
+
+def test_an_entry_that_could_not_be_made_says_why(source, monkeypatch):
+    def full(*_):
+        raise OSError(errno.ENOSPC, 'No space left on device')
+    monkeypatch.setattr(store.os, 'rename', full)
+    with pytest.raises(OSError, match='No space left'):
+        cli.main(['build', '--variants', 'utility'])
 
 
 def test_a_directory_of_the_keys_name_with_no_manifest_is_no_entry(source, capsys):

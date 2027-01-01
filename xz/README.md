@@ -66,7 +66,7 @@ that a killed `xzk` left all the same is removed by the next build, which knows 
 and its start in the label `xzk.builder`; that build's archive and output go with it. Two builds of one key both finish, and the first makes the entry.
 `docker volume rm xz-kbuild-src-N xz-kbuild-obj-N` gives a pair's room back while no build uses
 it; `xz-kbuild-src` and `xz-kbuild-obj`, without a number, are those of an `xzk` from before 2027
-and go, with `src` and `kobj` in `kernel-work` and the ref `refs/xzk/kept` in `kernel-source.git`,
+and go, with `src`, `kobj` and any `staging-*` in `kernel-work` and the ref `refs/xzk/kept` in `kernel-source.git`,
 when no checkout that old builds any more. The kept objects
 are another build's only while this build image made them and none is later than the
 present time; otherwise they are emptied and everything is built (make does not see a

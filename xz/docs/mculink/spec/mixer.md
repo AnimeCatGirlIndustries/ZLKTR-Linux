@@ -13,7 +13,7 @@ Where each statement comes from is marked:
 | FW-F | the microcontroller's firmware and the stock host program, read statically by zlktr-xz's controls and power line on 2026-12-05 |
 | FW-M | the microcontroller's firmware, read statically a second time for this file on 2026-12-05, with a fuller decompilation, by the kernel position |
 | FW-K | the keys, the switches, the lights, the effects' state, the settings and the player and beat records, in this firmware, the panel's and the host program, read statically on 2027-01-01 by zlktr-xz's control-surface position |
-| HOST | the stock host program (1.26) read statically on 2026-11-24 by zlktr-xz's firmware review; with the program's symbols; the settings', effects' and play states' names, 2027-01-01 |
+| HOST | the stock host program (1.26) read statically on 2026-11-24 by zlktr-xz's firmware review (in the private evidence); with the program's symbols; the settings', effects' and play states' names, 2027-01-01 |
 | SM | the service manual: RRV4699 MAIN 13/15 (PDF p. 19), RRV4698 p. 20 |
 | TR | a trace or a sitting on the unit, named where used |
 | INF | inferred; the reason is given |

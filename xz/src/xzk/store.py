@@ -135,7 +135,10 @@ def publish(directory, record, store=None):
     (Path(directory) / 'manifest.json').write_text(json.dumps(record, indent=2, sort_keys=True) + '\n')
     try:
         os.rename(directory, target)
-    except OSError:                 # another build of the same key was first
+    except OSError:
+        if not target.exists():
+            raise
+        # another build of the same key was first
         if not (target / 'manifest.json').is_file():
             raise Refused(f'{target} is there with no manifest: no build of xzk\'s. Look at it, move it away, and build again') from None
         shutil.rmtree(directory, ignore_errors=True)      # what is not this user's to remove is the caller's
