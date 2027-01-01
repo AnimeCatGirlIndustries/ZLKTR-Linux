@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """One emulated machine, as the cases see it: started by xz-emu's own command (`xz-emu direct`,
-which takes the emulator lease and becomes QEMU with the same process id), and reached through
+which becomes QEMU with the same process id), and reached through
 what xz-emu's interface document names: the run directory's sockets (the five microcontrollers,
 the sound path's far end), its monitor (QMP) and the guest's port 22, forwarded, where the test
 root's command agent listens (guest/xzt.zig).
@@ -38,8 +38,7 @@ WRITTEN = ("panel",)
 # processed, so the driver clocks them without pause: those sockets are never quiet.
 SPARSE = POLLED + WRITTEN + ("sound",)
 # No wait on a started machine is without a bound: a monitor or a socket that does not answer in
-# this long (the host's) is a failed case with a message, never a run that hangs. The wait for a
-# start is the launcher's own, `--wait`.
+# this long (the host's) is a failed case with a message, never a run that hangs.
 QMP_S = 30
 SOCKET_S = 10
 # What is kept of a socket's bytes: one that is never quiet is cut at its old end past this.
@@ -109,7 +108,7 @@ TRY_HOST_S = 5   # and the host's it has at the least
 
 
 class Machine:
-    """A started machine. `start` returns once QEMU runs (the lease taken) and its monitor and
+    """A started machine. `start` returns once QEMU runs and its monitor and
     sockets are connected; `wait_agent` once the guest's agent answers."""
 
     def __init__(self, run_dir, emu, kernel, dtb, initrd, nand):
@@ -130,21 +129,17 @@ class Machine:
         self.silence = ""  # why the last wait for a start ended without one
 
     # ---- life ----
-    def argv(self, wait):
+    def argv(self):
         """The emulator's command for this machine."""
-        argv = [str(self.emu), "direct", "--run", str(self.run), "--kernel", str(self.kernel), "--dtb", str(self.dtb),
+        return [str(self.emu), "direct", "--run", str(self.run), "--kernel", str(self.kernel), "--dtb", str(self.dtb),
                 "--initrd", str(self.initrd), "--nand", str(self.nand), "--ssh-port", str(self.port),
                 # the guest's clock from its own instructions, on one host thread, so a second
                 # machine or a build beside it moves nothing a case reads on that clock
                 "--counted"]
-        if wait:
-            argv += ["--wait", str(wait)]
-        return argv
 
-    def start(self, wait):
-        argv = self.argv(wait)
+    def start(self):
         self.stderr = open(self.run / "zlktr-emu.stderr", "wb")
-        self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=self.stderr, stdin=subprocess.DEVNULL)
+        self.proc = subprocess.Popen(self.argv(), stdout=subprocess.DEVNULL, stderr=self.stderr, stdin=subprocess.DEVNULL)
         while not (self.run / "qmp").exists():
             if self.proc.poll() is not None:
                 raise RuntimeError(f"the machine did not start: {self.stderr_text() or 'exit ' + str(self.proc.returncode)}")

@@ -5,21 +5,20 @@ one property each, run on a key before it is handed to zlktr-xz. zlktr-xz's `tes
 what its programs need of the kernel, not the kernel itself. This note is how the cases are
 made and what each checks; the task is `kernel.emu-cases`.
 
-    uv run --project xz xzemu KEY [CASE...] [--changed BASE] [--wait SECONDS] [--list]
+    uv run --project xz xzemu KEY [CASE...] [--changed BASE] [--list]
 
 Every case, or the named ones (a name, or a group such as `link` or `nand.ecc`), or those that the
 files changed since BASE need ([Targeted runs](#targeted-runs)). One `PASS` or
 `FAIL` line a case with what it read and its host seconds, then the counts, the host's load at the start and the
-time taken; exit 0 only if every case passed. `--wait` queues that long for the emulator
-lease, which xz-emu takes itself (`ZLKTR_HOLDER` names the holder). `--list` names every case
-with its property.
+time taken; exit 0 only if every case passed. A machine starts at once,
+whatever else runs. `--list` names every case with its property.
 
 ## The shape
 
 | Piece | What it is |
 |---|---|
 | Where | `xz/tests/emu/` in this repository: outside the key (like `xz/tests/`), so a case changes without a new kernel. `xzemu/` is the runner and the cases (a console script of `xz/pyproject.toml`), `guest/` the test root's own sources |
-| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `zlktr-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20261231-1`, xz-emu `3fd0698`: the power controller's far end named `erp`, the acknowledgement between a guest's program and a case, `asked` and `done`, and the machine's clock over the monitor, `clock-ns` and the mark, the counted start, and on a counted start the bound on a round of the processors' turns, `round-ns`), taken from the emulator's store (`$ZLKTR_BUILD_DIR/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$ZLKTR_EMU_DIR` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. `ZLKTR_SERVICES_DIR`, by which xz-emu finds its lease, is set to the checkout `xzk` uses if it is not set. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
+| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `zlktr-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20270101-1`, xz-emu `e999a34`: the power controller's far end named `erp`, the acknowledgement between a guest's program and a case, `asked` and `done`, and the machine's clock over the monitor, `clock-ns` and the mark, the counted start, and on a counted start the bound on a round of the processors' turns, `round-ns`), taken from the emulator's store (`$ZLKTR_BUILD_DIR/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$ZLKTR_EMU_DIR` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
 | The guest | the test root, built here and cached by the hash of its inputs in `xz/.cache/xzemu/` (below). No root of zlktr-xz's and no deck program: a case that needs the program's behaviour is zlktr-xz's |
 | A guest's program beside a case | where a case acts on something a guest's program has open (touch, the power switch's key, MIDI, the display held on, a jog's replies, a poll, a node held open), the program asks and the case answers, by the machine's `asked` and `done` (`Asking` in `cases/links.py`, `xzt ask` and the verbs' `asked`): neither has a fixed time to be ready in. An event is waited for up to 60 s of the guest's; a request not answered in that is said with both numbers |
 | Reaching the guest | the root's command agent on port 22, which xz-emu forwards: one shell command a connection, its output and exit status back. No login and no keys: it exists only in this root, on the emulator's user network |
@@ -37,7 +36,7 @@ reaches further (a device tree, a configuration, `kernel/`, the clocks, the buil
 every case, and so does every key before it is qualified. From this
 repository's root:
 
-    ../tools/env uv run --locked --project xz xzemu KEY --changed origin/xdj-xz/7.3 --wait 1800
+    ../tools/env uv run --locked --project xz xzemu KEY --changed origin/xdj-xz/7.3
 
 KEY is the build of this checkout's commit, and is refused if it is not: another tree's key, or a
 change of the kernel that is not committed and so is in no build. A change of the harness alone keeps
