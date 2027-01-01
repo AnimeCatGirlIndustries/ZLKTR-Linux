@@ -143,19 +143,16 @@ def test_writers_take_turns(published, tmp_path, monkeypatch):
         source.hold(other, checkout)
 
 
-def test_a_build_on_a_virtualized_host_reads_the_store(published, tmp_path, monkeypatch):
+def test_a_sparse_checkouts_build_reads_the_store(published, tmp_path):
     base = git(published, 'rev-parse', 'HEAD')
     source.hold(base, published)
     checkout = sparse(published, tmp_path / 'task', base)
     commit = edit(checkout, '/* built */\n')
-    monkeypatch.setattr(cli, 'SOURCE', checkout)
-    with cli.build_mounts(commit, 'sha256:image', virtualized=True) as (mounts, command):
-        archive = mounts[0].removesuffix(':/source.tar:ro')
-        with tarfile.open(archive) as data:
-            assert data.extractfile('kernel/big.c').read().decode() == FILES['kernel/big.c']
-            assert data.extractfile('drivers/misc/mculink/dev.c').read() == b'/* built */\n'
-        assert '/src/xz/build.sh' in command[-1]
-    assert not Path(archive).exists()      # the archive is the build's own and goes with it
+    source.hold(commit, checkout)
+    assert cli.prepare(tmp_path, 1, commit, 'sha256:image') is False
+    with tarfile.open(tmp_path / 'source.tar') as data:
+        assert data.extractfile('kernel/big.c').read().decode() == FILES['kernel/big.c']
+        assert data.extractfile('drivers/misc/mculink/dev.c').read() == b'/* built */\n'
 
 
 def test_a_lock_left_by_a_process_that_is_gone_is_named_with_the_remedy(published, tmp_path):
@@ -198,12 +195,10 @@ def test_a_directory_there_that_is_not_the_store_is_refused(published):
         source.show(git(published, 'rev-parse', 'HEAD'), 'Makefile')
 
 
-def test_a_full_checkouts_build_also_puts_its_commit_in_the_store(published, tmp_path, monkeypatch):
+def test_a_full_checkouts_commit_is_put_in_the_store_too(published, tmp_path):
     checkout = clone(published, tmp_path / 'full')
     commit = edit(checkout, '/* native */\n')
-    monkeypatch.setattr(cli, 'SOURCE', checkout)
-    with cli.build_mounts(commit, 'sha256:image', virtualized=False) as (mounts, _):
-        assert mounts[0].endswith(':/source.tar:ro') and not any(str(checkout) in mount for mount in mounts)
+    source.hold(commit, checkout)
     assert source.show(commit, 'drivers/misc/mculink/dev.c') == b'/* native */\n'
 
 
@@ -253,11 +248,11 @@ def test_what_differs_between_two_held_commits_is_archived_alone(published, tmp_
 
 def test_the_store_remembers_which_commit_the_kept_source_was_brought_to(published, tmp_path):
     base = git(published, 'rev-parse', 'HEAD')
-    assert source.kept() is None
+    assert source.kept(1) is None
     source.hold(base, published)
-    assert source.kept() is None
-    source.kept(base)
-    assert source.kept() == base
+    assert source.kept(1) is None
+    source.kept(1, base)
+    assert source.kept(1) == base
 
 
 def test_a_part_names_files_as_they_are_and_is_not_made_where_git_archive_would_differ(published, tmp_path, monkeypatch):
