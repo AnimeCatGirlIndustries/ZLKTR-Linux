@@ -183,7 +183,7 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | `power.switch-key` | switching off is one press of KEY_POWER and nothing more in the 2 s after it while it stays off; the switch back on, the controller starts the machine again |
 | `power.starting-frame` | from its first transfer after binding the power controller is sent a frame it accepts that does not ask for the mute's release, the lights dark; never zeros |
 | `power.outputs` | the mute call puts the running and wound-down frames on the link, and reads back (the state's bits 0 and 1); it wants a node open for writing, 0 or 1, and the power controller's node |
-| `power.state` | the state call composes the frame from its fields; stock's wound-down frame is the dark lights with the request; a reserved byte or a value out of range is refused |
+| `power.state` | the state call composes the frame from its fields, the lights' level among them; stock's wound-down frame is the dark lights with the request; a reserved byte or a value out of range is refused |
 | `power.node-closed` | when the last file open for writing on the node is closed, by a stop or by a program killed, the starting frame stands again |
 | `power.mute-open` | from a cold start (the switch off and on again: the controller cuts the supply and starts the machine, a power-on reset, its 10 s timer anew) the mute state reads the mute closed and no warm start, and GPR10 (`xp 0x020d8044`) the driver's cold mark (bit 0) without bit 1; the waiting mute call with 2 (`xzt mute ... up-open`) returns with bit 2, never before the controller's mute line went high (the rise by the controller's own record on the machine's clock, `mute-changes`; the call's return placed on that clock through the guest's `/proc/uptime` read between two marks of it) and not more than 3.0 s after it; the line's last change is high; GPR10 then has bit 1 too. The bound is set from the estimate, not yet measured: the driver places the release of the resets at its own clock's zero (later than the machine's start) and a request standing at the timer's end 0.24 s after it, which the model does not wait |
 | `power.mute-warm` | after the mute opened, a warm restart (`reboot -f`): the first mute state read after it, before anything is asked, has bit 3 (a warm start) and bit 2 (the mute open); the line stays high with no change; the waiting call with 2 returns at once; GPR10 keeps both bits |
@@ -251,6 +251,7 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | `sound.playback` | a stream played reaches the link's far end, on each link |
 | `sound.capture` | the record input is captured from the far end |
 | `sound.clock-stopped` | a link whose clock stops suspends its stream |
+| `sound.dma-stopped` | no sound DMA goes on once the kernel has shut its devices down, as before a kexec: with a stream playing on each link and the record input read, their three channels, enabled until then, are not after a halt |
 | `usb.hub` | the hub driver releases the hub; 0451:8027 at high speed |
 | `usb.stick` | a stick behind the hub is a disk at high speed; pulled and plugged again |
 | `usb.midi-host` | a MIDI device behind the hub is a raw MIDI node, bytes both ways (`kernel.usb-midi`) |
@@ -289,7 +290,7 @@ uboot's case, through its own route.
 Not covered: a kernel started by kexec from a running system. Every case starts its kernel on a fresh
 machine, or after a reset, so what the kernel before left running does not show in it. The fault
 of that kind seen so far, packets written into the next kernel's memory, is held from the other side, by
-`net.fec-stopped`; the emulator shows it too, when a system that runs there loads a kernel.
+`net.fec-stopped`, and the sound's DMA by `sound.dma-stopped`; the emulator shows the first too, when a system that runs there loads a kernel.
 
 ## On key 5673a1b1, xz-emu v20261228-1
 

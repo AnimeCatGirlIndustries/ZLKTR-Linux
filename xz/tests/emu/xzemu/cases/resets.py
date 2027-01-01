@@ -145,6 +145,30 @@ def net_fec_stopped(ctx):
                 + "; ".join(f"{k}: {a}, {h}, {r:#010x}, {w}" for k, (a, h, r, w) in got.items()))
 
 
+HSTART = 0x020EC008         # the SDMA's STATSTOP: a bit for each channel enabled
+
+
+@case("sound.dma-stopped")
+def sound_dma_stopped(ctx):
+    """No sound DMA goes on once the kernel has shut its devices down, as it does before a kexec
+    too: with a stream playing on each link and the record input read, their channels, enabled
+    until then, are not after a halt. Left running they write into memory the next kernel uses."""
+    m = ctx.m
+    seen = len(m.console())
+    detached(ctx, "for s in 'D0p p' 'D1p p' 'D1c c'; do xzt pcm /dev/snd/pcmC0$s 4410000 & done; sleep 2; "
+                  "echo streams are open > /dev/kmsg; sleep 2; halt -f")
+    opened = m.until(lambda: "streams are open" in m.console()[seen:], RESET_S)
+    running = m.qmp.word(HSTART) & ~1
+    halted = m.until(lambda: "System halted" in m.console()[seen:], RESET_S)
+    after = m.qmp.word(HSTART)
+    said = [x for x in m.console()[seen:].splitlines() if any(w in x for w in ("WARNING", "BUG", "Oops"))]
+    m.qmp.cmd("system_reset")
+    up = back(ctx)
+    ok = opened and running.bit_count() == 3 and halted and after == 0 and not said and up
+    return ok, (f"channels enabled with two streams playing and one recording {running:#010x}, after the halt {after:#010x}; "
+                f"halted {bool(halted)}; warnings {said}; started again {up}")
+
+
 @link_case("power.off-switch-on")
 def power_off_switch_on(ctx):
     """A power-off with the switch on is a power-off all the same, in stock's order: the mixer
