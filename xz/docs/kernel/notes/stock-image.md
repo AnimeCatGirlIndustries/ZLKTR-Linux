@@ -170,7 +170,7 @@ zlktr-services' `stock-load`. The way back
 from the stock image onto ours is the selection changed and the watchdog feeder stopped: the stock
 root has no kexec binary.
 
-Step 4 needs the emulator lease; 5 to 7 the unit lease and the owner's word for each load,
+Steps 5 to 7 need the unit lease and the owner's word for each load,
 since a 3.0 kernel started these ways may need a power cycle. Nothing writes the unit's storage
 or boot environment. Any write to the power controller beyond stock's own frames needs the
 owner's word.

@@ -140,7 +140,10 @@ class Machine:
     def start(self):
         self.stderr = open(self.run / "zlktr-emu.stderr", "wb")
         self.proc = subprocess.Popen(self.argv(), stdout=subprocess.DEVNULL, stderr=self.stderr, stdin=subprocess.DEVNULL)
+        deadline = time.time() + HUNG_S
         while not (self.run / "qmp").exists():
+            if time.time() > deadline:
+                raise RuntimeError(f"the machine did not start in {HUNG_S} s: {self.stderr_text() or 'it said nothing'}")
             if self.proc.poll() is not None:
                 raise RuntimeError(f"the machine did not start: {self.stderr_text() or 'exit ' + str(self.proc.returncode)}")
             time.sleep(0.2)

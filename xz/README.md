@@ -40,7 +40,7 @@ checkout, so a commit need not be pushed. Every build, on any host and from any 
 checkout, then reads the store's archive of that commit; none of the checkout's source is
 mounted (the one file the container is given from a checkout is this tooling's `kept.py`).
 
-The build keeps one source directory and its object directories for the next build, so a
+A build keeps its source directory and its object directories for the next one, so a
 build compiles what changed and not the whole kernel. Inside the container, before
 `build.sh`, `xzk/kept.py` brings the kept source to the archive by content: a file whose
 bytes are unchanged keeps its time, a changed or new one is written with the present time,
@@ -62,7 +62,10 @@ is two directories of those names in `kernel-work` in the build directory, writt
 container's user: with a Docker that runs as root they are root's, and `xzk build --fresh` is what
 empties them. The container has an init, so a signal that ends the build ends the container; one
 that a killed `xzk` left all the same is removed by the next build, which knows it by the process
-in its label `xzk.builder`. Two builds of one key both finish, and the first makes the entry. The kept objects
+and its start in the label `xzk.builder`; that build's archive and output go with it. Two builds of one key both finish, and the first makes the entry.
+`docker volume rm xz-kbuild-src-N xz-kbuild-obj-N` gives a pair's room back while no build uses
+it; `xz-kbuild-src` and `xz-kbuild-obj`, without a number, are those of an `xzk` from before 2027
+and go when no checkout that old builds any more. The kept objects
 are another build's only while this build image made them and none is later than the
 present time; otherwise they are emptied and everything is built (make does not see a
 changed compiler or Zig behind an unchanged command line, nor a source written by a clock

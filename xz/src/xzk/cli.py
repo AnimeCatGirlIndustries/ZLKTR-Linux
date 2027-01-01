@@ -19,9 +19,9 @@ import itertools
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
-import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -53,6 +53,7 @@ def image():
 CONTAINER = 'xz-kbuild-'  # and its number
 BUILDER = 'xzk.builder'   # the container's label: the process of the xzk that made it
 STAGING = 'staging-'      # in kernel-work: what a build gives its container, named by xzk's process
+OUTPUT = re.compile(r'\.[0-9a-f]{12}-([0-9]+-\w*)')      # in the store: a build's output until it is whole, named by both
 
 
 def docker(*args):
@@ -69,31 +70,68 @@ def alive(pid):
     return True
 
 
+def started(pid):
+    """When a process started, as one word, or '' when that cannot be read. A process number is
+    used again; a number and its start are not. On Linux the kernel's own count, since what ps
+    makes of it can move by a second."""
+    try:
+        boot = Path('/proc/sys/kernel/random/boot_id').read_text()[:8]
+        return boot + Path(f'/proc/{pid}/stat').read_text().rpartition(')')[2].split()[19]
+    except OSError:
+        said = subprocess.run(['ps', '-o', 'lstart=', '-p', str(pid)], capture_output=True, text=True, env={**os.environ, 'LC_ALL': 'C', 'TZ': 'UTC'})
+        return re.sub(r'\W+', '', said.stdout)
+
+
+def this():
+    """This xzk, as its container's label and its directories name it."""
+    return f'{os.getpid()}-{started(os.getpid())}'
+
+
 def left(process):
-    """Whether what this process number made is left over: it is gone, or it is this very one, which has made nothing yet."""
-    return process == str(os.getpid()) or not (process.isdecimal() and alive(int(process)))
+    """Whether what this process made is left over: it is gone. One whose start cannot be read is taken for alive."""
+    pid, _, start = process.partition('-')
+    return not (pid.isdecimal() and alive(int(pid)) and started(int(pid)) in (start, ''))
 
 
-def clear_left(work):
+def end(container):
+    """End a container and remove it. First asked to, so that make takes back the file it is in
+    the middle of: a kept object cut short would pass for a whole one in the next build."""
+    docker('stop', '-t', '10', container)
+    docker('rm', '-f', container)
+
+
+def discard(out, digest):
+    """Remove a build's output directory. Where Docker runs as root its files are root's: then a container empties it."""
+    shutil.rmtree(out, ignore_errors=True)
+    if out.exists():
+        docker('run', '--rm', '-v', f'{out}:/out', digest, 'find', '/out', '-mindepth', '1', '-delete')
+        shutil.rmtree(out, ignore_errors=True)
+
+
+def clear_left(work, digest):
     """Remove what an xzk that is gone left: its container, which may still compile, by its own id
-    so that a number taken again meanwhile is not touched; then its archive, the whole kernel.
-    A process number in use again keeps both, which costs disk and no build."""
+    so that a number taken again meanwhile is not touched; then its archive, the whole kernel, and
+    its output."""
     for line in docker('ps', '-a', '--filter', f'label={BUILDER}', '--format', f'{{{{.ID}}}} {{{{.Label "{BUILDER}"}}}}').stdout.splitlines():
         container, _, process = line.partition(' ')
         if left(process):
-            docker('rm', '-f', container)
+            end(container)
     for staging in work.glob(f'{STAGING}*'):
         if left(staging.name.removeprefix(STAGING)):
             shutil.rmtree(staging, ignore_errors=True)
+    for out in store.kernel().glob('.*'):
+        made = OUTPUT.fullmatch(out.name)
+        if made and left(made[1]):
+            discard(out, digest)
 
 
 @contextmanager
-def staged():
+def staged(digest):
     """This xzk's own directory in kernel-work, for the length of one build: all its container reads from the host."""
     work = store.kernel().with_name('kernel-work')
     work.mkdir(exist_ok=True)
-    clear_left(work)
-    staging = work / f'{STAGING}{os.getpid()}'
+    clear_left(work, digest)
+    staging = work / f'{STAGING}{this()}'
     staging.mkdir()
     try:
         yield staging
@@ -125,13 +163,17 @@ def prepare(staging, number, commit, digest, *, fresh=False, part=True):
     whether it is a part."""
     # the source's record of its commit goes first: an emptying that dies leaves a directory that claims none
     steps = [f'rm -f /src/{kept.COMMIT}', 'find /src /kobj -mindepth 1 -delete'] if fresh else []
-    archive = staging / 'source.tar'
+    # a second try finds the first's files, in a directory its container has seen: none is written over
+    for before in staging.iterdir():
+        before.unlink()
     base = source.kept(number) if part and not fresh else None
+    archive = staging / 'part.tar'
     dropped = source.part(base, commit, archive) if base else None
-    bring = f'python3 /staged/kept.py /staged/source.tar /src /kobj {digest} {commit}'
     if dropped is None:
+        archive = staging / 'source.tar'
         source.archive(commit, archive)
-    else:
+    bring = f'python3 /staged/kept.py /staged/{archive.name} /src /kobj {digest} {commit}'
+    if dropped is not None:
         (staging / 'removed').write_bytes(b''.join(os.fsencode(name) + b'\0' for name in dropped))
         bring += f' {base} /staged/removed'
     source.kept(number, commit)
@@ -171,7 +213,7 @@ def claim(out, variants, staging, digest, *, virtualized):
     for number in itertools.count(1):
         source_directory, objects = directories(number, virtualized=virtualized)
         made = docker('create', '--init', '-e', 'TINI_KILL_PROCESS_GROUP=1', '--name', f'{CONTAINER}{number}',
-                      '--label', f'{BUILDER}={os.getpid()}', *processors(number, has),
+                      '--label', f'{BUILDER}={this()}', *processors(number, has),
                       '-v', f'{out}:/out', '-v', f'{staging}:/staged:ro', '-v', f'{source_directory}:/src', '-v', f'{objects}:/kobj',
                       '-e', f'VARIANTS={" ".join(variants)}', '-e', 'OUT=/out', '-e', 'KOBJ=/kobj', digest, 'sh', '-e', '/staged/run')
         if made.returncode == 0:
@@ -180,26 +222,35 @@ def claim(out, variants, staging, digest, *, virtualized):
             raise store.Refused(f'Docker did not make the build\'s container: {made.stderr.strip()[-400:]}')
 
 
+def start(container):
+    """Run a made container to its end and return its status. Refused when Docker did not start it,
+    whose own statuses are not told from the build's."""
+    def begun():
+        return docker('inspect', '-f', '{{.State.StartedAt}}', container).stdout.strip()
+    before = begun()
+    status = subprocess.run(['docker', 'start', '-a', container]).returncode
+    if status and begun() in (before, ''):
+        raise store.Refused("Docker did not start the build's container, or lost it: its own message is above")
+    return status
+
+
 def run_build(out, variants, digest, commit, fresh=False):
     """xz/build.sh in the build image, writing into out, in the kept directories of a number of its own."""
     source.hold(commit, SOURCE)
-    with staged() as staging:
+    with staged(digest) as staging:
         number, container = claim(out, variants, staging, digest, virtualized=sys.platform == 'darwin')
         try:
             if number > 1:
                 print(f'xzk: {number - 1} other build{"s" if number > 2 else ""} on this host: this one is in kept directories {number}, '
                       'whole if they are new', file=sys.stderr)
             part = prepare(staging, number, commit, digest, fresh=fresh)
-            status = subprocess.run(['docker', 'start', '-a', container]).returncode
+            status = start(container)
             if part and status == kept.NOT_AT_BASE:
                 # the kept source was not at the commit the part was made from: the same build, the whole archive
                 prepare(staging, number, commit, digest, part=False)
-                status = subprocess.run(['docker', 'start', '-a', container]).returncode
-            started = docker('inspect', '-f', '{{.State.Status}}', container).stdout.strip() != 'created'
+                status = start(container)
         finally:
-            docker('rm', '-f', container)
-    if status and not started:
-        raise store.Refused('Docker did not start the build\'s container: its own message is above')
+            end(container)
     if status == 137:
         raise store.Refused('the build\'s container was killed (exit 137): out of memory, or removed by hand')
     if status:
@@ -231,7 +282,8 @@ def build(variants, fresh=False):
         return build_key, False
     upstream = upstream_version(commit)
     kernels.mkdir(exist_ok=True)
-    out = Path(tempfile.mkdtemp(prefix=f'.{build_key[:12]}-', dir=kernels))
+    out = kernels / f'.{build_key[:12]}-{this()}'
+    out.mkdir()
     try:
         run_build(out, variants, digest, commit, fresh)
         record = store.manifest(out, build_key=build_key, commit=commit, tree=tree, branch=git('rev-parse', '--abbrev-ref', 'HEAD'),
@@ -240,7 +292,7 @@ def build(variants, fresh=False):
         store.publish(out, record)
     finally:
         if out.exists():
-            subprocess.run(['rm', '-rf', str(out)], check=False)
+            discard(out, digest)
     return build_key, True
 
 
@@ -268,6 +320,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.verb == 'build':
+            for number in (signal.SIGTERM, signal.SIGHUP):       # ended as an interrupt ends it: nothing is left
+                signal.signal(number, lambda number, _: sys.exit(128 + number))
             build_key, made = build(args.variants, args.fresh)
             print(build_key if made else f'{build_key} (already in the store)')
         elif args.verb == 'key':

@@ -149,8 +149,10 @@ def test_a_sparse_checkouts_build_reads_the_store(published, tmp_path):
     checkout = sparse(published, tmp_path / 'task', base)
     commit = edit(checkout, '/* built */\n')
     source.hold(commit, checkout)
-    assert cli.prepare(tmp_path, 1, commit, 'sha256:image') is False
-    with tarfile.open(tmp_path / 'source.tar') as data:
+    staging = tmp_path / 'staging'
+    staging.mkdir()
+    assert cli.prepare(staging, 1, commit, 'sha256:image') is False
+    with tarfile.open(staging / 'source.tar') as data:
         assert data.extractfile('kernel/big.c').read().decode() == FILES['kernel/big.c']
         assert data.extractfile('drivers/misc/mculink/dev.c').read() == b'/* built */\n'
 

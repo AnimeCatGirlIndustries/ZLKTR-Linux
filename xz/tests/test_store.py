@@ -88,13 +88,13 @@ def test_only_a_clean_tree_is_built(source, capsys):
 def test_a_build_that_leaves_less_or_another_compiler_publishes_nothing(source, monkeypatch, capsys):
     repo, _ = source
 
-    def short(out, variants, build_key, digest, commit, fresh=False):
+    def short(out, variants, *rest):
         fake_build(out, variants)
         (Path(out) / variants[0] / 'imx6q-xdj-xz-emu.dtb').unlink()
     monkeypatch.setattr(cli, 'run_build', short)
     assert cli.main(['build', '--variants', 'utility']) == 1 and 'left no imx6q-xdj-xz-emu.dtb' in capsys.readouterr().err
 
-    def other(out, variants, build_key, digest, commit, fresh=False):
+    def other(out, variants, *rest):
         fake_build(out, variants)
         (Path(out) / 'toolchain.txt').write_text('another compiler\n')
     monkeypatch.setattr(cli, 'run_build', other)
@@ -253,14 +253,20 @@ elif verb == 'ps':
     for p in here.glob('c-*'):
         made = json.loads(p.read_text()); print(made['id'], made['label'])
 elif verb == 'start':
-    p = named(args[-1]); made = json.loads(p.read_text()); made['state'] = 'exited'; p.write_text(json.dumps(made))
+    if (here / 'refuse').exists():
+        sys.exit('Error: no room to start')
+    p = named(args[-1]); made = json.loads(p.read_text()); made['state'] += '+'; p.write_text(json.dumps(made))
     staged = next(a for a in made['line'] if a.endswith(':/staged:ro')).split(':')[0]
     n = len(list(here.glob('ran-*'))); shutil.copytree(staged, here / f'ran-{{n}}')
     (here / f'ran-{{n}}/line').write_text(json.dumps(made['line']))
     statuses = here / 'statuses'; left = statuses.read_text().split() if statuses.exists() else []
     sys.exit(int(left[n]) if n < len(left) else 0)
 elif verb == 'inspect':
-    print(json.loads(named(args[-1]).read_text())['state'])
+    p = named(args[-1]); print(json.loads(p.read_text())['state'] if p else '')
+elif verb == 'stop':
+    (here / f'stopped-{{args[-1]}}').touch()
+elif verb == 'run':
+    (here / 'emptied').write_text(args[args.index('-v') + 1])
 elif verb == 'rm':
     p = named(args[-1]); p and p.unlink()
 """
@@ -281,14 +287,21 @@ def docker(source, tmp_path, monkeypatch):
 
 
 def container(here, number, process):
-    """Another build's container."""
+    """The container of a build by another xzk, which is process."""
     (here / f'c-xz-kbuild-{number}').write_text(json.dumps({'id': f'other-{number}', 'line': [], 'label': str(process), 'state': 'running'}))
 
 
+def live():
+    """An xzk that runs: this test's parent."""
+    return f'{os.getppid()}-{cli.started(os.getppid())}'
+
+
 def ended():
-    process = subprocess.Popen(['true'])
+    process = subprocess.Popen(['sleep', '60'])
+    name = f'{process.pid}-{cli.started(process.pid)}'
+    process.kill()
     process.wait()
-    return process.pid
+    return name
 
 
 def line(here, n=0):
@@ -338,8 +351,8 @@ def test_a_build_keeps_its_source_and_objects_for_the_next(docker, source, tmp_p
 
 def test_a_build_beside_others_takes_the_first_free_number_and_waits_for_none(docker, source, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv('ZLKTR_BUILD_JOBS', '2')
-    container(docker, 1, os.getppid())
-    container(docker, 3, os.getppid())
+    container(docker, 1, live())
+    container(docker, 3, live())
     cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', cli.git('rev-parse', 'HEAD'))
     assert mounts(docker)[2:] == ['xz-kbuild-src-2:/src', 'xz-kbuild-obj-2:/kobj']
     given = line(docker)
@@ -350,16 +363,51 @@ def test_a_build_beside_others_takes_the_first_free_number_and_waits_for_none(do
 
 def test_what_a_killed_build_left_is_removed_and_a_running_builds_is_not(docker, source, tmp_path):
     gone, work = ended(), tmp_path / 'kernel-work'
+    again = f'{os.getppid()}-anothertime'              # its process number is in use again, by another
     work.mkdir()
     container(docker, 1, gone)
-    container(docker, 2, os.getppid())
-    for name in (f'staging-{gone}', f'staging-{os.getppid()}', 'staging-odd', f'staging-{os.getpid()}'):
+    container(docker, 2, live())
+    container(docker, 3, again)
+    store.STORE.mkdir()
+    for name in (f'.{"0" * 12}-{gone}', f'.{"0" * 12}-{live()}', f'.{"0" * 12}-ab_12xyz', 'by-commit'):
+        (store.STORE / name).mkdir()
+    for name in (f'staging-{gone}', f'staging-{live()}', 'staging-odd', f'staging-{again}'):
         (work / name).mkdir()
         (work / name / 'source.tar').write_bytes(b'the whole kernel')
     cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', cli.git('rev-parse', 'HEAD'))
     assert mounts(docker)[2] == 'xz-kbuild-src-1:/src'
     assert [p.name for p in docker.glob('c-*')] == ['c-xz-kbuild-2']
-    assert [p.name for p in work.iterdir()] == [f'staging-{os.getppid()}']
+    assert [p.name for p in work.iterdir()] == [f'staging-{live()}']
+    # asked to end before it is removed: make takes back the file it is in the middle of
+    assert sorted(p.name for p in docker.glob('stopped-*')) == ['stopped-id-xz-kbuild-1', 'stopped-other-1', 'stopped-other-3']
+    # an output of a live build, of an older xzk's and what is no output stay
+    assert sorted(p.name for p in store.STORE.iterdir()) == sorted([f'.{"0" * 12}-{live()}', f'.{"0" * 12}-ab_12xyz', 'by-commit'])
+
+
+def test_a_process_whose_start_cannot_be_read_is_taken_for_alive(monkeypatch):
+    assert cli.started(os.getpid()) and not cli.left(cli.this())
+    monkeypatch.setattr(cli, 'started', lambda pid: '')
+    assert not cli.left(f'{os.getppid()}-sometime') and cli.left('odd')
+
+
+def test_an_output_that_is_dockers_users_is_emptied_by_docker(docker, source, tmp_path, monkeypatch, capsys):
+    """The second of two builds of one key, where the first's entry is there and its own files are root's."""
+    def beside(out, variants, *rest):
+        monkeypatch.setattr(cli, 'run_build', lambda out, variants, *rest: fake_build(out, variants))
+        assert cli.main(['build', '--variants', 'utility']) == 0
+        out.mkdir(exist_ok=True)
+        fake_build(out, variants)
+        (out / 'utility').chmod(0o500)
+        roots.append(out)
+    roots = []
+    monkeypatch.setattr(cli, 'this', lambda: f'{os.getpid()}-{len(roots)}{len(list(store.STORE.iterdir())) if store.STORE.exists() else 0}')
+    monkeypatch.setattr(cli, 'run_build', beside)
+    try:
+        assert cli.main(['build', '--variants', 'utility']) == 0
+    finally:
+        (roots[0] / 'utility').chmod(0o700)
+    first, second = capsys.readouterr().out.split()
+    assert first == second and (docker / 'emptied').read_text() == f'{roots[0]}:/out'
 
 
 def test_a_build_that_fails_says_how_and_leaves_no_container(docker, source, tmp_path, monkeypatch):
@@ -369,9 +417,14 @@ def test_a_build_that_fails_says_how_and_leaves_no_container(docker, source, tmp
         with pytest.raises(store.Refused, match=said):
             cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', commit)
         assert not list(docker.glob('c-*'))
+    # Docker would not start it: no word of build.sh, which never ran
+    (docker / 'refuse').touch()
+    with pytest.raises(store.Refused, match='did not start'):
+        cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', commit)
+    assert not list(docker.glob('c-*'))
     # interrupted while it compiles
     with monkeypatch.context() as interrupted:
-        interrupted.setattr(cli, 'prepare', lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt))
+        interrupted.setattr(cli, 'start', lambda container: (_ for _ in ()).throw(KeyboardInterrupt))
         with pytest.raises(KeyboardInterrupt):
             cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', commit)
     assert not list(docker.glob('c-*'))
@@ -382,8 +435,9 @@ def test_a_build_that_fails_says_how_and_leaves_no_container(docker, source, tmp
 
 
 def test_two_builds_of_one_key_both_finish_and_the_first_makes_the_entry(source, capsys, monkeypatch):
-    def beside(out, variants, digest, commit, fresh=False):
+    def beside(out, variants, *rest):
         monkeypatch.setattr(cli, 'run_build', lambda out, variants, *rest: fake_build(out, variants))
+        monkeypatch.setattr(cli, 'this', lambda: 'another')
         assert cli.main(['build', '--variants', 'utility']) == 0        # the other, started later and done first
         fake_build(out, variants)
         (Path(out) / 'utility' / 'late').write_text('the second')
@@ -428,14 +482,17 @@ def test_the_next_build_sends_what_differs_from_the_last_and_falls_back_to_the_w
     (docker / 'statuses').write_text(f'0 {cli.kept.NOT_AT_BASE} 0 {cli.kept.NOT_AT_BASE}')
     build(second)
     assert runs(1).endswith(f'sha256:image {second} {first} /staged/removed') and runs(2).endswith(f'sha256:image {second}')
-    with tarfile.open(docker / 'ran-1/source.tar') as data:
+    with tarfile.open(docker / 'ran-1/part.tar') as data:
         assert data.getnames() == ['Makefile']
-    assert mounts(docker, 1) == mounts(docker, 2)
+    assert mounts(docker, 1) == mounts(docker, 2) and not (docker / 'ran-2/part.tar').exists()
     # a build that was sent the whole archive and fails with that status is a failed build, not run again
     with pytest.raises(store.Refused):
         build(second, fresh=True)
     assert len(list(docker.glob('ran-*'))) == 4
     # another number's directories are another's: nothing is known of them
-    container(docker, 1, os.getppid())
+    container(docker, 1, live())
     build(second)
     assert runs(4).endswith(f'sha256:image {second}')
+    # and once it built there, something is: of that number's alone
+    build(first)
+    assert runs(5).endswith(f'sha256:image {first} {second} /staged/removed') and commits.kept(1) == second and commits.kept(2) == first

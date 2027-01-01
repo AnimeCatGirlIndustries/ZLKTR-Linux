@@ -138,7 +138,7 @@ def publish(directory, record, store=None):
     except OSError:                 # another build of the same key was first
         if not (target / 'manifest.json').is_file():
             raise
-        shutil.rmtree(directory)
+        shutil.rmtree(directory, ignore_errors=True)      # what is not this user's to remove is the caller's
     link(record['source']['commit'], record['key'], store)
     return target
 
