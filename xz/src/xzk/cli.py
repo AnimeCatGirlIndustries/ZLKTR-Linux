@@ -9,11 +9,13 @@
     xzk fetch KEY                           a published build into the store, every file checked
     xzk reproduce OUT                       build.sh's OUT against every published build of this commit's inputs
 
-A build runs xz/build.sh in the build image (xz/kbuild.Dockerfile), under zlktr-services' kernel-build
-lease, into a temporary directory in the store, which becomes the entry once its manifest is written.
+A build runs xz/build.sh in the build image (xz/kbuild.Dockerfile), into a temporary
+directory in the store, which becomes the entry once its manifest is written. It starts at once,
+whatever else builds.
 xz/build.sh is given VARIANTS and OUT, and writes OUT/<variant>/... and OUT/toolchain.txt.
 """
 import argparse
+import itertools
 import os
 import re
 import shutil
@@ -33,28 +35,6 @@ def git(*args):
     return subprocess.run(['git', '-C', str(SOURCE), *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
-def services():
-    """The zlktr-services checkout: $ZLKTR_SERVICES_DIR; else, in the ZLKTR umbrella, its submodule beside this one
-    (the superproject git names); else the checkout beside this repository's main checkout (found through git's
-    common directory, so a worktree finds it too)."""
-    if os.environ.get('ZLKTR_SERVICES_DIR'):
-        return Path(os.environ['ZLKTR_SERVICES_DIR'])
-    umbrella = git('rev-parse', '--show-superproject-working-tree')
-    if umbrella:
-        return Path(umbrella) / 'zlktr-services'
-    return Path(git('rev-parse', '--path-format=absolute', '--git-common-dir')).parent.parent / 'zlktr-services'
-
-
-def xs():
-    """zlktr-services' xs, for the kernel-build lease. A checkout whose environment is not synced is refused with
-    the command that syncs it, which touches nothing else."""
-    command = services() / '.venv' / 'bin' / 'xs'
-    if not command.is_file():
-        raise store.Refused(f'{services()} has no synced environment, and its xs takes the lease: '
-                            f'(cd {services()} && uv sync --locked)')
-    return command
-
-
 def image():
     """The build image's digest: built from xz/kbuild.Dockerfile (cached after the first time)."""
     done = subprocess.run(['docker', 'build', '-q', '-t', IMAGE_TAG, '-f', str(SOURCE / 'xz' / 'kbuild.Dockerfile'), str(SOURCE / 'xz')],
@@ -65,17 +45,18 @@ def image():
 
 
 # The source and object directories a build keeps for the next, so that a build compiles what
-# changed and not the whole kernel. One user at a time: they are written only inside the
-# build's container, of which there is one, by name, started under the kernel-build lease. On
-# a virtualized host they are Docker volumes, where the compiler's file traffic stays inside
-# the virtual machine; elsewhere they are directories of the machine's build directory,
-# beside the kernel store.
-KEPT_SOURCE, KEPT_OBJECTS = 'xz-kbuild-src', 'xz-kbuild-obj'
-# The build's container. A build that was killed can leave its container compiling on the
-# kept directories with the lease already free; the next build, holding the lease, removes
-# whatever has this name before it starts its own.
-CONTAINER = 'xz-kbuild'
-STAGING = 'staging-'      # in kernel-work: a build's archive of its commit, named by xzk's process
+# changed and not the whole kernel. They are numbered pairs, each with one user at a time: the
+# container of that number, for Docker gives a name to one container only. A build takes the
+# first number whose name it gets, so it never waits for another. On a virtualized host a pair
+# is two Docker volumes, where the compiler's file traffic stays inside the virtual machine;
+# elsewhere two directories of the machine's build directory, beside the kernel store.
+CONTAINER = 'xz-kbuild-'  # and its number
+BUILDER = 'xzk.builder'   # the container's label: the process of the xzk that made it
+STAGING = 'staging-'      # in kernel-work: what a build gives its container, named by xzk's process
+
+
+def docker(*args):
+    return subprocess.run(['docker', *args], capture_output=True, text=True)
 
 
 def alive(pid):
@@ -88,130 +69,141 @@ def alive(pid):
     return True
 
 
-def container():
-    """Whether a build's container exists, running or not."""
-    try:
-        return bool(subprocess.run(['docker', 'ps', '-aq', '--filter', f'name=^{CONTAINER}$'], capture_output=True, text=True).stdout.strip())
-    except OSError:
-        return False                             # no Docker here: no container, and the build itself says so next
+def left(process):
+    """Whether what this process number made is left over: it is gone, or it is this very one, which has made nothing yet."""
+    return process == str(os.getpid()) or not (process.isdecimal() and alive(int(process)))
 
 
-def staged():
-    """This xzk's own directory in kernel-work, for the length of one build: the commit's archive and the container's id."""
-    return store.kernel().with_name('kernel-work') / f'{STAGING}{os.getpid()}'
+def clear_left(work):
+    """Remove what an xzk that is gone left: its container, which may still compile, by its own id
+    so that a number taken again meanwhile is not touched; then its archive, the whole kernel.
+    A process number in use again keeps both, which costs disk and no build."""
+    for line in docker('ps', '-a', '--filter', f'label={BUILDER}', '--format', f'{{{{.ID}}}} {{{{.Label "{BUILDER}"}}}}').stdout.splitlines():
+        container, _, process = line.partition(' ')
+        if left(process):
+            docker('rm', '-f', container)
+    for staging in work.glob(f'{STAGING}*'):
+        if left(staging.name.removeprefix(STAGING)):
+            shutil.rmtree(staging, ignore_errors=True)
 
 
 @contextmanager
-def build_mounts(commit, digest, *, virtualized, fresh=False, part=True):
-    """The container's mounts and command for a build of commit in the image digest: the
-    store's archive of the commit, the kept source directory brought to that archive by
-    content and the kept objects, emptied unless that image made them (xzk/kept.py). Nothing
-    of the checkout's source is mounted: the build's source is the commit; kept.py is this
-    xzk's own, tooling outside the key. `fresh` empties both kept directories first.
-
-    With `part`, and a commit the store remembers the kept source was last sent, the archive is
-    only what differs from that commit; kept.py takes it only if the directory itself says that
-    commit, and otherwise ends with kept.NOT_AT_BASE, at which run_build sends the whole."""
-    source.hold(commit, SOURCE)
+def staged():
+    """This xzk's own directory in kernel-work, for the length of one build: all its container reads from the host."""
     work = store.kernel().with_name('kernel-work')
     work.mkdir(exist_ok=True)
-    if virtualized:
-        kept_source, kept_objects = KEPT_SOURCE, KEPT_OBJECTS
-    else:
-        kept_source, kept_objects = work / 'src', work / 'kobj'
-        for directory in (kept_source, kept_objects):
-            directory.mkdir(exist_ok=True)
-    # the source's record of its commit goes first: an emptying that dies leaves a directory that claims none
-    steps = [f'rm -f /src/{kept.COMMIT}', 'find /src /kobj -mindepth 1 -delete'] if fresh else []
-    # an archive left by an xzk that was killed is the whole kernel, and nothing else removes it
-    # (not while a build's container exists: one whose xzk alone was killed still reads its archive)
-    staging = staged()
-    running = container()
-    for left in work.glob(f'{STAGING}*'):
-        process = left.name.removeprefix(STAGING)
-        if left == staging or not running and not (process.isdecimal() and alive(int(process))):
-            shutil.rmtree(left, ignore_errors=True)      # its own name too: left by an earlier process of this number
+    clear_left(work)
+    staging = work / f'{STAGING}{os.getpid()}'
     staging.mkdir()
     try:
-        archive, removed = staging / 'source.tar', staging / 'removed'
-        base = source.kept() if part and not fresh else None
-        gone = source.part(base, commit, archive) if base else None
-        mounts, bring = [f'{archive}:/source.tar:ro'], f'python3 /kept.py /source.tar /src /kobj {digest} {commit}'
-        if gone is None:
-            source.archive(commit, archive)
-        else:
-            removed.write_bytes(b''.join(os.fsencode(name) + b'\0' for name in gone))
-            mounts.append(f'{removed}:/removed:ro')
-            bring += f' {base} /removed'
-        source.kept(commit)
-        steps += [bring, 'exec sh /src/xz/build.sh']
-        yield [*mounts, f'{Path(kept.__file__).resolve()}:/kept.py:ro',
-               f'{kept_source}:/src', f'{kept_objects}:/kobj'], ['sh', '-ec', ' && '.join(steps)]
+        yield staging
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
 
-def processors(has=None):
+def directories(number, *, virtualized):
+    """The kept source and object directories of a number: what Docker mounts."""
+    names = [f'{CONTAINER}src-{number}', f'{CONTAINER}obj-{number}']
+    if virtualized:
+        return names
+    made = [store.kernel().with_name('kernel-work') / name for name in names]
+    for directory in made:
+        directory.mkdir(exist_ok=True)
+    return made
+
+
+def prepare(staging, number, commit, digest, *, fresh=False, part=True):
+    """Put into staging what the container of this number runs: the store's archive of the commit,
+    and `run`, which brings the kept source directory to that archive by content, empties the kept
+    objects unless this image made them (xzk/kept.py) and builds. Nothing of the checkout's source
+    is there: the build's source is the commit; kept.py is this xzk's own, tooling outside the key.
+    `fresh` empties both kept directories first.
+
+    With `part`, and a commit the store remembers this number's source was last sent, the archive
+    is only what differs from that commit; kept.py takes it only if the directory itself says that
+    commit, and otherwise ends with kept.NOT_AT_BASE, at which run_build sends the whole. Returns
+    whether it is a part."""
+    # the source's record of its commit goes first: an emptying that dies leaves a directory that claims none
+    steps = [f'rm -f /src/{kept.COMMIT}', 'find /src /kobj -mindepth 1 -delete'] if fresh else []
+    archive = staging / 'source.tar'
+    base = source.kept(number) if part and not fresh else None
+    dropped = source.part(base, commit, archive) if base else None
+    bring = f'python3 /staged/kept.py /staged/source.tar /src /kobj {digest} {commit}'
+    if dropped is None:
+        source.archive(commit, archive)
+    else:
+        (staging / 'removed').write_bytes(b''.join(os.fsencode(name) + b'\0' for name in dropped))
+        bring += f' {base} /staged/removed'
+    source.kept(number, commit)
+    shutil.copyfile(kept.__file__, staging / 'kept.py')
+    (staging / 'run').write_text('\n'.join([*steps, bring, 'exec sh /src/xz/build.sh', '']))
+    return dropped is not None
+
+
+def processors(number=1, has=None):
     """Docker's arguments for the job cap $ZLKTR_BUILD_JOBS names, if it names one: the
     container is given that many processors, which is what build.sh's `nproc` then counts,
-    and never more than Docker has (`has`), which it would refuse. The umbrella's tools/wide
-    sets the cap beside other use of the host."""
+    and never more than Docker has (`has`), which it would refuse. Builds beside each other
+    get different ones while there are enough. The umbrella's tools/wide sets the cap beside
+    other use of the host."""
     named = os.environ.get('ZLKTR_BUILD_JOBS')
     if not named:
         return []
     if not (named.isascii() and named.isdecimal()) or int(named) < 1:
         raise store.Refused(f'ZLKTR_BUILD_JOBS names {named}, which is not a count of jobs')
     count = min(int(named), has or int(named))
-    return ['--cpuset-cpus', '0' if count == 1 else f'0-{count - 1}']
+    first = (number - 1) * count if has else 0
+    return ['--cpuset-cpus', ','.join(str((first + n) % (has or count)) for n in range(count))]
 
 
 def dockers_processors():
     """How many processors Docker has (its virtual machine's, on a virtualized host); None when it does not say."""
-    said = subprocess.run(['docker', 'info', '--format', '{{.NCPU}}'], capture_output=True, text=True).stdout.strip()
+    said = docker('info', '--format', '{{.NCPU}}').stdout.strip()
     return int(said) if said.isdecimal() and int(said) else None
 
 
-def build_line(out, variants, build_key, digest, mounts, command, has=None):
-    """The command of a build: under the kernel-build lease, whatever container a killed build
-    left is removed, then the build's own is started by name. It has an init that passes a
-    signal to every process in it, so an interrupt that ends `docker run` ends the build (an
-    init that signals the shell alone leaves make compiling: seen, 2026-12-25); its id is
-    left in this xzk's staging directory."""
-    run = ['--rm', '--init', '-e', 'TINI_KILL_PROCESS_GROUP=1', '--name', CONTAINER, '--cidfile', str(staged() / 'cid'),
-           *processors(has)]
-    for mount in [f'{out}:/out', *mounts]:
-        run += ['-v', mount]
-    run += ['-e', f'VARIANTS={" ".join(variants)}', '-e', 'OUT=/out', '-e', 'KOBJ=/kobj', digest, *command]
-    return [str(xs()), 'lease', 'run', 'kernel-build', '--for', f'xzk build {build_key[:12]}', '--',
-            'sh', '-c', f'docker rm -f {CONTAINER} >/dev/null 2>&1; exec docker run "$@"', 'sh', *run]
+def claim(out, variants, staging, digest, *, virtualized):
+    """Make this build's container, not started, under the first number that is free. It has an
+    init that passes a signal to every process in it, so an interrupt ends the build (an init that
+    signals the shell alone leaves make compiling: seen, 2026-12-25). Returns the number and the
+    container's id."""
+    has = dockers_processors() if os.environ.get('ZLKTR_BUILD_JOBS') else None
+    for number in itertools.count(1):
+        source_directory, objects = directories(number, virtualized=virtualized)
+        made = docker('create', '--init', '-e', 'TINI_KILL_PROCESS_GROUP=1', '--name', f'{CONTAINER}{number}',
+                      '--label', f'{BUILDER}={os.getpid()}', *processors(number, has),
+                      '-v', f'{out}:/out', '-v', f'{staging}:/staged:ro', '-v', f'{source_directory}:/src', '-v', f'{objects}:/kobj',
+                      '-e', f'VARIANTS={" ".join(variants)}', '-e', 'OUT=/out', '-e', 'KOBJ=/kobj', digest, 'sh', '-e', '/staged/run')
+        if made.returncode == 0:
+            return number, made.stdout.strip()
+        if 'already in use' not in made.stderr:
+            raise store.Refused(f'Docker did not make the build\'s container: {made.stderr.strip()[-400:]}')
 
 
-def run_build(out, variants, build_key, digest, commit, fresh=False):
-    """xz/build.sh in the build image, writing into out under the kernel-build lease."""
-    for part in (True, False):
-        with build_mounts(commit, digest, virtualized=sys.platform == 'darwin', fresh=fresh, part=part) as (mounts, command):
-            try:
-                done = subprocess.run(build_line(out, variants, build_key, digest, mounts, command, dockers_processors()))
-            except BaseException:
-                # interrupted: the lease is gone with its process, so the container, by its own id, goes too
-                cid = staged() / 'cid'
-                if cid.is_file() and cid.read_text().strip():
-                    subprocess.run(['docker', 'rm', '-f', cid.read_text().strip()], capture_output=True)
-                raise
-            sent_part = any(mount.endswith(':/removed:ro') for mount in mounts)
-        # the kept source was not at the commit the part was made from: the same build, the whole archive
-        # (the lease was given back between the two: another holder may have it, and the build then ends 75)
-        if not (sent_part and done.returncode == kept.NOT_AT_BASE):
-            break
-    if done.returncode == 75:
-        raise store.Refused('nothing was built: the kernel-build lease was refused (exit 75), and the line above says why')
-    if done.returncode == 125:
-        raise store.Refused('Docker did not start the build\'s container (exit 125): its own message is above')
-    if done.returncode == 137:
-        raise store.Refused('the build\'s container was killed (exit 137): removed by another build started under the same lease, '
-                            'or out of memory')
-    if done.returncode:
-        raise store.Refused(f'xz/build.sh failed (exit {done.returncode})')
+def run_build(out, variants, digest, commit, fresh=False):
+    """xz/build.sh in the build image, writing into out, in the kept directories of a number of its own."""
+    source.hold(commit, SOURCE)
+    with staged() as staging:
+        number, container = claim(out, variants, staging, digest, virtualized=sys.platform == 'darwin')
+        try:
+            if number > 1:
+                print(f'xzk: {number - 1} other build{"s" if number > 2 else ""} on this host: this one is in kept directories {number}, '
+                      'whole if they are new', file=sys.stderr)
+            part = prepare(staging, number, commit, digest, fresh=fresh)
+            status = subprocess.run(['docker', 'start', '-a', container]).returncode
+            if part and status == kept.NOT_AT_BASE:
+                # the kept source was not at the commit the part was made from: the same build, the whole archive
+                prepare(staging, number, commit, digest, part=False)
+                status = subprocess.run(['docker', 'start', '-a', container]).returncode
+            started = docker('inspect', '-f', '{{.State.Status}}', container).stdout.strip() != 'created'
+        finally:
+            docker('rm', '-f', container)
+    if status and not started:
+        raise store.Refused('Docker did not start the build\'s container: its own message is above')
+    if status == 137:
+        raise store.Refused('the build\'s container was killed (exit 137): out of memory, or removed by hand')
+    if status:
+        raise store.Refused(f'xz/build.sh failed (exit {status})')
 
 
 def upstream_version(commit):
@@ -228,9 +220,8 @@ def upstream_version(commit):
 def build(variants, fresh=False):
     if git('status', '--porcelain'):
         raise store.Refused('the checkout has changes: only a clean tree is built into the store')
-    # refused here, before anything is made: no build directory named, a Services that cannot take the lease
+    # refused here, before anything is made: no build directory named, no count of jobs
     kernels = store.kernel()
-    xs()
     processors()
     commit, digest = git('rev-parse', 'HEAD'), image()
     tree = store.inputs(git('ls-tree', '-r', '--full-tree', commit))
@@ -242,7 +233,7 @@ def build(variants, fresh=False):
     kernels.mkdir(exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix=f'.{build_key[:12]}-', dir=kernels))
     try:
-        run_build(out, variants, build_key, digest, commit, fresh)
+        run_build(out, variants, digest, commit, fresh)
         record = store.manifest(out, build_key=build_key, commit=commit, tree=tree, branch=git('rev-parse', '--abbrev-ref', 'HEAD'),
                                 upstream=upstream, image=digest, variants=variants,
                                 holder=os.environ.get('ZLKTR_HOLDER', 'unnamed'))

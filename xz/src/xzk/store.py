@@ -133,10 +133,12 @@ def publish(directory, record, store=None):
     store = Path(store or kernel())
     target = store / record['key']
     (Path(directory) / 'manifest.json').write_text(json.dumps(record, indent=2, sort_keys=True) + '\n')
-    if target.exists():
-        shutil.rmtree(directory)
-    else:
+    try:
         os.rename(directory, target)
+    except OSError:                 # another build of the same key was first
+        if not (target / 'manifest.json').is_file():
+            raise
+        shutil.rmtree(directory)
     link(record['source']['commit'], record['key'], store)
     return target
 

@@ -14,7 +14,7 @@ from xzk import source as commits
 COMPILER = 'arm-linux-gnueabihf-gcc (Debian 14.2.0-19) 14.2.0'
 
 
-def fake_build(out, variants, build_key, digest):
+def fake_build(out, variants):
     for variant in variants:
         base = Path(out) / variant
         base.mkdir(parents=True)
@@ -38,12 +38,11 @@ def source(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, 'SOURCE', repo)
     monkeypatch.setattr(store, 'STORE', tmp_path / 'store')
     monkeypatch.setattr(cli, 'image', lambda: 'sha256:' + 'a' * 64)
-    monkeypatch.setattr(cli, 'xs', lambda: Path('xs'))
     calls = []
 
-    def run(out, variants, build_key, digest, commit, fresh=False):
+    def run(out, variants, digest, commit, fresh=False):
         calls.append(variants)
-        fake_build(out, variants, build_key, digest)
+        fake_build(out, variants)
     monkeypatch.setattr(cli, 'run_build', run)
     return repo, calls
 
@@ -90,13 +89,13 @@ def test_a_build_that_leaves_less_or_another_compiler_publishes_nothing(source, 
     repo, _ = source
 
     def short(out, variants, build_key, digest, commit, fresh=False):
-        fake_build(out, variants, build_key, digest)
+        fake_build(out, variants)
         (Path(out) / variants[0] / 'imx6q-xdj-xz-emu.dtb').unlink()
     monkeypatch.setattr(cli, 'run_build', short)
     assert cli.main(['build', '--variants', 'utility']) == 1 and 'left no imx6q-xdj-xz-emu.dtb' in capsys.readouterr().err
 
     def other(out, variants, build_key, digest, commit, fresh=False):
-        fake_build(out, variants, build_key, digest)
+        fake_build(out, variants)
         (Path(out) / 'toolchain.txt').write_text('another compiler\n')
     monkeypatch.setattr(cli, 'run_build', other)
     assert cli.main(['build', '--variants', 'utility']) == 1 and 'not the toolchain.txt compiler' in capsys.readouterr().err
@@ -114,8 +113,8 @@ def test_the_utility_variant_alone_has_its_further_trees(source, monkeypatch, ca
     assert cli.main(['require', build_key, 'release', 'imx6q-xdj-xz-emu-diagnostic.dtb']) == 1
     capsys.readouterr()
 
-    def without(out, variants, k, d, commit, fresh=False):
-        fake_build(out, variants, k, d)
+    def without(out, variants, *rest):
+        fake_build(out, variants)
         (Path(out) / 'utility' / 'imx6q-xdj-xz-diagnostic.dtb').unlink()
     monkeypatch.setattr(cli, 'run_build', without)
     (cli.SOURCE / 'Makefile').write_text((cli.SOURCE / 'Makefile').read_text().replace('VERSION = 7', 'VERSION = 9'))
@@ -162,17 +161,6 @@ def test_a_change_to_xzk_alone_keeps_the_key(source, capsys):
     subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'kernel'], check=True)
     cli.main(['key'])
     assert capsys.readouterr().out.strip() != before
-
-
-def test_a_worktree_finds_xs_beside_the_main_checkout(source, monkeypatch):
-    repo, _ = source
-    monkeypatch.delenv('ZLKTR_SERVICES_DIR', raising=False)
-    worktree = repo / '.claude' / 'worktrees' / 'audio'
-    subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-q', '-b', 'audio', str(worktree)], check=True)
-    monkeypatch.setattr(cli, 'SOURCE', worktree)
-    assert cli.services() == repo.parent / 'zlktr-services'
-    monkeypatch.setenv('ZLKTR_SERVICES_DIR', '/elsewhere')
-    assert cli.services() == Path('/elsewhere')
 
 
 def test_the_recovery_variant_alone_has_its_diagnostic_trees(source, capsys):
@@ -222,27 +210,6 @@ def test_every_verb_that_writes_the_store_refuses_without_a_build_directory(sour
     assert cli.main(['reproduce', 'out']) == 0
 
 
-def test_a_services_checkout_that_is_not_synced_is_refused_with_its_command(monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv('ZLKTR_SERVICES_DIR', str(tmp_path / 'zlktr-services'))
-    with pytest.raises(store.Refused, match=r'\(cd .*/zlktr-services && uv sync --locked\)'):
-        cli.xs()
-    (tmp_path / 'zlktr-services/.venv/bin').mkdir(parents=True)
-    (tmp_path / 'zlktr-services/.venv/bin/xs').write_text('')
-    assert cli.xs() == tmp_path / 'zlktr-services/.venv/bin/xs'
-
-
-def test_a_build_refuses_an_unsynced_services_before_it_makes_anything(source, monkeypatch, tmp_path, capsys):
-    monkeypatch.undo()                       # the source fixture's stand-ins, taken up again one by one
-    repo = tmp_path / 'xz-linux'
-    monkeypatch.setattr(cli, 'SOURCE', repo)
-    monkeypatch.setattr(store, 'STORE', tmp_path / 'store')
-    monkeypatch.setenv('ZLKTR_SERVICES_DIR', str(tmp_path / 'zlktr-services'))
-    monkeypatch.setattr(cli, 'image', lambda: pytest.fail('the image was made before the refusal'))
-    assert cli.main(['build']) == 1
-    assert 'uv sync --locked' in capsys.readouterr().err
-    assert not (tmp_path / 'store').exists() and not (repo / 'build').exists()
-
-
 def test_a_fetch_makes_its_store_and_none_of_its_parents(monkeypatch, tmp_path):
     record = {'schema': 1, 'kind': 'kernel', 'key': '0' * 64, 'variants': {}}
     monkeypatch.setattr(release, 'read', lambda address: json.dumps(record).encode())
@@ -267,87 +234,176 @@ def test_importing_the_emulator_cases_needs_no_build_directory(monkeypatch):
     importlib.import_module('xzemu.cli')
 
 
-def test_a_build_reads_the_commit_and_never_the_checkout(source, tmp_path):
+DOCKER = """#!{python}
+# A stand-in Docker: a container is a file of its name's, holding its command line and its state.
+import json, pathlib, shutil, sys
+here = pathlib.Path({here!r}); verb, *args = sys.argv[1:]
+named = lambda i: next((p for p in here.glob('c-*') if json.loads(p.read_text())['id'] == i), None)
+if verb == 'info':
+    print(8)
+elif verb == 'create':
+    name = args[args.index('--name') + 1]
+    try:
+        with open(here / f'c-{{name}}', 'x') as made:
+            made.write(json.dumps({{'id': f'id-{{name}}', 'line': args, 'label': args[args.index('--label') + 1].split('=')[1], 'state': 'created'}}))
+    except FileExistsError:
+        sys.exit(f'Error: Conflict. The container name "/{{name}}" is already in use by container "x".')
+    print(f'id-{{name}}')
+elif verb == 'ps':
+    for p in here.glob('c-*'):
+        made = json.loads(p.read_text()); print(made['id'], made['label'])
+elif verb == 'start':
+    p = named(args[-1]); made = json.loads(p.read_text()); made['state'] = 'exited'; p.write_text(json.dumps(made))
+    staged = next(a for a in made['line'] if a.endswith(':/staged:ro')).split(':')[0]
+    n = len(list(here.glob('ran-*'))); shutil.copytree(staged, here / f'ran-{{n}}')
+    (here / f'ran-{{n}}/line').write_text(json.dumps(made['line']))
+    statuses = here / 'statuses'; left = statuses.read_text().split() if statuses.exists() else []
+    sys.exit(int(left[n]) if n < len(left) else 0)
+elif verb == 'inspect':
+    print(json.loads(named(args[-1]).read_text())['state'])
+elif verb == 'rm':
+    p = named(args[-1]); p and p.unlink()
+"""
+
+
+@pytest.fixture
+def docker(source, tmp_path, monkeypatch):
+    """A build's own commands on a stand-in Docker. Each start leaves ran-N: what the container was given."""
+    here = tmp_path / 'docker'
+    here.mkdir()
+    (here / 'docker').write_text(DOCKER.format(python=sys.executable, here=str(here)))
+    (here / 'docker').chmod(0o755)
+    monkeypatch.setenv('PATH', f'{here}:{os.environ["PATH"]}')
+    monkeypatch.delenv('ZLKTR_BUILD_JOBS', raising=False)
+    monkeypatch.setattr(cli, 'run_build', RUN_BUILD)
+    monkeypatch.setattr(cli.sys, 'platform', 'darwin')
+    return here
+
+
+def container(here, number, process):
+    """Another build's container."""
+    (here / f'c-xz-kbuild-{number}').write_text(json.dumps({'id': f'other-{number}', 'line': [], 'label': str(process), 'state': 'running'}))
+
+
+def ended():
+    process = subprocess.Popen(['true'])
+    process.wait()
+    return process.pid
+
+
+def line(here, n=0):
+    return json.loads((here / f'ran-{n}' / 'line').read_text())
+
+
+def mounts(here, n=0):
+    given = line(here, n)
+    return [given[i + 1] for i, word in enumerate(given) if word == '-v']
+
+
+def test_a_build_reads_the_commit_and_never_the_checkout(docker, source, tmp_path):
     import tarfile
 
     repo, _ = source
     commit = cli.git('rev-parse', 'HEAD')
     (repo / 'Makefile').write_text('changed after admission')
-    with cli.build_mounts(commit, 'sha256:image', virtualized=True) as (mounts, command):
-        archive = Path(mounts[0].removesuffix(':/source.tar:ro'))
-        assert archive.is_absolute()
-        with tarfile.open(archive) as data:
-            assert data.extractfile('Makefile').read().startswith(b'VERSION = 7')
-        assert not any(str(repo) in mount for mount in mounts)
-        # the one file mounted from a checkout is xzk's own kept.py: tooling, outside the key
-        assert [m.split(':')[1] for m in mounts] == ['/source.tar', '/kept.py', '/src', '/kobj']
-    assert not archive.exists()
+    cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', commit)
+    with tarfile.open(docker / 'ran-0/source.tar') as data:
+        assert data.extractfile('Makefile').read().startswith(b'VERSION = 7')
+    assert not any(str(repo) in mount for mount in mounts(docker))
+    # the one file from a checkout is xzk's own kept.py: tooling, outside the key
+    assert (docker / 'ran-0/kept.py').read_text() == Path(cli.kept.__file__).read_text()
+    # the kept objects are tied to the image: kept.py is told which made this build
+    assert (docker / 'ran-0/run').read_text() == (f'python3 /staged/kept.py /staged/source.tar /src /kobj sha256:image {commit}\n'
+                                                  'exec sh /src/xz/build.sh\n')
+    # an init, so a signal that ends the client ends the build, and one that reaches make and its compilers
+    given = line(docker)
+    assert given[:3] == ['--init', '-e', 'TINI_KILL_PROCESS_GROUP=1'] and '--cpuset-cpus' not in given
+    assert given[-4:] == ['sha256:image', 'sh', '-e', '/staged/run']
+    # nothing is left: no container, no archive
+    assert not list(docker.glob('c-*')) and not list((tmp_path / 'kernel-work').iterdir())
 
 
-def test_a_build_keeps_its_source_and_objects_for_the_next(source, tmp_path):
-    repo, _ = source
-    commit = cli.git('rev-parse', 'HEAD')
-    work = tmp_path / 'kernel-work'
+def test_a_build_keeps_its_source_and_objects_for_the_next(docker, source, tmp_path, monkeypatch):
+    commit, work = cli.git('rev-parse', 'HEAD'), tmp_path / 'kernel-work'
     # a virtualized host: volumes, where the compiler's file traffic stays in the virtual machine
-    with cli.build_mounts(commit, 'sha256:image', virtualized=True) as (mounts, command):
-        assert mounts[1:] == [f'{Path(cli.kept.__file__).resolve()}:/kept.py:ro', 'xz-kbuild-src:/src', 'xz-kbuild-obj:/kobj']
-        # the kept objects are tied to the image: kept.py is told which made this build
-        assert command == ['sh', '-ec', f'python3 /kept.py /source.tar /src /kobj sha256:image {commit} && exec sh /src/xz/build.sh']
+    cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', commit)
+    assert mounts(docker)[2:] == ['xz-kbuild-src-1:/src', 'xz-kbuild-obj-1:/kobj']
     # elsewhere: directories of the build directory, beside the store, never the checkout's
-    with cli.build_mounts(commit, 'sha256:image', virtualized=False) as (mounts, command):
-        assert mounts[-2:] == [f'{work}/src:/src', f'{work}/kobj:/kobj']
-        assert (work / 'src').is_dir() and (work / 'kobj').is_dir()
-    assert not (repo / 'build').exists() and sorted(p.name for p in work.iterdir()) == ['kobj', 'src']
-    with cli.build_mounts(commit, 'sha256:image', virtualized=False, fresh=True) as (_, command):
-        assert command[-1].startswith('rm -f /src/.xzk-commit && find /src /kobj -mindepth 1 -delete && python3 /kept.py')
+    monkeypatch.setattr(cli.sys, 'platform', 'linux')
+    cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', commit, fresh=True)
+    assert mounts(docker, 1)[2:] == [f'{work}/xz-kbuild-src-1:/src', f'{work}/xz-kbuild-obj-1:/kobj']
+    assert sorted(p.name for p in work.iterdir()) == ['xz-kbuild-obj-1', 'xz-kbuild-src-1']
+    assert (docker / 'ran-1/run').read_text().startswith('rm -f /src/.xzk-commit\nfind /src /kobj -mindepth 1 -delete\npython3 ')
 
 
-def test_an_archive_left_by_a_killed_build_is_removed_by_the_next_and_a_running_builds_is_not(source, tmp_path, monkeypatch):
-    commit = cli.git('rev-parse', 'HEAD')
-    work = tmp_path / 'kernel-work'
+def test_a_build_beside_others_takes_the_first_free_number_and_waits_for_none(docker, source, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('ZLKTR_BUILD_JOBS', '2')
+    container(docker, 1, os.getppid())
+    container(docker, 3, os.getppid())
+    cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', cli.git('rev-parse', 'HEAD'))
+    assert mounts(docker)[2:] == ['xz-kbuild-src-2:/src', 'xz-kbuild-obj-2:/kobj']
+    given = line(docker)
+    assert given[given.index('--cpuset-cpus') + 1] == '2,3'      # not those of the build beside it
+    assert sorted(p.name for p in docker.glob('c-*')) == ['c-xz-kbuild-1', 'c-xz-kbuild-3']     # a live build's are not touched
+    assert 'kept directories 2' in capsys.readouterr().err
+
+
+def test_what_a_killed_build_left_is_removed_and_a_running_builds_is_not(docker, source, tmp_path):
+    gone, work = ended(), tmp_path / 'kernel-work'
     work.mkdir()
-    gone = subprocess.Popen(['true'])
-    gone.wait()
-    monkeypatch.setattr(cli, 'container', lambda: False)
-    for name in (f'staging-{gone.pid}', f'staging-{os.getppid()}', 'staging-odd', f'staging-{os.getpid()}'):
+    container(docker, 1, gone)
+    container(docker, 2, os.getppid())
+    for name in (f'staging-{gone}', f'staging-{os.getppid()}', 'staging-odd', f'staging-{os.getpid()}'):
         (work / name).mkdir()
         (work / name / 'source.tar').write_bytes(b'the whole kernel')
-    with cli.build_mounts(commit, 'sha256:image', virtualized=True):
-        assert sorted(p.name for p in work.iterdir()) == sorted([f'staging-{os.getpid()}', f'staging-{os.getppid()}'])
+    cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', cli.git('rev-parse', 'HEAD'))
+    assert mounts(docker)[2] == 'xz-kbuild-src-1:/src'
+    assert [p.name for p in docker.glob('c-*')] == ['c-xz-kbuild-2']
     assert [p.name for p in work.iterdir()] == [f'staging-{os.getppid()}']
-    # while a build's container exists nothing of another's is removed: its xzk may be gone and it still reads
-    (work / f'staging-{gone.pid}').mkdir()
-    monkeypatch.setattr(cli, 'container', lambda: True)
-    with cli.build_mounts(commit, 'sha256:image', virtualized=True):
-        assert (work / f'staging-{gone.pid}').is_dir()
 
 
-def test_a_build_has_one_container_by_name_and_removes_what_a_killed_build_left(source, monkeypatch, tmp_path):
-    monkeypatch.delenv('ZLKTR_BUILD_JOBS', raising=False)
-    monkeypatch.setattr(cli, 'xs', lambda: Path('/services/xs'))
-    line = cli.build_line(tmp_path, ['release'], 'k' * 64, 'sha256:image', ['a:/src'], ['sh', '-ec', 'build'])
-    # all of it under the lease: the lease's holder alone may remove a container on the kept directories
-    assert line[:7] == ['/services/xs', 'lease', 'run', 'kernel-build', '--for', 'xzk build kkkkkkkkkkkk', '--']
-    assert line[7:11] == ['sh', '-c', 'docker rm -f xz-kbuild >/dev/null 2>&1; exec docker run "$@"', 'sh']
-    # an init, so a signal that ends docker run ends the build and not only its client
-    # and one that reaches every process in it, make and its compilers, not the shell alone
-    assert line[11:16] == ['--rm', '--init', '-e', 'TINI_KILL_PROCESS_GROUP=1', '--name']
-    assert line[16:19] == ['xz-kbuild', '--cidfile', str(tmp_path / 'kernel-work' / f'staging-{os.getpid()}' / 'cid')]
-    assert '--cpuset-cpus' not in line
-    assert line[-4:] == ['sha256:image', 'sh', '-ec', 'build']
+def test_a_build_that_fails_says_how_and_leaves_no_container(docker, source, tmp_path, monkeypatch):
+    commit = cli.git('rev-parse', 'HEAD')
+    (docker / 'statuses').write_text('2 137')
+    for said in (r'xz/build.sh failed \(exit 2\)', 'killed'):
+        with pytest.raises(store.Refused, match=said):
+            cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', commit)
+        assert not list(docker.glob('c-*'))
+    # interrupted while it compiles
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(cli, 'prepare', lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt))
+        with pytest.raises(KeyboardInterrupt):
+            cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', commit)
+    assert not list(docker.glob('c-*'))
+    # a refusal of Docker's that is not a name in use is said, never tried again under the next number
+    (docker / 'docker').write_text('#!/bin/sh\n[ "$1" != create ] || { echo no space left on device >&2; exit 1; }\n')
+    with pytest.raises(store.Refused, match='no space left'):
+        cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', commit)
+
+
+def test_two_builds_of_one_key_both_finish_and_the_first_makes_the_entry(source, capsys, monkeypatch):
+    def beside(out, variants, digest, commit, fresh=False):
+        monkeypatch.setattr(cli, 'run_build', lambda out, variants, *rest: fake_build(out, variants))
+        assert cli.main(['build', '--variants', 'utility']) == 0        # the other, started later and done first
+        fake_build(out, variants)
+        (Path(out) / 'utility' / 'late').write_text('the second')
+    monkeypatch.setattr(cli, 'run_build', beside)
+    assert cli.main(['build', '--variants', 'utility']) == 0
+    first, second = capsys.readouterr().out.split()
+    assert first == second and not (store.STORE / first / 'utility' / 'late').exists()
+    assert not [p for p in store.STORE.iterdir() if p.name.startswith('.')]
 
 
 def test_a_job_cap_in_the_environment_bounds_the_containers_processors(monkeypatch):
     monkeypatch.delenv('ZLKTR_BUILD_JOBS', raising=False)
     assert cli.processors() == []
     monkeypatch.setenv('ZLKTR_BUILD_JOBS', '2')
-    assert cli.processors() == ['--cpuset-cpus', '0-1']
-    monkeypatch.setenv('ZLKTR_BUILD_JOBS', '1')
-    assert cli.processors() == ['--cpuset-cpus', '0']
+    assert cli.processors() == ['--cpuset-cpus', '0,1']
+    assert [cli.processors(n, has=5)[1] for n in (1, 2, 3)] == ['0,1', '2,3', '4,0']
     # never more than Docker has, which it would refuse to start on
     monkeypatch.setenv('ZLKTR_BUILD_JOBS', '16')
-    assert cli.processors(has=8) == ['--cpuset-cpus', '0-7']
-    assert cli.processors(has=None) == ['--cpuset-cpus', '0-15']
+    for number in (1, 2):
+        assert cli.processors(number, has=4) == ['--cpuset-cpus', '0,1,2,3']
     for wrong in ('0', '-1', 'two', ''):
         monkeypatch.setenv('ZLKTR_BUILD_JOBS', wrong)
         if wrong:
@@ -357,39 +413,29 @@ def test_a_job_cap_in_the_environment_bounds_the_containers_processors(monkeypat
             assert cli.processors() == []
 
 
-def test_the_next_build_sends_what_differs_from_the_last_and_falls_back_to_the_whole(source, tmp_path, monkeypatch):
+def test_the_next_build_sends_what_differs_from_the_last_and_falls_back_to_the_whole(docker, source, tmp_path):
     import tarfile
 
     repo, _ = source
     first = cli.git('rev-parse', 'HEAD')
-    with cli.build_mounts(first, 'sha256:image', virtualized=True) as (mounts, command):
-        # nothing is known of the kept source yet: the whole commit
-        assert command[-1] == f'python3 /kept.py /source.tar /src /kobj sha256:image {first} && exec sh /src/xz/build.sh'
-        assert [m.split(':')[1] for m in mounts] == ['/source.tar', '/kept.py', '/src', '/kobj']
+    build = lambda commit, **said: cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', commit, **said)     # noqa: E731
+    runs = lambda n: (docker / f'ran-{n}/run').read_text().splitlines()[-2]                                        # noqa: E731
+    build(first)
     (repo / 'Makefile').write_text('VERSION = 7\nPATCHLEVEL = 3\nSUBLEVEL = 4\nEXTRAVERSION =\n# more\n')
     subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'more'], check=True)
     second = cli.git('rev-parse', 'HEAD')
-    with cli.build_mounts(second, 'sha256:image', virtualized=True) as (mounts, command):
-        assert command[-1] == f'python3 /kept.py /source.tar /src /kobj sha256:image {second} {first} /removed && exec sh /src/xz/build.sh'
-        assert [m.split(':')[1] for m in mounts] == ['/source.tar', '/removed', '/kept.py', '/src', '/kobj']
-        with tarfile.open(mounts[0].removesuffix(':/source.tar:ro')) as data:
-            assert data.getnames() == ['Makefile']
-    # asked for whole, or fresh: the whole commit whatever is remembered
-    for said in ({'part': False}, {'fresh': True}):
-        with cli.build_mounts(second, 'sha256:image', virtualized=True, **said) as (mounts, command):
-            assert '/removed' not in command[-1] and len(mounts) == 4
-    # the container says the kept source is not at that commit: the same build again with the whole archive
-    ran = []
-
-    def line(out, variants, key, digest, mounts, command, has=None):
-        ran.append(command[-1])
-        return [sys.executable, '-c', f'raise SystemExit({cli.kept.NOT_AT_BASE if len(ran) == 1 else 0})']
-    monkeypatch.setattr(cli, 'build_line', line)
-    monkeypatch.setattr(cli, 'dockers_processors', lambda: None)
-    RUN_BUILD(tmp_path / 'out', ['release'], 'k' * 64, 'sha256:image', second)
-    assert len(ran) == 2 and '/removed' in ran[0] and '/removed' not in ran[1]
-    # a build that fails with that status and was sent the whole archive is a failed build, not run again
-    ran.clear()
+    # the container says the kept source is not at that commit: the same build again, in the same container, the whole archive
+    (docker / 'statuses').write_text(f'0 {cli.kept.NOT_AT_BASE} 0 {cli.kept.NOT_AT_BASE}')
+    build(second)
+    assert runs(1).endswith(f'sha256:image {second} {first} /staged/removed') and runs(2).endswith(f'sha256:image {second}')
+    with tarfile.open(docker / 'ran-1/source.tar') as data:
+        assert data.getnames() == ['Makefile']
+    assert mounts(docker, 1) == mounts(docker, 2)
+    # a build that was sent the whole archive and fails with that status is a failed build, not run again
     with pytest.raises(store.Refused):
-        RUN_BUILD(tmp_path / 'out', ['release'], 'k' * 64, 'sha256:image', second, fresh=True)
-    assert len(ran) == 1
+        build(second, fresh=True)
+    assert len(list(docker.glob('ran-*'))) == 4
+    # another number's directories are another's: nothing is known of them
+    container(docker, 1, os.getppid())
+    build(second)
+    assert runs(4).endswith(f'sha256:image {second}')
