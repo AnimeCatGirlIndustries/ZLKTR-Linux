@@ -388,6 +388,26 @@ def test_a_process_whose_start_cannot_be_read_is_taken_for_alive(monkeypatch):
     assert cli.started(os.getpid()) and not cli.left(cli.this())
     monkeypatch.setattr(cli, 'started', lambda pid: '')
     assert not cli.left(f'{os.getppid()}-sometime') and cli.left('odd')
+    # nor by the build itself, when it named itself: another that can read it does not end it
+    monkeypatch.undo()
+    assert not cli.left(f'{os.getppid()}-')
+    monkeypatch.setenv('PATH', '/nowhere')                 # no ps
+    assert cli.this().startswith(f'{os.getpid()}-')
+
+
+def test_a_build_is_ended_by_a_signal_and_not_by_one_its_caller_had_ignored(source, monkeypatch):
+    import signal
+    now = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)       # nohup
+        ends = lambda *rest: os.kill(os.getpid(), signal.SIGHUP) or os.kill(os.getpid(), signal.SIGTERM)     # noqa: E731
+        monkeypatch.setattr(cli, 'run_build', ends)
+        with pytest.raises(SystemExit) as ended_by:
+            cli.main(['build'])
+        assert ended_by.value.code == 128 + signal.SIGTERM
+    finally:
+        for number, was in now.items():
+            signal.signal(number, was)
 
 
 def test_an_output_that_is_dockers_users_is_emptied_by_docker(docker, source, tmp_path, monkeypatch, capsys):
