@@ -101,13 +101,14 @@
 
 	/*
 	 * manual (MAIN 2/15): IC303, an IS31BL3555 LED driver. BL_EN (gpio5_19) is its EN/PWM
-	 * pin. LCD_xPWM, PWM1 at 50 kHz, is its APWM pin, which trims the LED current down by
-	 * the signal's duty: the full 180 mA at a duty of nothing, none at 100 %. So a level
-	 * here is a duty of (248 - level) / 248: the levels rise with the light. The sheet's
-	 * table of stock's luminance settings 5 to 0 gives duties of 0, 36, 64, 83, 92 and
-	 * 96 %: levels 248, 159, 89, 42, 20 and 10. unit (stock): PWMSAR 282 of 440 counts,
-	 * 64 %, setting 3: level 89, the default. Loader B and this kernel count the same duty
-	 * on the 66 MHz clock, 846 of 1320.
+	 * pin. LCD_xPWM, PWM1 at 20 kHz, is its APWM pin, which trims the LED current down by the
+	 * signal's duty: the full 180 mA at a duty of nothing, none at 100 %. The datasheet takes
+	 * 20 kHz to 1 MHz there: this is its lower end. A level is about one count of the PWM's 66
+	 * MHz clock, a duty of (3300 - level) / 3300: the levels rise with the light. The sheet's
+	 * table of stock's luminance settings 5 to 0 gives duties of 0, 36, 64, 83, 92 and 96 %:
+	 * levels 3300, 2116, 1184, 559, 266 and 133. unit (stock): PWMSAR 282 of 440 counts, 64 %,
+	 * setting 3: level 1184, the default. Loader B sets the same duty at 50 kHz, 846 of 1320
+	 * counts.
 	 *
 	 * The chip is the IS31BL3555-ZLS4 (MAIN 2/15). BL_EN reaches its EN/PWM through R316
 	 * (100R) with R317 (4.7k) to ground, so the chip is off at reset; LCD_xPWM reaches APWM
@@ -123,16 +124,17 @@
 	 * display held through the kernel's turning off of unused clocks in recovery (simpledrm at
 	 * 0.198 s, imx-drm at 0.53 s, nothing at the 4 to 5 s mark) and in release from its flash
 	 * (simpledrm at 0.208 s, imx-drm bound at 0.71 s, the clocks' turning off at 1.14 s).
-	 * unit (2026-12-05, by eye): levels 89 and 248 at the light asked, rising with it.
+	 * unit (2026-12-05, by eye, the tree then with 248 levels at 50 kHz): levels 89 and 248
+	 * at the light asked, rising with it.
 	 */
 	backlight: backlight {
 		compatible = "issi,is31bl3555", "pwm-backlight";
 		pinctrl-names = "default";
 		pinctrl-0 = <&pinctrl_backlight>;
-		pwms = <&pwm1 0 20000 0>;
-		brightness-levels = <248 0>;
-		num-interpolated-steps = <248>;
-		default-brightness-level = <89>;
+		pwms = <&pwm1 0 50000 0>;
+		brightness-levels = <3300 0>;
+		num-interpolated-steps = <3300>;
+		default-brightness-level = <1184>;
 		enable-gpios = <&gpio5 19 GPIO_ACTIVE_HIGH>;
 	};
 
