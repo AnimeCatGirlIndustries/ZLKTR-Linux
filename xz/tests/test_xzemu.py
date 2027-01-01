@@ -63,7 +63,6 @@ def test_content_is_a_written_frame_without_the_drivers_counter_and_check():
 
 
 def test_the_emulator_is_the_stores_tag_or_what_xz_emu_names(tmp_path, monkeypatch):
-    monkeypatch.setenv("ZLKTR_SERVICES_DIR", "/somewhere/zlktr-services")
     monkeypatch.delenv("ZLKTR_EMU_DIR", raising=False)
     monkeypatch.setattr(cli, "EMU_STORE", tmp_path)
     with pytest.raises(SystemExit) as refusal:
@@ -91,7 +90,6 @@ def test_the_emulator_is_the_stores_tag_or_what_xz_emu_names(tmp_path, monkeypat
 
 
 def test_the_emulator_has_no_store_of_the_checkouts_own(monkeypatch):
-    monkeypatch.setenv("ZLKTR_SERVICES_DIR", "/somewhere/zlktr-services")
     monkeypatch.delenv("ZLKTR_EMU_DIR", raising=False)
     monkeypatch.delenv("ZLKTR_BUILD_DIR", raising=False)
     monkeypatch.setattr(cli, "EMU_STORE", None)
@@ -142,15 +140,15 @@ def test_cases_are_named_once_with_their_property():
         cli.chosen(["no.such.case"])
 
 
-def test_every_machine_is_counted_and_takes_one_place(tmp_path, monkeypatch, capsys):
+def test_every_machine_is_counted_and_starts_at_once(tmp_path, monkeypatch, capsys):
     from xzemu import machine
 
     class Started(Exception):
         pass
 
     class Recorded(machine.Machine):
-        def start(self, wait):
-            raise Started(self.argv(wait))
+        def start(self):
+            raise Started(self.argv())
 
         def stop(self):
             pass
@@ -165,12 +163,12 @@ def test_every_machine_is_counted_and_takes_one_place(tmp_path, monkeypatch, cap
 
     def started(*options):
         with pytest.raises(Started) as at:
-            cli.main(["key", "machine.round", "--wait", "30", *options])
+            cli.main(["key", "machine.round", *options])
         return at.value.args[0]
 
-    assert started()[-3:] == ["--counted", "--wait", "30"] and "--sole" not in started()
-    # no option names a clock
-    for option in ("--host-clock", "--counted"):
+    assert started()[-1] == "--counted"
+    # no option names a clock or a place in a queue
+    for option in ("--host-clock", "--counted", "--wait"):
         with pytest.raises(SystemExit) as refused:
             cli.main([option, "--list"])
         assert refused.value.code == 2
@@ -447,7 +445,7 @@ def test_the_case_that_waits_for_the_guests_uptime_runs_last_on_the_shared_boot(
     assert names[ends - 1] == "pmic.unused-off"
 
 
-def test_a_run_says_what_each_case_and_the_wait_for_a_machine_cost(tmp_path, monkeypatch, capsys):
+def test_a_run_says_what_each_case_and_the_whole_cost(tmp_path, monkeypatch, capsys):
     from xzemu import cases
 
     now = [1000.0]
@@ -457,7 +455,7 @@ def test_a_run_says_what_each_case_and_the_wait_for_a_machine_cost(tmp_path, mon
         def __init__(self, *files, **options):
             self.proc, self.port = type("P", (), {"pid": 1}), 22
 
-        def start(self, wait):
+        def start(self):
             now[0] += 181
 
         def wait_agent(self):
@@ -494,7 +492,7 @@ def test_a_run_says_what_each_case_and_the_wait_for_a_machine_cost(tmp_path, mon
     assert cli.main(["key"]) == 1
     said = capsys.readouterr().out.splitlines()
     assert "PASS a.quick: read [3 s]" in said and "FAIL a.slow: read [41 s]" in said
-    assert "245 s, 181 s of it waiting for a machine" in said[-1]  # the whole set: nothing left to name
+    assert said[-1].endswith("; 245 s")  # the whole set: nothing left to name
     monkeypatch.setattr(cli.changed, "files", lambda repo, base: ["xz/docs/a.md", "drivers/x.c"])
     monkeypatch.setattr(cli.changed, "cases", lambda listed: (["a.quick"], ["drivers/x.c: a.quick (a row)"]))
     assert cli.main(["key", "--changed", "main"]) == 0
@@ -531,7 +529,7 @@ def test_a_run_says_why_a_machine_did_not_start_or_was_lost(tmp_path, monkeypatc
         def __init__(self, *files):
             self.proc, self.port, self.silence = SimpleNamespace(pid=1), 22, ""
 
-        def start(self, wait):
+        def start(self):
             pass
 
         def wait_agent(self):
@@ -556,7 +554,7 @@ def test_a_run_says_why_a_machine_did_not_start_or_was_lost(tmp_path, monkeypatc
     ctx = SimpleNamespace(variants={"utility": tmp_path}, emu=tmp_path, initrd=tmp_path, booted=lambda: None)
     for starts[:], said in (([False], "FAIL a: the utility machine did not start: the kernel panicked"),
                             ([True, False], "FAIL b: not run: the machine was lost by a case before it: the kernel panicked")):
-        results, _ = cli.run_boot("utility", ["a", "b"], ctx, 0)
+        results = cli.run_boot("utility", ["a", "b"], ctx)
         assert len(results) == 2 and said in capsys.readouterr().out
     # its process gone in a case, after a start that failed for another reason in an earlier one
     starts[:] = [True]
@@ -567,7 +565,7 @@ def test_a_run_says_why_a_machine_did_not_start_or_was_lost(tmp_path, monkeypatc
         ctx.machine.silence = "the agent did not answer"
         return cli.report(name, True, "read", 0)
     monkeypatch.setattr(cli, "run_case", left_silent)
-    cli.run_boot("utility", ["a", "b"], ctx, 0)
+    cli.run_boot("utility", ["a", "b"], ctx)
     assert "a case before it: its process ended: killed" in capsys.readouterr().out
 
 

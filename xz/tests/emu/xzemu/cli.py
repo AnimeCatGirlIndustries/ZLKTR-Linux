@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """xzemu: the kernel's own cases on the emulator, one property each, on a key of the store.
 
-    uv run --project xz xzemu KEY [CASE...] [--changed BASE] [--wait SECONDS] [--list]
+    uv run --project xz xzemu KEY [CASE...] [--changed BASE] [--list]
 
 Every case, or the named ones (a name or a group: `link`, `nand.ecc`, ...). One PASS or FAIL line
 a case with what it read, then the counts, the host's load at the start and the time taken;
@@ -18,7 +18,6 @@ import traceback
 from pathlib import Path
 
 from xzk import source, store
-from xzk.cli import services
 
 from . import changed, guest, nand
 from .cases import BOOTS, CASES, Context
@@ -34,17 +33,14 @@ VARIANTS = ("utility", "recovery", "release")
 # their firmware, their counts over the monitor), so a run takes that build and no other: a
 # checkout's build moves under its own project's work. A new tag is a change here, with the
 # cases that it moves.
-EMU_TAG = "v20261231-1"
-EMU_COMMIT = "3fd0698"
+EMU_TAG = "v20270101-1"
+EMU_COMMIT = "e999a34"
 EMU_STORE = None     # the emulator's store, when a test names one: else emulator/ in the build directory
 
 
 def emulator():
     """xz-emu's command and a phrase saying which build it is: tag EMU_TAG of the emulator's
-    store, or the build of the checkout or worktree $ZLKTR_EMU_DIR names. xz-emu takes its lease
-    through zlktr-services, which it finds by $ZLKTR_SERVICES_DIR: set here, if it is not, to the
-    checkout xzk uses."""
-    os.environ.setdefault("ZLKTR_SERVICES_DIR", str(services()))
+    store, or the build of the checkout or worktree $ZLKTR_EMU_DIR names."""
     named = os.environ.get("ZLKTR_EMU_DIR")
     if named:
         path = Path(named) / ".venv" / "bin" / "zlktr-emu"
@@ -132,11 +128,9 @@ class RunDir:
         return None
 
 
-def run_boot(boot, names, ctx, wait):
+def run_boot(boot, names, ctx):
     """Start a machine for `boot` ("utility" or "recovery"), run the named cases on it in order,
-    and stop it. Returns the results, and the seconds waited until there was a machine (the
-    emulator's lease, nearly all of it)."""
-    waited = 0
+    and stop it. Returns the results."""
     results = []
     rd = RunDir(boot)
     image = rd.path / "nand.img"
@@ -145,15 +139,13 @@ def run_boot(boot, names, ctx, wait):
     m = Machine(rd.path, ctx.emu, variant / "zImage", variant / "imx6q-xdj-xz-emu.dtb", ctx.initrd, image)
     ok = False
     try:
-        asked = time.time()
-        m.start(wait)
-        waited = time.time() - asked
+        m.start()
         print(f"{boot} machine started at {time.strftime('%H:%M:%S')}, process {m.proc.pid}, SSH port {m.port}, {built_from(rd.path)}", flush=True)
         up = m.wait_agent()
         if not up:
             for name in names:
                 results.append(report(name, False, f"the {boot} machine did not start: {m.silence}", 0))
-            return results, waited
+            return results
         ctx.machine = m
         ctx.boot = boot
         ctx.booted()
@@ -172,7 +164,7 @@ def run_boot(boot, names, ctx, wait):
                 why = m.silence if m.alive() else f"its process ended: {m.stderr_text() or 'it said nothing'}"
                 results.append(report(name, False, f"not run: the machine was lost by a case before it: {why}", 0))
         ok = all(r[1] for r in results)
-        return results, waited
+        return results
     finally:
         m.stop()
         left = rd.close(keep=not ok)
@@ -202,7 +194,6 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="xzemu", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("key", nargs="?", help="a key (or commit) of the kernel store")
     p.add_argument("cases", nargs="*", help="cases or groups to run (default: all)")
-    p.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="queue this long for the emulator lease")
     p.add_argument("--changed", metavar="BASE", help="the cases that the files changed since BASE need (changed.py), beside any that are named")
     p.add_argument("--list", action="store_true", help="name every case and its property, and stop")
     a = p.parse_args(argv)
@@ -249,7 +240,7 @@ def main(argv=None):
         ctx.emu, which = emulator()
     print(f"xzemu: key {entry.name}, commit {record['source']['commit']}; {which}; host load {load[0]:.1f} {load[1]:.1f} {load[2]:.1f} "
           f"on {os.cpu_count()} processors at the start", flush=True)
-    results, waited = [], 0
+    results = []
     for name in [n for n in names if CASES[n].boot == "none"]:
         results.append(run_case(name, ctx))
     for boot in BOOTS:
@@ -259,13 +250,11 @@ def main(argv=None):
         if ctx.initrd is None:
             ctx.initrd, said = guest.initramfs(CACHE)
             print(f"xzemu: {said}", flush=True)
-        ran, queued = run_boot(boot, wanted, ctx, a.wait)
-        results += ran
-        waited += queued
+        results += run_boot(boot, wanted, ctx)
     passed = sum(1 for r in results if r[1])
     failed = len(results) - passed
     print(f"xzemu: {passed} passed, {failed} failed, of {len(results)} cases; host load {load[0]:.1f} {load[1]:.1f} {load[2]:.1f} "
-          f"at the start; {time.time() - started:.0f} s, {waited:.0f} s of it waiting for a machine", flush=True)
+          f"at the start; {time.time() - started:.0f} s", flush=True)
     if len(names) < len(CASES):
         print(f"xzemu: NOT the whole set: {len(CASES) - len(names)} cases were not run: {groups([n for n in CASES if n not in names])}", flush=True)
     return 0 if failed == 0 and results else 1
