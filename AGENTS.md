@@ -43,8 +43,9 @@ on-unit line, that `xs lease status unit` still names its holder, and stops if i
 lease released or lost in the middle of a script must not let its remaining lines run on
 another holder's unit.
 
-A lease is not a permission. Obtain explicit direction for everything in the unit's row above and
-what is named there as not reading, any write to its storage or boot environment and any load among them, and for anything lasting on a router.
+A lease is not a permission. Obtain explicit direction for everything in the unit's row above,
+any write to its storage or boot environment and any load among them, for what is named there as
+not reading, and for anything lasting on a router.
 
 ## Consumers
 

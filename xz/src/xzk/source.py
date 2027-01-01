@@ -6,7 +6,8 @@ umbrella's tools/kernel-checkout), sparse and borrowing its objects, so what nee
 tree reads it here: a build's source archive, a built commit's files for the emulator cases.
 
 One writer at a time, by a lock directory beside it; the others wait. It is published, not
-cache: whoever removes it holds the kernel-build lease and this lock (a rule; nothing here removes it)."""
+cache, and the checkouts' objects are in it: it is not removed while one stands, and whoever
+then removes it holds the kernel-build lease and this lock (a rule; nothing here removes it)."""
 import os
 import re
 import shutil

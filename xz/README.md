@@ -73,11 +73,12 @@ back. All builds use the same container, input key, lease and manifest checks.
 
 A worktree's checkout is made from that store by the umbrella's `tools/kernel-checkout`:
 sparse, its objects borrowed from the store (git's alternates), fetching from the store and
-pushing to the published repository. The store has one writer at a time (a lock directory beside it, naming its holder's process; the
-others wait). It is published, not cache: nothing removes or prunes it, for the checkouts'
-objects are in it, and whoever does holds the `kernel-build` lease and that lock. An emulator run puts its built commit there before it
-starts a machine, and its cases read the driver's source there. `git grep PATTERN HEAD` in a
-checkout searches the whole tree, files outside the sparse set too.
+pushing to the published repository. The store has one writer at a time (a lock directory
+beside it, naming its holder's process; the others wait). It is published, not cache: nothing
+prunes it, and it is not removed while a checkout stands, whose objects are in it. Whoever then
+removes it holds the `kernel-build` lease and that lock. An emulator run puts its built commit
+there before it starts a machine, and its cases read the driver's source there.
+`git grep PATTERN HEAD` in a checkout searches the whole tree, files outside the sparse set too.
 
 ## The store and `xzk`
 

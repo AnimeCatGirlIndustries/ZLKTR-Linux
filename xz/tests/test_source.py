@@ -83,6 +83,7 @@ def test_two_checkouts_commits_are_held_unpushed_and_archived_as_a_full_clone_wo
         source.archive(commit, archive)
         want = subprocess.run(['git', '-C', str(checkout), 'archive', '--format=tar', commit], capture_output=True, check=True).stdout
         assert archive.read_bytes() == want
+    assert git(source.path(), 'config', 'gc.pruneExpire') == 'never'     # checkouts borrow its objects
     # neither commit was pushed
     assert git(published, 'rev-list', '--all', '--count') == '1'
 
