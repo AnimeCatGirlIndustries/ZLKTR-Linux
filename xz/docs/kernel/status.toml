@@ -162,7 +162,7 @@ estimate = 1
 id = "kernel.unit-controller-registers"
 title = "The SPI, I2C and NAND controller registers read off the unit, and of the graphics cores what the stock driver's record does not give (raw limit registers, chip date and time, idle and control), with a driver of ours holding the clock"
 state = "todo"
-phase = "first-contact"
+phase = "bring-up"
 estimate = 1
 
 [[task]]
@@ -332,7 +332,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.register-reader"
-title = "The register reader for the hand-over comparison (kernel.loader-handoff): the archived deck project's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; read under our kernel started by the loader and by kexec"
+title = "The register reader for the hand-over comparison (kernel.loader-handoff): the archived deck project's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; read under our kernel started by the loader and by kexec: the pads, the clocks, the analogue block, the PMIC and the switch, the differences between the two starts and against the unit's values in notes/board-values.md recorded there. `compare_dts.py`, which holds the built tree's pads to those values, comes with it"
 state = "todo"
 session = "linux"
 phase = "instrument"
@@ -371,7 +371,7 @@ estimate = 1
 
 [[task]]
 id = "kernel.docs-drift"
-title = "Specs and comments that drifted from the code, found writing architecture.md (2026-12-02): the kernel spec's emulator-tree contents (only the vector graphics core, the second IPU and the VPU are off; display, sound, touch and the hub stay on), its list of our upstream changes (the display hand-over, the D810 codec and the reboot-mode fix are missing), its utility table (DEVMEM with STRICT_DEVMEM), its 'release never booted' (it has, on the emulator, from flash and through the loader); the mculink spec's test count (19), its allocation wording, the per-kind gap and period now in dev.c, 'every 2 ms' (2 ms after a transfer ends), the wound-down bytes (49, 51, 101), and whether it has run on the unit; stale comments in imx6q-xdj-xz.dts (ECSPI4), the mculink Kconfig help, dev.c and link.zig paths, build.sh's tree count, xz-recovery.dtsi and xz-common.config on UBI, xz.config's patch reference"
+title = "Specs and comments that drifted from the code, found writing architecture.md (2026-12-02): the kernel spec's emulator-tree contents (only the vector graphics core, the second IPU and the VPU are off; display, sound, touch and the hub stay on), its list of our upstream changes (the display hand-over, the D810 codec and the reboot-mode fix are missing), its utility table (DEVMEM with STRICT_DEVMEM); the mculink spec's test count (19), its allocation wording, the per-kind gap and period now in dev.c, 'every 2 ms' (2 ms after a transfer ends), the wound-down bytes (49, 51, 101), and whether it has run on the unit; stale comments in imx6q-xdj-xz.dts (ECSPI4), the mculink Kconfig help, dev.c and link.zig paths, build.sh's tree count, xz-recovery.dtsi and xz-common.config on UBI, xz.config's patch reference"
 state = "todo"
 session = "linux"
 phase = "before-unit"

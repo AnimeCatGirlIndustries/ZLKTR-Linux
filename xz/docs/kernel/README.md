@@ -23,7 +23,7 @@ Each component's `status.toml` (kernel, [audio](../audio/status.toml),
 | `id` | `<component>.<short-name>`, unique |
 | `title` | what the task is; done when what it says is built and checked |
 | `state` | `done`; `active` (someone works on it now); `todo` (can be started: nothing outside our control is in the way); `blocked` (cannot go on until `blocked_by` changes) |
-| `phase` | `before-unit` (needs no hardware); `first-contact` (on the unit with the stock software, nothing written to it); `bring-up` (our kernel and software running on the unit); `instrument` (what makes it a deck) |
+| `phase` | `before-unit` (needs no hardware); `first-contact` (on the unit with the stock software, nothing written to it: over, and its tasks done); `bring-up` (our kernel and software running on the unit); `instrument` (what makes it a deck) |
 | `needs` | task ids that must be done first |
 | `blocked_by` | why, when the state is `blocked`, and only then |
 | `session` | who works on it, when the state is `active`, and only then |

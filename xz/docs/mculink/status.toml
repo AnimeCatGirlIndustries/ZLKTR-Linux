@@ -50,9 +50,8 @@ estimate = 5
 
 [[task]]
 id = "mculink.output"
-session = "linux"
-title = "Output frames: the program writes stock's idle frame (from the traced starts) to the panel, the mixer and both jogs at every open, never to the power controller; shown on the emulator. What each field lights or shows waits for the output map"
-state = "active"
+title = "Output frames: zlktr-xz's program makes each link's frame from its fields (its deck's spec/links.md and spec/jog-display.md). What each field does is in the links' files here, from the firmware; what is unread there is mculink.frame-layouts-rest"
+state = "done"
 phase = "instrument"
 needs = ["mculink.frame-layouts"]
 estimate = 4

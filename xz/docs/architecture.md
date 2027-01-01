@@ -397,42 +397,9 @@ The emulator is xz-emu, a separate project: a QEMU machine of the XDJ-XZ with mo
 microcontrollers' buses, NAND, display, sound, touch and the USB-A hub. zlktr-xz's own
 `test-deck` runs its programs on a key there before it moves its `kernel.lock`.
 
-## What is unknown or unproven on the unit
+## What is open
 
-Collected from the specs' Gaps sections, the notes and the `status.toml` files. Each source has
-the detail and the task.
-
-- **The root on flash** has run only on the emulator, through the loader by TFTP and from
-  `kernel_a` included. The unit's NAND still holds stock's layout; laying it out needs the
-  owner's word for that write. UBI's scan time on the unit and its bad-block reserve
-  (`kernel.ubi-reserve`) are not settled ([flash root](kernel/notes/flash-root.md)).
-- **The release variant** has not started on the unit, as a FIT or otherwise. How long the xz
-  image takes to unpack there, and whether `-Os` costs anything that matters, are to measure.
-- **The link driver on the unit:** the power and panel links have run there with the driver,
-  through restarts, a kexec and a realignment ([mculink spec](mculink/spec/README.md)). All
-  five links have been read there with the driver, and its counts are readable in every
-  variant (`mculink.on-unit` and `mculink.counters`, done). Still open: the first exchange
-  lost on the jog and power links, and the jitter of the transfer path (`mculink.rt-path`).
-- **The power switch and power-off** with the driver are shown on the emulator. On the unit the
-  key on a press and the supply going at a power-off are still to show
-  (`kernel.power-controller-driver`). Which bytes of the last frame matter is not known.
-- **The outputs:** which bytes of the settled frame the power controller reads, and so which
-  byte is the mute, is not known. Released in the first seconds after start, the outputs opened
-  onto a transient that clips; what a clean release needs is not known. The program now waits
-  10 s after the kernel starts (`mculink.power-running`).
-- **The standby key:** the machine's second key and its light are at the power controller, but
-  the key was never pressed in a capture. Its byte in the reply, and stock's standby sequence,
-  are unknown (`mculink.standby`).
-- **Audio:** the unknowns are in the [Audio](#audio) section and the audio spec's Gaps.
-- **The kernel's log:** six lines at warning level or above on the unit, none of them the
-  display's; the task is to clear them (`kernel.log-warnings`).
-- **The tree against the unit:** nothing in the tree is marked assumed any more; the panel
-  controller's request line and the PMIC's rail use are settled from the firmware and the
-  schematic. Seen on the unit: the five unused LDOs switched off, and the first USB-A redriver not
-  fitted (2026-12-05). Whether to scale the core rails with the
-  CPU's speed is open.
-- **Never exercised on the unit:** the USB device side, the second USB-A port, both ports'
-  over-current lines, and opening the watchdog. Whether the ramoops region survives the warm and
-  watchdog resets is measured by the first read on the unit.
-- **Time:** the deck has no clock that survives power-off, and the kernel sets no time; the
-  realtime clock starts at zero (`kernel.cmdline`).
+Each spec's Gaps section holds what is unknown or not yet shown on the unit
+([kernel](kernel/spec/README.md#gaps), [mculink](mculink/spec/README.md#gaps),
+[audio](audio/spec/README.md#gaps)), and the three `status.toml` files the tasks. No list of them
+is kept here.
