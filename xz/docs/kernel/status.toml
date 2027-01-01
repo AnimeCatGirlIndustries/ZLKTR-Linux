@@ -332,7 +332,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.register-reader"
-title = "The register reader for the hand-over comparison (kernel.loader-handoff): the archived deck project's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; read under our kernel started by the loader and by kexec: the pads, the clocks, the analogue block, the PMIC and the switch, the differences between the two starts and against the unit's values in notes/board-values.md recorded there. `compare_dts.py`, which holds the built tree's pads to those values, comes with it"
+title = "The register reader for the hand-over comparison (kernel.loader-handoff): the archived deck project's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; read under our kernel started by the loader and by kexec: the pads, the clocks and the analogue block by it, the PMIC over I2C (the switch is kernel.lan-switch's), the differences between the two starts and against the unit's values in notes/board-values.md recorded there. `compare_dts.py`, which holds the built tree's pads to those values, comes with it"
 state = "todo"
 session = "linux"
 phase = "instrument"
@@ -355,7 +355,7 @@ estimate = 3
 
 [[task]]
 id = "kernel.flash-root"
-title = "The root on the deck's own NAND (notes/flash-root.md): one ubi partition from 25 to 255 MiB, volumes system (read-only root), config and data; the release kernel mounting ubi0:system and running the supervisor. Done: the layout agreed and built (UBI and UBIFS in every variant), the emulator, and on the unit the partition laid out and the volumes mounted (rollout stages 1 to 3, 2026-12-05, the owner's word; the flash read whole before and after: only `ubi` changed, notes/flash-root.md). Left: the release kernel started from kernel_a on the unit, which is the rollout's slot stage, on the owner's word in uboot's session; system updates by xs flashroot update (zlktr-services 75d3ea0), which keeps config and data"
+title = "The root on the deck's own NAND (notes/flash-root.md): one ubi partition from 25 to 255 MiB, volumes system (read-only root), config and data; the release kernel mounting ubi0:system and running the supervisor. Done: the layout agreed and built (UBI and UBIFS in every variant), the emulator, and on the unit the partition laid out and the volumes mounted (rollout stages 1 to 3, 2026-12-05, the owner's word; the flash read whole before and after: only `ubi` changed, notes/flash-root.md). The release starts from kernel_a there (2026-12-06). Left: system updates by xs flashroot update (zlktr-services 75d3ea0), which keeps config and data"
 state = "todo"
 session = "linux"
 phase = "before-unit"

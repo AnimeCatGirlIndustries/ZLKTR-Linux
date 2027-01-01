@@ -50,7 +50,7 @@ estimate = 5
 
 [[task]]
 id = "mculink.output"
-title = "Output frames: zlktr-xz's program makes each link's frame from its fields (its deck's spec/links.md and spec/jog-display.md). What each field does is in the links' files here, from the firmware; what is unread there is mculink.frame-layouts-rest"
+title = "Output frames: zlktr-xz's program makes the mixer's and the jogs' frames from their fields (its deck's spec/links.md and spec/jog-display.md); the driver makes the power controller's from the state call; nothing writes to the panel's port. What each field does is in the links' files here, from the firmware; what is unread there is mculink.frame-layouts-rest"
 state = "done"
 phase = "instrument"
 needs = ["mculink.frame-layouts"]

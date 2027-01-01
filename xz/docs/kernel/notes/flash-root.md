@@ -120,9 +120,9 @@ Branch `trial/flash-root`, key `1149a99e…` (the table and the release line, st
 
 What it showed: `ubi.fm_autoconvert=1` never wrote a fastmap, since UBI writes one on a write or a
 detach and a read-only root with no detach at power-off does neither, so every attach scanned
-anyway. Fastmap is dropped from the line and the configuration (the scan of 1840 blocks' two header
-pages on the unit is to be measured; with the program writing `config` and `data`, a fastmap
-would be written, so it is worth measuring both). The emulator's timing is not the unit's:
+anyway. Fastmap is dropped from the line and the configuration (on the unit the scan of the
+1840 blocks' two header pages takes 0.32 s, 0.34 s to attached: its kernel log, 2027-01-01, key
+`01f713c1`). The emulator's timing is not the unit's:
 the attach took 0.78 s on a quiet host and 5.2 s on a busy one. The supervisor in that root predates
 its flash-root mounts, so `config` and `data` were not mounted: that is zlktr-xz's next root.
 
@@ -154,9 +154,8 @@ of the unit's own flash (its snapshot before the rollout, 2026-12-05):
 
 Found on the way: `xs load --stop-deck` refused to leave an image with the two volumes mounted;
 fixed in zlktr-services `1bcd1f0` (it unmounts them after stopping the deck, as the supervisor's
-stop does). Still to come: the A-first loader, the recovery image in `kernel_b`, the release
-image in `kernel_a`, and the reset that boots it; on the unit's screen, the backlight's levels
-and the picture.
+stop does). The release has started from `kernel_a` on the unit since 2026-12-06
+([emu-cases.md](emu-cases.md)).
 
 ## Boot, with the root on flash
 

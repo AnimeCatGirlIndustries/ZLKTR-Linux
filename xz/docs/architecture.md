@@ -288,7 +288,7 @@ scans the partition. The variants differ in what they attach at boot:
 | utility | attaches `ubi` the same way, but keeps its root in RAM (`rdinit=/init`), so development uses the same writable volumes as release |
 | recovery | attaches nothing; it has UBI built in so that it can format, attach and lay out the partition by hand |
 
-The volumes proposed, and laid out on the emulator, are `system` (64 MiB, the read-only root),
+The volumes are `system` (64 MiB, the read-only root),
 `config` (8 MiB, the system's configuration) and `data` (the rest). The kernel does not create
 them. Laying out a unit's partition is a verb of zlktr-services (`xs flashroot`), which starts by
 erasing the whole partition, because stock's data is in it. The supervisor, which zlktr-xz owns,
