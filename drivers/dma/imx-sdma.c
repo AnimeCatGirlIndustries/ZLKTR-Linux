@@ -2409,12 +2409,34 @@ static void sdma_remove(struct platform_device *pdev)
 	platform_set_drvdata(pdev, NULL);
 }
 
+/*
+ * A cyclic channel runs until it is stopped: a sound stream still open when the kernel goes down
+ * for a kexec would go on moving its buffer and writing its descriptors' status into memory the
+ * next kernel uses. The interrupt goes first, as its handler starts a stopped cyclic channel
+ * again; a script under way ends within 1 ms (sdma_channel_terminate_work()).
+ */
+static void sdma_shutdown(struct platform_device *pdev)
+{
+	struct sdma_engine *sdma = platform_get_drvdata(pdev);
+
+	disable_irq(sdma->irq);
+	if (clk_enable(sdma->clk_ipg))
+		return;
+	if (!clk_enable(sdma->clk_ahb)) {
+		writel(GENMASK(MAX_DMA_CHANNELS - 1, 0), sdma->regs + SDMA_H_STATSTOP);
+		usleep_range(1000, 2000);
+		clk_disable(sdma->clk_ahb);
+	}
+	clk_disable(sdma->clk_ipg);
+}
+
 static struct platform_driver sdma_driver = {
 	.driver		= {
 		.name	= "imx-sdma",
 		.of_match_table = sdma_dt_ids,
 	},
 	.remove		= sdma_remove,
+	.shutdown	= sdma_shutdown,
 	.probe		= sdma_probe,
 };
 

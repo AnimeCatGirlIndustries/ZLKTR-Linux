@@ -391,7 +391,7 @@ def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_
         assert names == list(CASES), file
         assert any(file in line and "every case" in line for line in why), why
     # a file of cases: its own, and those of the files that use its helpers
-    assert groups("xz/tests/emu/xzemu/cases/resets.py") == {"wdt", "panic", "power", "nand", "ramoops", "net"}
+    assert groups("xz/tests/emu/xzemu/cases/resets.py") == {"wdt", "panic", "power", "nand", "ramoops", "net", "sound"}
     links, _ = changed.cases(["xz/tests/emu/xzemu/cases/links.py"])
     assert {n for n in CASES if CASES[n].fn.__module__.endswith((".links", ".power", ".resets"))} <= set(links)
     # one that takes a helper inside its own function too
