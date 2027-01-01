@@ -494,6 +494,52 @@ enable_scr:
 	((vals) & _ssi_xor_shared_bits(vals, avals, aactive))
 
 /**
+ * fsl_ssi_tx_rest - Leave the transmit line where it stands undriven
+ * @ssi: SSI context
+ *
+ * The line is driven only while a word is sent. Undriven it goes to 1 by its pad's pull-up,
+ * in its own time: a far end that gives the clocks and goes on reading takes a word the line
+ * rises in as a sample of up to full scale. So the last words sent are ones, -1, and the
+ * transmitter stops at a frame's end, which needs the SSI enabled until then. Takes at most
+ * about 0.5 ms, with or without clocks: 15 words of a full FIFO, then two frames twice.
+ */
+static void fsl_ssi_tx_rest(struct fsl_ssi *ssi)
+{
+	struct regmap *regs = ssi->regs;
+	u32 scr, sier, sfcsr;
+	int i, try = 80;
+
+	regmap_read(regs, REG_SSI_SCR, &scr);
+	if (!(scr & SSI_SCR_SSIEN) || !(scr & SSI_SCR_TE))
+		return;
+
+	/* no more samples: the FIFO's go out */
+	regmap_read(regs, REG_SSI_SIER, &sier);
+	regmap_write(regs, REG_SSI_SIER, sier & ~(SSI_SIER_TDMAE | SSI_SIER_TIE));
+	do {
+		regmap_read(regs, REG_SSI_SFCSR, &sfcsr);
+		if (SSI_SFCSR_TFCNT0(sfcsr) + 4 <= ssi->fifo_depth)
+			break;
+		udelay(5);
+	} while (--try);
+
+	/* two frames; an underrun after them repeats the last */
+	for (i = 0; i < 4; i++)
+		regmap_write(regs, REG_SSI_STX0, 0xffffff);
+	while (try--) {
+		regmap_read(regs, REG_SSI_SFCSR, &sfcsr);
+		if (!SSI_SFCSR_TFCNT0(sfcsr))
+			break;
+		udelay(5);
+	}
+	udelay(50);
+
+	regmap_update_bits(regs, REG_SSI_SCR, SSI_SCR_TE, 0);
+	udelay(50);
+	regmap_write(regs, REG_SSI_SIER, sier);
+}
+
+/**
  * fsl_ssi_config_disable - Unset SCR, SIER, STCR and SRCR registers
  * with cached values in regvals
  * @ssi: SSI context
@@ -511,6 +557,9 @@ static void fsl_ssi_config_disable(struct fsl_ssi *ssi, bool tx)
 	int adir = tx ? RX : TX;
 	int dir = tx ? TX : RX;
 	bool aactive;
+
+	if (tx && ssi->use_dma && !fsl_ssi_is_ac97(ssi))
+		fsl_ssi_tx_rest(ssi);
 
 	/* Check if the opposite stream is active */
 	aactive = ssi->streams & BIT(adir);

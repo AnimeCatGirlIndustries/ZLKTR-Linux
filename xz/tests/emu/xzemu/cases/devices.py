@@ -772,6 +772,26 @@ def sound_playback(ctx):
     return ok, "; ".join(seen)
 
 
+@case("sound.line-at-rest")
+def sound_line_at_rest(ctx):
+    """A stream's last frames at the far end are ones, -1, whatever its samples were: the level
+    the data line goes to undriven, by its pull-up. So for a stream that ends, and for one whose
+    program is killed while it plays, on each link; and on deck 2's with the record input read."""
+    seen, ok = [], True
+    for what, link, run in (
+            ("ended", 0, "xzt pcm /dev/snd/pcmC0D0p p 8192"), ("ended", 1, "xzt pcm /dev/snd/pcmC0D1p p 8192"),
+            ("killed", 0, "xzt pcm /dev/snd/pcmC0D0p p 4410000 & sleep 1; kill -9 $!; wait $! 2>/dev/null; true"),
+            ("ended beside a capture", 1, "xzt pcm /dev/snd/pcmC0D1c c 88200 >/dev/null & c=$!; sleep 0.5; "
+                                          "xzt pcm /dev/snd/pcmC0D1p p 8192; kill $c; wait $c 2>/dev/null; true")):
+        recs, _ = sound_capture(ctx, run)
+        sent = [(r[4], r[5]) for r in recs if r[1] == SENT and r[2] == link]
+        ones = next((i for i, x in enumerate(reversed(sent)) if x != (0xFFFFFF, 0xFFFFFF)), len(sent))
+        good = len(sent) > 4096 and ones >= 2
+        ok &= good
+        seen.append(f"link {link}, {what}: {len(sent)} frames, the last {ones} ones, before them {[f'{v:#x}' for v in sent[-ones - 1]] if sent else None}")
+    return ok, "; ".join(seen)
+
+
 @case("sound.capture")
 def sound_capture_case(ctx):
     """The record input is captured from the far end: with the far end sending its count, the
