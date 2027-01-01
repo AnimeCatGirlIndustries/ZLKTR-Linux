@@ -28,19 +28,23 @@ holder can have"). `XS=../zlktr-services/.venv/bin/xs` from this submodule's roo
 |---|---|---|
 | A kernel build | `kernel-build` | taken by `xzk build` |
 | The emulator | `emulator` | any emulated machine |
-| The unit | `unit` | anything that changes the shared unit: a load, a restart, standby, a write to its storage, lights or registers. Reading it (ssh, dmesg, /proc, logs, versions) needs no lease and no asking, and interrupts nothing running there |
+| The unit | `unit` | anything that changes the shared unit: a load, a restart, standby, a write to its storage, lights or registers. Reading it needs neither the lease nor asking (below) |
 
 Held by another: exit status 75 and the holder's name. Wait or do something else; never work
 around a refusal and never ask another session to. Release before going idle.
 
-`xs unit ssh` does not look at the lease. A script that runs on the unit checks, before every
+Reading the unit is ssh to look at `dmesg`, `/proc`, `/sys`, logs and versions: what takes
+nothing from a running program and clears nothing. Not reading, and so under the lease: opening
+a `/dev/mcu-*` node, which has one reader and gives each record once; `dmesg -c` or `-C`; and
+`/dev/mem`, where reading some registers changes them.
+
+`xs unit ssh` does not look at the lease. A script that changes the unit checks, before every
 on-unit line, that `xs lease status unit` still names its holder, and stops if it does not: a
 lease released or lost in the middle of a script must not let its remaining lines run on
 another holder's unit.
 
-A lease is not a permission. Obtain explicit direction for each of these actions, including any write to the unit's
-storage or boot environment; a load or boot of something unstable that may need a reset;
-anything lasting on a router.
+A lease is not a permission. Obtain explicit direction for everything in the unit's row above, any write to
+its storage or boot environment and any load among them, and for anything lasting on a router.
 
 ## Consumers
 
