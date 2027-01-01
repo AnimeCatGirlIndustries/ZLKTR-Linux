@@ -98,7 +98,7 @@ The names are the stock host's own (HOST); what the mixer does is FW-K.
 
 The mixer takes 3, 4 and 7 as running, and 5 as well in one of its tempo modes. It tells no other
 value apart. Which of them the stock player sends is NK. This
-is the numbering of the players' link records; the play states [jog.md](jog.md) names are another.
+is the numbering of the players' link records; the play states [jog.md](jog.md) names are another (INF: 3 is paused there).
 
 **Byte 33 in stock's first frames.** At a stock cold start byte 33 is `10` in the first 49
 frames and `00` after (TR: stock's cold start, 2026-11-24). It is the
@@ -128,7 +128,7 @@ its getters on `ui::MixerCpuCom`.
 | 1 bits 2 to 0 | the test pattern's number (`getTestPattern`) | the sent number | FW; HOST |
 | 2 to 3 | | never written: zero | FW-M |
 | 4 to 7 | the last key (`getLastKey()`) | no writer found in the firmware: zero in this version | FW-M; HOST |
-| 8 to 11 | the switch state (`getSwState()`) | 8: three 2-bit positions from the panel microcontroller: the CH3 (bits 1, 0) and CH4 (bits 3, 2) input selectors, 0 LINE, 1 the computer, 2 PHONO, and the AUX one (bits 5, 4), 0 LINE, 1 OFF, 2 PORTABLE; 3 is not made (INF: two contacts, three positions); the reply has no field for channels 1 and 2; 9: four 2-bit crossfader assigns, channels 1 to 4 (0 through, 1 side A, 2 side B); 10 bits 1, 0: 1 with MIC1 on; 10 bits 3, 2: 1 with MIC2 on; 11 bit 0: the feedback eliminator's switch | FW-M; FW-K; HOST |
+| 8 to 11 | the switch state (`getSwState()`) | 8: three 2-bit positions from the panel microcontroller: the CH3 (bits 1, 0) and CH4 (bits 3, 2) input selectors, 0 LINE, 1 the computer, 2 PHONO, and the AUX one (bits 5, 4), 0 LINE, 1 OFF, 2 PORTABLE; 3 is not made (INF: two contacts, three positions); there is no selector field for channels 1 and 2; 9: four 2-bit crossfader assigns, channels 1 to 4 (0 through, 1 side A, 2 side B); 10 bits 1, 0: 1 with MIC1 on; 10 bits 3, 2: 1 with MIC2 on; 11 bit 0: the feedback eliminator's switch | FW-M; FW-K; HOST |
 | 11 bit 7 | the port state (`getPortState(int&)`) | the level of the net `ERP_WRITE` at the microcontroller's pin | FW-M; SM; HOST |
 | 12 to 15 | the XPAD's state (`getXpadState()`) | 12 bits 7, 6: two touch flags; 12 bits 5 to 0 and 13: the chosen touch's value; 14, 15: the two touches' positions | FW-M; HOST |
 | 16, 17 | keys, a bit each: the host turns a change into a key event | 16 from bit 7 to bit 0: USB2, USB1, LINK, rekordbox, MENU, INFO, TAG LIST, BROWSE; 17 from bit 7 to bit 0: DECK QUANTIZE, TIME MODE/AUTO CUE, LOAD 2, LOAD 1, SHORTCUT, TRACK FILTER, TAG TRACK, BACK. Three resistor ladders on this microcontroller's own converter (AN7, AN6, AN5), not the panel's: one key of a ladder at a time, a new key after 10 scans, a release after 39 | FW-K; HOST; TR (16 bits 0 and 3, 17 bits 4, 5 and 7) |
