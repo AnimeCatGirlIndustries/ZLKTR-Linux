@@ -250,6 +250,7 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | `sound.playback` | a stream played reaches the link's far end, on each link |
 | `sound.capture` | the record input is captured from the far end |
 | `sound.clock-stopped` | a link whose clock stops suspends its stream |
+| `sound.dma-stopped` | no sound DMA goes on once the kernel has shut its devices down, as before a kexec: with a stream playing on each link and the record input read, their three channels, enabled until then, are not after a halt |
 | `usb.hub` | the hub driver releases the hub; 0451:8027 at high speed |
 | `usb.stick` | a stick behind the hub is a disk at high speed; pulled and plugged again |
 | `usb.midi-host` | a MIDI device behind the hub is a raw MIDI node, bytes both ways (`kernel.usb-midi`) |
@@ -288,7 +289,7 @@ uboot's case, through its own route.
 Not covered: a kernel started by kexec from a running system. Every case starts its kernel on a fresh
 machine, or after a reset, so what the kernel before left running does not show in it. The fault
 of that kind seen so far, packets written into the next kernel's memory, is held from the other side, by
-`net.fec-stopped`; the emulator shows it too, when a system that runs there loads a kernel.
+`net.fec-stopped`, and the sound's DMA by `sound.dma-stopped`; the emulator shows the first too, when a system that runs there loads a kernel.
 
 ## On key 5673a1b1, xz-emu v20261228-1
 
