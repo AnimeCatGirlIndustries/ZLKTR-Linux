@@ -78,7 +78,10 @@ def started(pid):
         boot = Path('/proc/sys/kernel/random/boot_id').read_text()[:8]
         return boot + Path(f'/proc/{pid}/stat').read_text().rpartition(')')[2].split()[19]
     except OSError:
-        said = subprocess.run(['ps', '-o', 'lstart=', '-p', str(pid)], capture_output=True, text=True, env={**os.environ, 'LC_ALL': 'C', 'TZ': 'UTC'})
+        try:
+            said = subprocess.run(['ps', '-o', 'lstart=', '-p', str(pid)], capture_output=True, text=True, env={**os.environ, 'LC_ALL': 'C', 'TZ': 'UTC'})
+        except OSError:
+            return ''
         return re.sub(r'\W+', '', said.stdout)
 
 
@@ -88,9 +91,9 @@ def this():
 
 
 def left(process):
-    """Whether what this process made is left over: it is gone. One whose start cannot be read is taken for alive."""
+    """Whether what this process made is left over: it is gone. One whose start cannot be read, now or when it named itself, is taken for alive."""
     pid, _, start = process.partition('-')
-    return not (pid.isdecimal() and alive(int(pid)) and started(int(pid)) in (start, ''))
+    return not (pid.isdecimal() and alive(int(pid)) and (not start or started(int(pid)) in (start, '')))
 
 
 def end(container):
@@ -252,7 +255,7 @@ def run_build(out, variants, digest, commit, fresh=False):
         finally:
             end(container)
     if status == 137:
-        raise store.Refused('the build\'s container was killed (exit 137): out of memory, or removed by hand')
+        raise store.Refused('the build\'s container was killed (exit 137): out of memory, or by hand')
     if status:
         raise store.Refused(f'xz/build.sh failed (exit {status})')
 
@@ -320,8 +323,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.verb == 'build':
-            for number in (signal.SIGTERM, signal.SIGHUP):       # ended as an interrupt ends it: nothing is left
-                signal.signal(number, lambda number, _: sys.exit(128 + number))
+            for number in (signal.SIGTERM, signal.SIGHUP):       # ended as an interrupt ends it, with its container
+                if signal.getsignal(number) != signal.SIG_IGN:        # nohup's
+                    signal.signal(number, lambda number, _: sys.exit(128 + number))
             build_key, made = build(args.variants, args.fresh)
             print(build_key if made else f'{build_key} (already in the store)')
         elif args.verb == 'key':
