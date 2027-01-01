@@ -652,7 +652,8 @@ def display_flip_idle(ctx):
 
 
 PWM_MHZ = 66  # the backlight's PWM counts on this clock (notes/board-values.md, pwm1.*); PWMPR holds two less than the period
-# a level's share of the top one: stock's luminance setting 3, the default, and setting 0, its dimmest
+# a level's share of the top one: stock's luminance setting 3 (a duty of 64 %), the default, and
+# setting 0 (96 %), its dimmest. The fractions are levels of the tree's first table, which had 248
 STOCK_DEFAULT, STOCK_DIMMEST = 89 / 248, 10 / 248
 
 
@@ -662,13 +663,14 @@ def backlight_levels(ctx):
     driver trims its current down by the duty): with the display on, the default level is
     stock's setting 3, a duty of 64 %; the top level is a duty of nothing; stock's dimmest one
     of 96 %; and level 0 is the PWM off and the enable line low. The period is the tree's, and
-    each sample the level's share of it, to a count. Turned on from off, the panel is lit after its backlight-after-frames whole frames, the
-    trim first and the enable straight after (the driver chip's order)."""
+    each sample what the driver makes of the level. Turned on from off, the panel is lit after
+    its backlight-after-frames whole frames, the trim first and the enable straight after (the
+    driver chip's order)."""
     m = ctx.m
     bl = "/sys/class/backlight/backlight"
     default, top = (int(x) for x in m.out(f"cat {bl}/brightness {bl}/max_brightness").split())
     dimmest = round(top * STOCK_DIMMEST)
-    period = tree.cells(dict(ctx.tree(ctx.boot))["/backlight"], "pwms")[2] * PWM_MHZ // 1000  # the tree's is in ns
+    ns = tree.cells(dict(ctx.tree(ctx.boot))["/backlight"], "pwms")[2]
     bg = Asking(ctx, f"xzt drm {drm_card(ctx)} asked 0")
     over = m.limit(10)
     # polled with no pause: the gap to the enable line is measured on the machine's clock, from the
@@ -706,8 +708,8 @@ def backlight_levels(ctx):
     bg.join()
 
     def lit(level, got):
-        on, sample, counts, line = got
-        return on and line == "hi" and counts + 2 == period and abs(sample - period * (top - level) / top) <= 1
+        # as the kernel rounds: a duty in whole nanoseconds (pwm_bl), then whole counts (pwm-imx27)
+        return got == (True, (top - level) * ns // top * PWM_MHZ // 1000, ns * PWM_MHZ // 1000 - 2, "hi")
     # turned on from off by the kernel (nothing hands the light over on the machine): the enable
     # no later than 50 ms after the trim (the gap is from before the PWM came on to after the line
     # was found high: the polling can only make it seem longer). Not shown by polling: that the
