@@ -542,6 +542,8 @@ struct sdma_engine {
 	/* clock ratio for AHB:SDMA core. 1:1 is 1, 2:1 is 0*/
 	bool				clk_ratio;
 	bool                            fw_loaded;
+	/* set at shutdown: no channel is started from then on */
+	bool				down;
 	struct gen_pool			*iram_pool;
 };
 
@@ -843,7 +845,7 @@ static void sdma_start_desc(struct sdma_channel *sdmac)
 	struct sdma_engine *sdma = sdmac->sdma;
 	int channel = sdmac->channel;
 
-	if (!vd) {
+	if (!vd || READ_ONCE(sdma->down)) {
 		sdmac->desc = NULL;
 		return;
 	}
@@ -2413,18 +2415,30 @@ static void sdma_remove(struct platform_device *pdev)
  * A cyclic channel runs until it is stopped: a sound stream still open when the kernel goes down
  * for a kexec would go on moving its buffer and writing its descriptors' status into memory the
  * next kernel uses. The interrupt goes first, as its handler starts a stopped cyclic channel
- * again; a script under way ends within 1 ms (sdma_channel_terminate_work()).
+ * again. Programs still run here, and one may start its stream anew: each channel is stopped
+ * under the lock a start takes, so a start comes before the stop or finds the engine down. A
+ * script under way ends within 1 ms (sdma_channel_terminate_work()); the interrupt it may have
+ * raised is not left for the next kernel.
  */
 static void sdma_shutdown(struct platform_device *pdev)
 {
 	struct sdma_engine *sdma = platform_get_drvdata(pdev);
+	unsigned long flags;
+	int i;
 
 	disable_irq(sdma->irq);
+	WRITE_ONCE(sdma->down, true);
 	if (clk_enable(sdma->clk_ipg))
 		return;
 	if (!clk_enable(sdma->clk_ahb)) {
-		writel(GENMASK(MAX_DMA_CHANNELS - 1, 0), sdma->regs + SDMA_H_STATSTOP);
+		/* not channel 0, which only loads contexts and has no lock of this kind */
+		for (i = 1; i < MAX_DMA_CHANNELS; i++) {
+			spin_lock_irqsave(&sdma->channel[i].vc.lock, flags);
+			writel(BIT(i), sdma->regs + SDMA_H_STATSTOP);
+			spin_unlock_irqrestore(&sdma->channel[i].vc.lock, flags);
+		}
 		usleep_range(1000, 2000);
+		writel(~0, sdma->regs + SDMA_H_INTR);
 		clk_disable(sdma->clk_ahb);
 	}
 	clk_disable(sdma->clk_ipg);

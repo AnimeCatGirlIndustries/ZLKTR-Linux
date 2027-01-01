@@ -145,7 +145,7 @@ def net_fec_stopped(ctx):
                 + "; ".join(f"{k}: {a}, {h}, {r:#010x}, {w}" for k, (a, h, r, w) in got.items()))
 
 
-HSTART = 0x020EC008         # the SDMA's STATSTOP: a bit for each channel enabled
+STATSTOP = 0x020EC008         # the SDMA's STATSTOP: a bit for each channel enabled
 
 
 @case("sound.dma-stopped")
@@ -158,9 +158,9 @@ def sound_dma_stopped(ctx):
     detached(ctx, "for s in 'D0p p' 'D1p p' 'D1c c'; do xzt pcm /dev/snd/pcmC0$s 4410000 & done; sleep 2; "
                   "echo streams are open > /dev/kmsg; sleep 2; halt -f")
     opened = m.until(lambda: "streams are open" in m.console()[seen:], RESET_S)
-    running = m.qmp.word(HSTART) & ~1
+    running = m.qmp.word(STATSTOP) & ~1
     halted = m.until(lambda: "System halted" in m.console()[seen:], RESET_S)
-    after = m.qmp.word(HSTART)
+    after = m.qmp.word(STATSTOP)
     said = [x for x in m.console()[seen:].splitlines() if any(w in x for w in ("WARNING", "BUG", "Oops"))]
     m.qmp.cmd("system_reset")
     up = back(ctx)
