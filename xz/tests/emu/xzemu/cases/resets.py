@@ -169,6 +169,29 @@ def sound_dma_stopped(ctx):
                 f"halted {bool(halted)}; warnings {said}; started again {up}")
 
 
+# the audio links' eight pads' mux registers: CSI0_DAT4 to DAT7, KEY_COL0, ROW0, COL1, ROW1
+SOUND_PADS = (0x020E0268, 0x020E026C, 0x020E0270, 0x020E0274, 0x020E01F8, 0x020E01FC, 0x020E0200, 0x020E0204)
+
+
+@case("sound.pads-off-at-shutdown")
+def sound_pads_off_at_shutdown(ctx):
+    """The audio links' pads are on the links while the system runs and are inputs once the kernel
+    has shut its devices down, as it does before a restart. The SoC keeps the pads' muxing through
+    a warm reset and not the audio mux's routes, whose defaults drive deck 1's data and the clocks
+    the DSP gives the converters; the emulator has neither, so this reads the pads alone."""
+    m = ctx.m
+    running = [m.qmp.word(at) & 7 for at in SOUND_PADS]
+    seen = len(m.console())
+    detached(ctx, "halt -f")
+    halted = m.until(lambda: "System halted" in m.console()[seen:], RESET_S)
+    after = [m.qmp.word(at) & 7 for at in SOUND_PADS]
+    m.qmp.cmd("system_reset")
+    up = back(ctx)
+    again = [m.qmp.word(at) & 7 for at in SOUND_PADS]
+    ok = running == again == [4] * 4 + [2] * 4 and halted and after == [5] * 8 and up
+    return ok, f"the pads' functions running {running}, after the halt {after}, started again {again}; halted {bool(halted)}"
+
+
 @link_case("power.off-switch-on")
 def power_off_switch_on(ctx):
     """A power-off with the switch on is a power-off all the same, in stock's order: the mixer

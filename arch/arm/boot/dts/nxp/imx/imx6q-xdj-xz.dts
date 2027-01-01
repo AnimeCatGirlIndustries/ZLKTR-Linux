@@ -345,10 +345,18 @@
  * the record input, MAIN 6/15): the external port supplies frame sync and bit clock, which
  * are the DSP's (MAIN 15/15).
  * Ports are numbered from 0 here, so SSI1 is 0, SSI2 is 1, AUD3 is 2, AUD5 is 4.
+ *
+ * The pads are on the links only from the mux's probe, its routes written, to the kernel's
+ * shutdown ("init": before the one and after the other). unit (2027-01-01): a warm restart keeps
+ * the pads' muxing and puts the mux's ports back to their defaults, and port 3's (PTCR3
+ * 0x9cc00800, PDCR3 0x6000) drive its clocks and its data from port 4. So from the reset to this
+ * probe, all of the loader between, the SoC drove AUD3_TXC and AUD3_TXFS, the DSP's own clocks
+ * to the converters too, and deck 1's data, with the outputs' mute open.
  */
 &audmux {
-	pinctrl-names = "default";
+	pinctrl-names = "default", "init";
 	pinctrl-0 = <&pinctrl_audmux>;
+	pinctrl-1 = <&pinctrl_audmux_rest>;
 	status = "okay";
 
 	mux-ssi1 {
@@ -1238,6 +1246,20 @@
 				MX6QDL_PAD_KEY_COL1__AUD5_TXFS          0x1b0b0
 				MX6QDL_PAD_KEY_ROW0__AUD5_TXD           0x1b0b0
 				MX6QDL_PAD_KEY_ROW1__AUD5_RXD           0x1b0b0
+			>;
+		};
+
+		/* the same pads off the links: inputs, pulled up, as a cold reset leaves them */
+		pinctrl_audmux_rest: audmuxrestgrp {
+			fsl,pins = <
+				MX6QDL_PAD_CSI0_DAT4__GPIO5_IO22        0x1b0b0
+				MX6QDL_PAD_CSI0_DAT5__GPIO5_IO23        0x1b0b0
+				MX6QDL_PAD_CSI0_DAT6__GPIO5_IO24        0x1b0b0
+				MX6QDL_PAD_CSI0_DAT7__GPIO5_IO25        0x1b0b0
+				MX6QDL_PAD_KEY_COL0__GPIO4_IO06         0x1b0b0
+				MX6QDL_PAD_KEY_COL1__GPIO4_IO08         0x1b0b0
+				MX6QDL_PAD_KEY_ROW0__GPIO4_IO07         0x1b0b0
+				MX6QDL_PAD_KEY_ROW1__GPIO4_IO09         0x1b0b0
 			>;
 		};
 
