@@ -281,8 +281,9 @@ content, lanes, timing of the program's own threads). Display hand-over from the
 uboot's case, through its own route.
 
 Not covered: a kernel started by kexec from a running system. Every case starts its kernel on a fresh
-machine, or after a reset, so what the kernel before left running does not show in it. The one
-fault on the unit taken to be of that kind is answered from the other side, by `net.fec-stopped`.
+machine, or after a reset, so what the kernel before left running does not show in it. The fault
+of that kind seen so far, packets written into the next kernel's memory, is held from the other side, by
+`net.fec-stopped`; the emulator shows it too, when a system that runs there loads a kernel.
 
 ## On key 5673a1b1, xz-emu v20261228-1
 
