@@ -107,8 +107,7 @@
 	 * MHz clock, a duty of (3300 - level) / 3300: the levels rise with the light. The sheet's
 	 * table of stock's luminance settings 5 to 0 gives duties of 0, 36, 64, 83, 92 and 96 %:
 	 * levels 3300, 2116, 1184, 559, 266 and 133. unit (stock): PWMSAR 282 of 440 counts, 64 %,
-	 * setting 3: level 1184, the default. Loader B sets the same duty at 50 kHz, 846 of 1320
-	 * counts.
+	 * setting 3: level 1184, the default.
 	 *
 	 * The chip is the IS31BL3555-ZLS4 (MAIN 2/15). BL_EN reaches its EN/PWM through R316
 	 * (100R) with R317 (4.7k) to ground, so the chip is off at reset; LCD_xPWM reaches APWM
