@@ -116,6 +116,27 @@ def panic_restart(ctx):
                 f"the panic in pstore after: {kept.strip() or 'no file'} lines")
 
 
+RDAR = 0x02188010           # the FEC's receive ring: bit 24 set while it takes buffers from it
+RDAR_ACTIVE = 1 << 24
+
+
+@case("net.fec-stopped")
+def net_fec_stopped(ctx):
+    """The FEC receives nothing more once the kernel has shut its devices down, as it does before a
+    kexec too: its receive ring, active with the interface up, is not after a halt. Left active it
+    writes the next packet into memory the next kernel uses."""
+    m = ctx.m
+    before = m.qmp.word(RDAR)
+    seen = len(m.console())
+    detached(ctx, "halt -f")
+    halted = m.until(lambda: "System halted" in m.console()[seen:], RESET_S)
+    after = m.qmp.word(RDAR)
+    m.qmp.cmd("system_reset")
+    up = back(ctx)
+    ok = before == RDAR_ACTIVE and halted and after == 0 and up
+    return ok, f"the receive ring's register with the interface up {before:#010x}, after the halt {after:#010x}; halted: {bool(halted)}; started again: {up}"
+
+
 @link_case("power.off-switch-on")
 def power_off_switch_on(ctx):
     """A power-off with the switch on is a power-off all the same, in stock's order: the mixer

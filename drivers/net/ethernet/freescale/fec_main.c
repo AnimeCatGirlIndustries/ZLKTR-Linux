@@ -5525,6 +5525,20 @@ fec_drv_remove(struct platform_device *pdev)
 	free_netdev(ndev);
 }
 
+/* A kernel started by kexec finds the controller as this one leaves it: with the
+ * interface up it goes on receiving, into pages the next kernel has given to
+ * something else.
+ */
+static void fec_shutdown(struct platform_device *pdev)
+{
+	struct net_device *ndev = platform_get_drvdata(pdev);
+
+	rtnl_lock();
+	dev_close(ndev);
+	netif_device_detach(ndev);
+	rtnl_unlock();
+}
+
 static int fec_suspend(struct device *dev)
 {
 	struct net_device *ndev = dev_get_drvdata(dev);
@@ -5678,6 +5692,7 @@ static struct platform_driver fec_driver = {
 	.id_table = fec_devtype,
 	.probe	= fec_probe,
 	.remove = fec_drv_remove,
+	.shutdown = fec_shutdown,
 };
 
 module_platform_driver(fec_driver);
