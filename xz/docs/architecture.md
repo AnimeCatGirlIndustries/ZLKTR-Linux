@@ -402,8 +402,8 @@ the detail and the task.
 
 - **The root on flash** has run only on the emulator, through the loader by TFTP and from
   `kernel_a` included. The unit's NAND still holds stock's layout; laying it out needs the
-  owner's word for that write. UBI's scan time on the unit and its bad-block reserve
-  (`kernel.ubi-reserve`) are not settled ([flash root](kernel/notes/flash-root.md)).
+  owner's word for that write. UBI's scan time on the unit
+  is not settled ([flash root](kernel/notes/flash-root.md)).
 - **The release variant** has not started on the unit, as a FIT or otherwise. How long the xz
   image takes to unpack there, and whether `-Os` costs anything that matters, are to measure.
 - **The link driver on the unit:** the power and panel links have run there with the driver,

@@ -98,8 +98,8 @@ estimate = 2
 
 [[task]]
 id = "kernel.ubi-reserve"
-title = "UBI's bad-block reserve on the deck's partitions: by default it keeps 40 of the settings partition's 80 blocks; choose the limit (MTD_UBI_BEB_LIMIT or ubi.mtd's max_beb_per1024) and state it on the command line"
-state = "todo"
+title = "UBI's bad-block reserve: the kernel's default, 20 blocks in every 1024 of the chip, which is right for the one ubi partition. Read on the unit (2027-01-01): 39 blocks reserved and 1 bad of 1,839. Nothing to state on the command line"
+state = "done"
 phase = "before-unit"
 needs = ["kernel.cmdline"]
 estimate = 1

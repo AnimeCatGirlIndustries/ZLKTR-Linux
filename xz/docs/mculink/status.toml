@@ -200,14 +200,14 @@ estimate = 1
 
 [[task]]
 id = "mculink.light-level"
-title = "Asked by the interface audit (zlktr-xz, the surface spec, 2026-12-24); specified as row 4 of the spec's table of proposed changes and waiting for its consumers' agreement (the owner's rule of 2026-12-25): a level for the decks' lights in the power controller's state call, 0 to 3 in frame byte 105 bits 7 and 6, which the driver fixes at 0x80 (light_level in link.zig), so that a program can dim them; the default today's value. What each of the four values lights is not read from the firmware"
-state = "todo"
+title = "A level for the decks' lights in the power controller's state call (row 4 of the spec's table): 1 to 4 for the frame's 0 to 3 in byte 105 bits 7 and 6, 0 for not given, which is stock's. Failing first and passing after: the host test and the emulator's power.state. What each level lights is looked at on the unit in the pace's sitting"
+state = "done"
 phase = "bring-up"
 estimate = 1
 
 [[task]]
 id = "mculink.write-replace"
-title = "Asked by the interface audit; specified as row 5 of the spec's table of proposed changes and waiting for its consumers' agreement (the owner's rule of 2026-12-25): a frame written to the mixer or a jog and not yet sent replaced by a later write, so that the last written stands (lights at the display's rate); today a write is refused or waits while one waits, each frame going out once and in order, which a paced send (artwork, a waveform) needs. The two cannot both be the node's rule: the request needs a way to say which a write is. With a period (mculink.gated-pace) a frame waits up to a period"
+title = "Not asked for now (zlktr-xz, 2027-01-01: each frame is made from the present state when the node is writable); row 5 of the spec's table has the form its consumers agreed to, if one comes to want it: a frame written to the mixer or a jog and not yet sent replaced by a later write of the same open file"
 state = "todo"
 phase = "bring-up"
 needs = ["mculink.gated-pace"]

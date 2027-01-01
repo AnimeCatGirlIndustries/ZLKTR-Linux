@@ -106,7 +106,8 @@ pub const switch_bit: u8 = 0x01;
 ///   0..51, 52..103  the two decks' light blocks: 48 levels, a byte unread, eight on/off
 ///                   flags (49), a byte unread, one more flag (51 bit 0). The program's.
 ///   104 bit 0       the standby light (the one beside the second key, shared with REC)
-///   105 bits 7..6   a level for the lights; stock sends 0x80 in every running frame
+///   105 bits 7..6   a level for the lights, 0 to 3: the program's; stock sends 2 (0x80) in
+///                   every running frame
 ///   108             a mode for the controller's request and write lines: 0, as stock runs
 ///   109 bit 0       bMuteOff (the stock host's name): the request to release the analogue
 ///                   mute. The firmware has no request to close it. The controller releases it
@@ -125,7 +126,10 @@ pub const lights_len = 52;
 pub const erp_frame_len = 116;
 pub const standby_light_at = 104;
 pub const light_level_at = 105;
-pub const light_level: u8 = 0x80;
+/// The state call's level (`ErpState.light_level`) is the frame's 0 to 3 and one more: 0 there
+/// is "not given", which is stock's.
+pub const light_level_stock: u8 = 3;
+pub const light_level_most: u8 = 4;
 pub const mute_off_at = 109;
 /// The last frame, which stock sends at its power-off and after which the controller closes
 /// the mute and removes the supply 310 ms later: zeros but bMuteOff (1) and the power-down
@@ -152,11 +156,16 @@ pub const ErpState = extern struct {
     mute_off: u8,
     /// 1: the standby light is lit
     standby_light: u8,
-    reserved: [2]u8,
+    /// byte 105 bits 7 and 6, the lights' level: 1 to 4 for 0 to 3; 0: not given, as 3. What the
+    /// driver holds, and a read returns, is never 0
+    light_level: u8,
+    /// zero
+    reserved: u8,
 
     /// Unheld: the state the driver holds by itself, from binding and whenever no program
-    /// holds the node open for writing. The mute's release not requested, every light dark.
-    pub const unheld: ErpState = .{ .lights = .{ lights_dark, lights_dark }, .mute_off = 0, .standby_light = 0, .reserved = .{ 0, 0 } };
+    /// holds the node open for writing. The mute's release not requested, every light dark,
+    /// their level stock's.
+    pub const unheld: ErpState = .{ .lights = .{ lights_dark, lights_dark }, .mute_off = 0, .standby_light = 0, .light_level = light_level_stock, .reserved = 0 };
 };
 
 /// The analogue mute as the power controller's firmware times it (power-controller.md, "The
@@ -256,7 +265,7 @@ pub fn erpFrame(state: *const ErpState, out: *[erp_frame_len]u8) void {
     @memcpy(out[0..lights_len], &state.lights[0]);
     @memcpy(out[lights_len..][0..lights_len], &state.lights[1]);
     out[standby_light_at] = @intFromBool(state.standby_light != 0);
-    out[light_level_at] = light_level;
+    out[light_level_at] = (state.light_level - 1) << 6;
     out[mute_off_at] = @intFromBool(state.mute_off != 0);
     const c = crc16(out[0 .. erp_frame_len - 4]);
     out[erp_frame_len - 4] = @truncate(c >> 8);
@@ -634,7 +643,8 @@ pub const Link = struct {
         l.state = state;
         l.state.mute_off = @intFromBool(state.mute_off != 0);
         l.state.standby_light = @intFromBool(state.standby_light != 0);
-        l.state.reserved = .{ 0, 0 };
+        if (state.light_level == 0) l.state.light_level = light_level_stock;
+        l.state.reserved = 0;
         l.state_sent_ns = null;
         erpFrame(&l.state, l.tx[0..erp_frame_len]);
         l.written = true;
@@ -1110,10 +1120,10 @@ export fn mculink_link_mute_start(index: u32, warm: bool, released: bool, before
 }
 
 /// The program's state call on the power controller: 0, or -EINVAL if this is another kind
-/// or a reserved byte is not zero.
+/// or a field is out of range.
 export fn mculink_link_erp_set(index: u32, state: *const ErpState, now: u64) c_int {
     const l = slot(index) orelse return -EINVAL;
-    if (state.mute_off > 1 or state.standby_light > 1 or state.reserved[0] != 0 or state.reserved[1] != 0) return -EINVAL;
+    if (state.mute_off > 1 or state.standby_light > 1 or state.light_level > light_level_most or state.reserved != 0) return -EINVAL;
     return if (l.erpSet(state, now)) 0 else -EINVAL;
 }
 
@@ -1699,6 +1709,37 @@ test "the mute call: up is stock's settled frame byte for byte, down the startin
     m.released(ms);
     try testing.expectEqual(Link.Step{ .transfer = 96 }, m.step(2 * ms, true, &tx));
     try expectOnWire(&m, &frame, tx[0..96]);
+}
+
+test "the lights' level: 1 to 4 are the frame's 0 to 3, 0 is stock's and reads 3; the mute call leaves it; the last writer's close gives stock's back; past 4 is refused" {
+    var tx: [max_frame]u8 = undefined;
+    _ = mculink_link_add(0, &erp, 0);
+    defer mculink_link_remove(0);
+    const l = slot(0).?;
+    var got: ErpState = undefined;
+    for ([_][3]u8{ .{ 1, 0x00, 1 }, .{ 2, 0x40, 2 }, .{ 4, 0xc0, 4 }, .{ 3, 0x80, 3 }, .{ 0, 0x80, 3 }, .{ 2, 0x40, 2 } }) |c| {
+        var s = ErpState.unheld;
+        s.light_level = c[0];
+        try testing.expectEqual(@as(c_int, 0), mculink_link_erp_set(0, &s, 0));
+        _ = l.step(0, false, &tx);
+        try testing.expectEqual(c[1], tx[light_level_at]);
+        try testing.expect(checkPasses(tx[0..116], 112));
+        try testing.expectEqual(@as(c_int, 0), mculink_link_erp_get(0, &got));
+        try testing.expectEqual(c[2], got.light_level);
+    }
+    _ = mculink_link_mute(0, true, 0);
+    _ = l.step(0, false, &tx);
+    try testing.expectEqual(@as(u8, 0x40), tx[light_level_at]);
+    got.light_level = 5;
+    try testing.expectEqual(@as(c_int, -EINVAL), mculink_link_erp_set(0, &got, 0));
+    got.light_level = 4;
+    got.reserved = 1;
+    try testing.expectEqual(@as(c_int, -EINVAL), mculink_link_erp_set(0, &got, 0));
+    mculink_link_released(0, 0);
+    _ = l.step(0, false, &tx);
+    try testing.expectEqual(@as(u8, 0x80), tx[light_level_at]);
+    _ = mculink_link_erp_get(0, &got);
+    try testing.expectEqual(light_level_stock, got.light_level);
 }
 
 test "the mixer's standby request: the last written frame with byte 0 bit 7 and its check again, or stock's byte 0 on zeros; prepared read from the reply; no other kind" {

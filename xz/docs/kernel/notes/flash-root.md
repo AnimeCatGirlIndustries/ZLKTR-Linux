@@ -215,7 +215,6 @@ the FIT: today's release zImage is 2.4 MB.
   xz-uboot names the partitions by offset and declared bytes).
 - The command line: the UBI attach, the root, `init=` in place of `rdinit=` for the release tree
   (a seam with zlktr-xz's supervisor: its plan words and its being init on a mounted root).
-- UBI's bad-block reserve stated (`kernel.ubi-reserve`).
 - The emulator first: emu's NAND model runs UBI; the utility image attaches the `ubi` partition at boot, and `nand.fault-ubi-bad` ([emu-cases.md](emu-cases.md)) shows UBI marking a failing block bad and keeping the data.
 
 ## Who writes what

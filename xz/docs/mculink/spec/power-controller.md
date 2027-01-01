@@ -37,7 +37,7 @@ Offsets are this driver's wire order, decimal, from 0.
 | 0 to 51 | deck 1's lights | 0 to 47: 48 levels, one a light (the pads and the grid of lights); 48: not read; 49: eight on/off flags, lights on the deck's two scanned lines; 50: not read; 51 bit 0: one more such light. Every one drives a light and nothing else | FW; SM (the nets); HOST (the two blocks) |
 | 52 to 103 | deck 2's lights | the same | FW |
 | 104 bit 0 | the standby light (the light of the second key, shared with REC) | the pin is driven to the bit's inverse; which value lights it: 1, by the firmware lighting it with the pin low in standby | FW; the sense INF |
-| 105 bits 7 and 6 | a level for the lights (`light_level` in the driver) | stock sends `80` in every running frame | FW; TR |
+| 105 bits 7 and 6 | a level for the lights, 0 to 3 (the state call's `light_level`, one more there) | stock sends `80` in every running frame | FW; TR |
 | 106, 107 | not read | | FW |
 | 108 | a mode for the controller's request and write lines (`ERP_REQ`, `ERP_WRITE`, `ERP_PNL_WRITE`) | 0 as stock runs: the request line low. 3: the request line copies `ERP_CONT`. 4: the request line high. 5: the two write lines copy `ERP_CONT`, the request line low. 1 and 2 set a state of the controller's own (not read further), the request line low. Any other value acts as 0. The stock host's factory port tests of these lines fit it (INF) | FW |
 | 109 bit 0 | `bMuteOff` (the stock host's name; `mute_off` in the driver): the request to release the analogue mute | 1: requested. Read only when the byte changes | FW; HOST |
@@ -121,7 +121,7 @@ it can do to the sound is the main supply and the resets.
 
 | The driver | Because |
 |---|---|
-| Composes the frame from fields (`ErpState` in `link.zig`): the two light blocks, the standby light, the release request (`mute_off`); `light_level` (105) = `80`; 108, 110, 111 zero | the fields above; stock's values for what it never varies |
+| Composes the frame from fields (`ErpState` in `link.zig`): the two light blocks, the standby light, the release request (`mute_off`); the lights' level (105 bits 7 and 6; `80`, level 2, when none is given); 108, 110, 111 zero | the fields above; stock's values for what it never varies |
 | Takes no written frame on this node (`EOPNOTSUPP`, whatever its length) | bytes 110 and 111 |
 | Unheld (from binding; whenever no file is open for writing): an accepted frame, the release not requested, the lights dark as stock sends them | zeros are dropped, so they said nothing; a controller still muted stays muted, and a program that died leaves nothing asked |
 | Held: its holder's fields | |

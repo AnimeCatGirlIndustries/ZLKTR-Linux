@@ -28,17 +28,18 @@ DARK = (bytes(3) + b"\x01") * 12 + bytes(4)
 MUTE_OFF_AT, STANDBY_LIGHT_AT, LEVEL_AT = 109, 104, 105
 
 
-def compose(left, right, mute_off, standby_light):
+def compose(left, right, mute_off, standby_light, level=2):
     """The power controller's frame from its fields (the mculink spec, "The power controller's
     protocol")."""
     f = bytearray(116)
     f[0:52], f[52:104] = left, right
-    f[STANDBY_LIGHT_AT], f[LEVEL_AT], f[MUTE_OFF_AT] = standby_light, 0x80, mute_off
+    f[STANDBY_LIGHT_AT], f[LEVEL_AT], f[MUTE_OFF_AT] = standby_light, level << 6, mute_off
     return stamp(bytes(f))
 
 
-def state_hex(left, right, mute_off, standby_light, reserved=b"\0\0"):
-    return (left + right + bytes([mute_off, standby_light]) + reserved).hex()
+def state_hex(left, right, mute_off, standby_light, level=3, reserved=0):
+    """The state call's argument: its level is the frame's and one more, 0 for not given, which reads 3."""
+    return (left + right + bytes([mute_off, standby_light, level, reserved])).hex()
 
 
 def muted(frame):
@@ -199,8 +200,9 @@ def power_outputs(ctx):
 @case("power.state")
 def power_state(ctx):
     """The state call composes the frame from its fields: the lights where they belong, the
-    standby light, the mute's request, stock's level; stock's wound-down frame is the dark
-    lights with the request; a reserved byte or a value out of range is refused."""
+    standby light, the mute's request, the lights' level (none given: stock's); stock's
+    wound-down frame is the dark lights with the request; a reserved byte or a value out of
+    range is refused."""
     m = ctx.m
     f = frames(ctx)
     wire = facts(ctx)["erp"]["wire"]
@@ -208,26 +210,26 @@ def power_state(ctx):
     ctx.m.passes(0.2)
     m.drain()
     left, right = bytes(range(1, 53)), bytes(range(101, 153))
-    bg = Background(ctx, f"(exec 3>/dev/mcu-erp; xzt erp /dev/mcu-erp w {state_hex(left, right, 0, 1)}; sleep 0.3; "
-                         f"xzt erp /dev/mcu-erp r get; xzt erp /dev/mcu-erp w {state_hex(DARK, DARK, 1, 0)}; sleep 0.3; "
+    bg = Background(ctx, f"(exec 3>/dev/mcu-erp; xzt erp /dev/mcu-erp w {state_hex(left, right, 0, 1, 2)}; sleep 0.3; "
+                         f"xzt erp /dev/mcu-erp r get; xzt erp /dev/mcu-erp w {state_hex(DARK, DARK, 1, 0, 0)}; sleep 0.3; "
                          f"xzt mute /dev/mcu-erp w down; xzt erp /dev/mcu-erp r get)")
     own = m.recv("erp", wire)
     wound = m.recv("erp", wire)
     down = m.recv("erp", wire)
     _, out = bg.join()
     lines = out.split()
-    refusals = [m.out(f"xzt erp /dev/mcu-erp w {state_hex(DARK, DARK, 2, 0)}"), m.out(f"xzt erp /dev/mcu-erp w {state_hex(DARK, DARK, 0, 0, bytes([0, 1]))}"),
+    refusals = [m.out(f"xzt erp /dev/mcu-erp w {state_hex(DARK, DARK, 2, 0)}"), m.out(f"xzt erp /dev/mcu-erp w {state_hex(DARK, DARK, 0, 0, reserved=1)}"), m.out(f"xzt erp /dev/mcu-erp w {state_hex(DARK, DARK, 0, 0, 5)}"),
                 m.out(f"xzt erp /dev/mcu-erp r {state_hex(DARK, DARK, 0, 0)}"), m.out(f"xzt erp /dev/mcu-panel-update w {state_hex(DARK, DARK, 0, 0)}")]
     rebind(ctx, "erp")
     m.drain()
     at_rest(ctx)
     # after the program's own state, the mute call moves the mute's field alone
-    ok = own == compose(left, right, 0, 1) and wound == f["stock_wound_down"] and down == compose(DARK, DARK, 0, 0) \
-        and len(lines) >= 5 and lines[1] == state_hex(left, right, 0, 1) and lines[-1] == state_hex(DARK, DARK, 0, 0) \
-        and refusals == ["EINVAL", "EINVAL", "EBADF", "ENOTTY"]
-    return ok, (f"lights, the standby light, no request: composed as the spec says {own == compose(left, right, 0, 1)}; dark lights with the request "
-                f"is stock's wound-down frame {wound == f['stock_wound_down']}; read back {len(lines) >= 2 and lines[1] == state_hex(left, right, 0, 1)}; "
-                f"mute_off 2, a reserved byte, read-only, the panel's node: {refusals}")
+    ok = own == compose(left, right, 0, 1, 1) and wound == f["stock_wound_down"] and down == compose(DARK, DARK, 0, 0) \
+        and len(lines) >= 5 and lines[1] == state_hex(left, right, 0, 1, 2) and lines[-1] == state_hex(DARK, DARK, 0, 0) \
+        and refusals == ["EINVAL", "EINVAL", "EINVAL", "EBADF", "ENOTTY"]
+    return ok, (f"lights, the standby light, level 1 of 0 to 3, no request: composed as the spec says {own == compose(left, right, 0, 1, 1)}; dark lights with the request "
+                f"is stock's wound-down frame {wound == f['stock_wound_down']}; read back {len(lines) >= 2 and lines[1] == state_hex(left, right, 0, 1, 2)}; "
+                f"mute_off 2, a reserved byte, level 5, read-only, the panel's node: {refusals}")
 
 
 @case("power.node-closed")

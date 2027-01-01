@@ -116,7 +116,7 @@ On `/dev/mcu-erp`; the frame is the driver's.
 |---|---|
 | `MCULINK_IOC_MUTE` `_IOW(0xd8, 1, int)` | 1 up, 0 down; returns at once |
 | `MCULINK_IOC_MUTE_STATE` `_IOR(0xd8, 2, int)` | bit 0: what was asked; bit 1: a transfer has carried it |
-| `MCULINK_IOC_ERP_SET` `_IOW(0xd8, 3, struct)` | every field at once: `u8 lights[2][52]; u8 mute_off; u8 standby_light; u8 reserved[2]` (`mute_off` was `unmute`, the layout the same) |
+| `MCULINK_IOC_ERP_SET` `_IOW(0xd8, 3, struct)` | every field at once: `u8 lights[2][52]; u8 mute_off; u8 standby_light; u8 light_level; u8 reserved` (`mute_off` was `unmute`, the layout the same) |
 | `MCULINK_IOC_ERP_GET` `_IOR(0xd8, 4, struct)` | the fields as they stand |
 | `MCULINK_IOC_MUTE_WAIT` `_IOW(0xd8, 5, int)` | as the first, returning when a transfer has carried it; for a caller that is leaving. `ETIMEDOUT` if the link carried nothing for 500 ms, `EINTR` |
 | `poll` | writable again once the state last set has gone out on the wire; on every node, once the frame last written has |

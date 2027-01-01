@@ -156,7 +156,8 @@ struct mculink_erp_state {
 	__u8 lights[2][52];	/* the two decks' light blocks, sent bytes 0 to 51 and 52 to 103 */
 	__u8 mute_off;		/* byte 109 bit 0, bMuteOff. 1: the analogue mute's release is requested */
 	__u8 standby_light;	/* 1: the standby light is lit */
-	__u8 reserved[2];	/* zero */
+	__u8 light_level;	/* byte 105 bits 7 and 6: 1 to 4 for 0 to 3; 0: as 3, stock's. Reads 1 to 4 */
+	__u8 reserved;		/* zero */
 };
 
 /* link.zig */
@@ -332,10 +333,10 @@ static void mculink_mute_taken(struct mculink_dev *d)
 }
 
 /*
- * The power controller's mute opened, by its firmware's timing: the waiting mute call with
- * 2 are woken. Checked on every transfer of the power controller, which is polled every 2 ms
- * from binding to the power-off whether its transfers work or not: the opening is seen within
- * one period of its time, with no timer of its own.
+ * The power controller's mute opened, by its firmware's timing: the callers of the waiting
+ * mute call with 2 are woken. Checked on every transfer of the power controller, which is
+ * polled every 2 ms from binding to the power-off whether its transfers work or not: the
+ * opening is seen within one period of its time, with no timer of its own.
  */
 static void mculink_mute_opened(struct mculink_dev *d)
 {
