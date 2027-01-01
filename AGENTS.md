@@ -20,8 +20,8 @@ of commits. Retire superseded code, configuration and instructions together.
 
 ## Resources only one holder can have
 
-Leases are zlktr-services' (the umbrella's `zlktr-services/AGENTS.md`, "Resources only one
-holder can have"). `XS=../zlktr-services/.venv/bin/xs` from this submodule's root, called directly, with
+Leases are zlktr-services' (the umbrella's `zlktr-services/AGENTS.md`, "Leases and live
+installations"). `XS=../zlktr-services/.venv/bin/xs` from this submodule's root, called directly, with
 `ZLKTR_HOLDER` set to the session's own name.
 
 | Resource | Lease | Covers |
@@ -43,8 +43,8 @@ on-unit line, that `xs lease status unit` still names its holder, and stops if i
 lease released or lost in the middle of a script must not let its remaining lines run on
 another holder's unit.
 
-A lease is not a permission. Obtain explicit direction for everything in the unit's row above, any write to
-its storage or boot environment and any load among them, and for anything lasting on a router.
+A lease is not a permission. Obtain explicit direction for everything in the unit's row above and
+what is named there as not reading, any write to its storage or boot environment and any load among them, and for anything lasting on a router.
 
 ## Consumers
 
