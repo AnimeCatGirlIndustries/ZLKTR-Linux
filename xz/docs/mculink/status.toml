@@ -200,7 +200,7 @@ estimate = 1
 
 [[task]]
 id = "mculink.light-level"
-title = "Asked by the interface audit (zlktr-xz, the surface spec, 2026-12-24); specified as row 4 of the spec's table of proposed changes and waiting for its consumers' agreement (the owner's rule of 2026-12-25): a level for the decks' lights in the power controller's state call, 0 to 3 in frame byte 105 bits 7 and 6, which the driver fixes at 0x80 (light_level in link.zig), so that a program can dim them; the default today's value. By the firmware (2027-01-01) it is the sixteen key lights' level alone, about half at 0 and 1 and full at 2 and 3, so the call needs two values, not four; the owner reviews it before it is built"
+title = "Asked by the interface audit (zlktr-xz, the surface spec, 2026-12-24); specified as row 4 of the spec's table of proposed changes and waiting for its consumers' agreement (the owner's rule of 2026-12-25): a level for the decks' key lights in the power controller's state call, 0 to 3 in frame byte 105 bits 7 and 6, which the driver fixes at 0x80 (light_level in link.zig), so that a program can dim them; the default today's value. By the firmware (2027-01-01) it is the sixteen key lights' level alone, about half at 0 and 1 and full at 2 and 3, so the call needs two values, not four; the owner reviews it before it is built"
 state = "todo"
 phase = "bring-up"
 estimate = 1

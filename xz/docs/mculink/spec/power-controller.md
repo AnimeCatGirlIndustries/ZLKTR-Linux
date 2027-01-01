@@ -14,7 +14,7 @@ Where each statement comes from is marked:
 | SM | the service manual: RRV4698 p. 20 (the start and fault charts), RRV4699 (schematics) |
 | FW, executed | the firmware run in a harness, its own code against a model of the chip's peripherals, by the kernel position from 2026-12-05; its scenarios named where used. Times in its model are within about 5 % |
 | TR | a trace or a sitting on the unit, named where used |
-| HOST | zlktr-xz's static review of the stock host program (2026-11-24) |
+| HOST | zlktr-xz's static reviews of the stock host program (2026-11-24; the lights and keys, 2027-01-01) |
 | INF | inferred; the reason is given |
 | NK | not known |
 
@@ -38,16 +38,16 @@ Offsets are this driver's wire order, decimal, from 0.
 | 0 to 51 | deck 1's lights | 0 to 47: twelve lights of four bytes; 49: eight key lights, a bit each; 51 bit 0: the USB1 STOP light ([the lights](#the-lights)); 48, 50: not read. Every one drives a light and nothing else | FW; FW-L; SM (the nets); HOST (the two blocks) |
 | 52 to 103 | deck 2's lights | the same; 103 bit 0: the USB2 STOP light | FW; FW-L |
 | 104 bit 0 | the standby light (the light of the second key, shared with REC) | the pin is driven to the bit's inverse; 1 lights it. Taken only when the byte differs from the last one applied, and the controller leaves that at 1 with the light off when its own first 7 s end and when it leaves mode 1 or 2 (byte 108): a 1 sent then lights nothing until a 0 has been sent | FW; FW-L; SM (the light's transistor) |
-| 105 bits 7 and 6 | the key lights' level (`light_level` in the driver): the eight of byte 49 and the eight of byte 101, and nothing else | two levels: 0 and 1 light them in 11 scans of 21, about half; 2 and 3 in every scan. Stock sends `80` in every running frame; the controller's own first value is 3 | FW-L; TR |
+| 105 bits 7 and 6 | the key lights' level (`light_level` in the driver): the eight of byte 49 and the eight of byte 101, and nothing else | two levels: 0 and 1 light them in 11 scans of 21, about half; 2 and 3 in every scan. The stock host sends its user's brightness setting, 1 to 4, less one: `80` in the traced starts. The controller's own first value is 3 | FW-L; HOST; TR |
 | 106, 107 | not read | | FW |
 | 108 | a mode for the controller's request and write lines (`ERP_REQ`, `ERP_WRITE`, `ERP_PNL_WRITE`) | 0 as stock runs: the request line low. 3: the request line copies `ERP_CONT`. 4: the request line high. 5: the two write lines copy `ERP_CONT`, the request line low. 1: every light off; 2: every light on; the controller writes them again at every tick while the value holds, over whatever the frame says, and when it is left shows its own idle lights until the next frame; the request line low. Any other value acts as 0. The stock host's factory port tests of these lines fit it (INF) | FW; 1 and 2 FW-L |
 | 109 bit 0 | `bMuteOff` (the stock host's name; `mute_off` in the driver): the request to release the analogue mute | 1: requested. Read only when the byte changes | FW; HOST |
 | 110 | `55`: the controller blanks its lights and enters its firmware update | never sent by this driver | FW |
 | 111 | the standby request (the stock host's name; its `goStandby` path; `power_down` in the driver): `53`: power down. Any other value but 0 is latched and makes the controller deaf to a later `53` from the SoC until its next power-down by the switch or a fault | never sent but in the last frame | FW; TR (the last frame) |
 
-Light data (0 to 103) is ignored for the first 7 s after the controller starts the machine,
-during which it lights everything itself, and while a switch-off is waiting, but for the two
-USB STOP lights (51 and 103 bit 0), which are still taken then. FW; FW-L.
+Light data (0 to 105) is ignored for the first 7 s after the controller starts the machine,
+during which it lights everything itself. It is ignored too while a switch-off is waiting,
+except the two USB STOP lights (51 and 103 bit 0), which are taken in that wait. FW; FW-L.
 
 The frames stock sends, against these fields (TR: stock's cold start of
 2026-11-24, read again on 2026-12-05): its first transfer, 10.89 s after its kernel starts, is 36 bytes
@@ -55,8 +55,8 @@ of zeros; from 11.00 s every frame passes its check and already carries byte 109
 the settled lights, 105 = `80`; the one thing that moves afterwards is byte 51 bit 0, on and
 off every quarter second until 17.08 s, then on. So stock asks for the release in its first
 frame and the controller times it. Stock's frame after the switch goes off has the lights
-dark (each of the twelve at colour 0 with its dim flag 1, no key light) and 109 still `01`; its last frame is zeros but
-109 = `01` and 111 = `53`.
+dark (each of the twelve at colour 0 with its dim flag 1, no key light) and 109 still `01`; its
+last frame is zeros but 109 = `01` and 111 = `53`.
 
 ### The lights
 
@@ -71,7 +71,9 @@ Bytes 0 to 47, four to a light: red, green, blue, and a dim flag (any value but 
 
 A level above full is full. Levels are copied from every accepted frame and shown from the next
 turn of the controller's own cycle, about 11 ms, so one that stands for less can go unseen.
-The dim flag lowers the light as a whole; that it leaves a pad's blue as it is, is INF.
+The dim flag lowers red and green, and the blue of the pad mode keys; that it leaves a pad's blue
+as it is, is INF. Which line is red, green or blue was traced on the sheet for one group of
+eight, and the rest follow by their resistors (INF); the stock host orders them the same (HOST).
 
 | Bit of byte 49 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|---|
@@ -96,7 +98,7 @@ panel: it then takes nothing from any frame, byte 111 included.
 | 7, 19 | pads 1 to 8, bit 0 first: down above 838 of 1,023, up below 155. No velocity is sent | FW-L; HOST |
 | 8 to 11, 20 to 23 | the other keys ([the keys](#the-keys)) | FW-L; SM; HOST |
 | 24 bit 0 | the second key (REC, standby and wake), pressed: told after two ticks, about 0.25 ms; its release after about 20 ms | FW-L; HOST (a key event) |
-| 25 bit 0 | TRACK MARK | FW-L; HOST |
+| 25 bit 0 | TRACK MARK | FW-L; SM; HOST |
 | 26 | 0 | FW |
 | 27 bit 0 | the power switch: 1 on | FW; TR |
 | 28 to 29 | `01 00` | FW |
@@ -107,7 +109,8 @@ No byte reports the mute, the main supply, a fault or the controller's state. FW
 
 ### The keys
 
-FW-L, SM and HOST agree on each. Deck 2's are 12 bytes on. 1 is pressed: told after two scans,
+FW-L, SM and HOST agree on each (for SEARCH, TRACK and SHIFT the sheet of their own board: the deck
+board's notes on them differ). Deck 2's are 12 bytes on. 1 is pressed: told after two scans,
 1 to 2 ms; a release after 21, about 20 ms.
 
 | Byte | Bit 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
@@ -156,7 +159,7 @@ it can do to the sound is the main supply and the resets.
 
 | | | |
 |---|---|---|
-| The switch goes off while running | reply byte 27 goes to 0, the lights are blanked, and the controller waits 100 s for `53`; then powers down by itself. With no frame ever received it powers down at once | FW; TR: the unit stayed up 81 s and went down on the last frame at 93 s |
+| The switch goes off while running | reply byte 27 goes to 0, the lights are blanked but for the two USB STOP lights, which stay as the SoC has them (FW-L), and the controller waits 100 s for `53`; then powers down by itself. With no frame ever received it powers down at once | FW; TR: the unit stayed up 81 s and went down on the last frame at 93 s |
 | The switch goes back on during that wait | the controller gives itself the power-down 3 to 4 ms after the switch goes on, whatever the SoC is doing: the mute low at 8 ms, the supply off and the SoC's and the panel's resets held at 318 ms, the supply back at 1.33 s, the resets released at 1.67 s; the machine runs again muted, from a hard reset with nothing unmounted. An off of 11 ms is enough: there is no debounce beyond the input scan | FW, executed (scenarios `c7_back` and `c7_flick`). Not tried on the unit |
 | `53` with the switch on | obeyed all the same: the machine powers down into standby with the standby light lit, and starts again on the second key, pressed alone (the controller reads no other key in standby), or the switch off and on. This is the machine's standby: zlktr-xz's program asks it through the kernel's power-off | FW; FW, executed (`c5_on`: the supply off 318 ms after the frame, on again 10 ms after the key, the resets released 335 ms after that); TR (2026-12-20: the kernel's power-off with the switch on, the unit silent on the network after the last frame, and a cold start on the second key, the loader's mark 8.25 s before the kernel's clock) |
 | The second key while running | reported in reply byte 24; the controller does nothing of its own | FW |
@@ -165,7 +168,7 @@ it can do to the sound is the main supply and the resets.
 
 | The driver | Because |
 |---|---|
-| Composes the frame from fields (`ErpState` in `link.zig`): the two light blocks, the standby light, the release request (`mute_off`); `light_level` (105) = `80`; 108, 110, 111 zero | the fields above; stock's values for what it never varies |
+| Composes the frame from fields (`ErpState` in `link.zig`): the two light blocks, the standby light, the release request (`mute_off`); `light_level` (105) = `80`; 108, 110, 111 zero | the fields above; 105 full, as in stock's traced starts; stock's values for what it never varies |
 | Takes no written frame on this node (`EOPNOTSUPP`, whatever its length) | bytes 110 and 111 |
 | Unheld (from binding; whenever no file is open for writing): an accepted frame, the release not requested, the lights dark as stock sends them | zeros are dropped, so they said nothing; a controller still muted stays muted, and a program that died leaves nothing asked |
 | Held: its holder's fields | |
