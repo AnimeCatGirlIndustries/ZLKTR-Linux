@@ -13,6 +13,7 @@
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 
@@ -320,6 +321,16 @@ static void imx_audmux_remove(struct platform_device *pdev)
 		audmux_debugfs_remove();
 }
 
+/*
+ * A warm reset puts the ports back to their defaults, some of them outputs, and leaves the
+ * pads' muxing as it is: pads still on a port then drive whatever is on the lines, clocks
+ * included, until the next probe. The "init" state, if a board has one, takes them off.
+ */
+static void imx_audmux_shutdown(struct platform_device *pdev)
+{
+	pinctrl_pm_select_init_state(&pdev->dev);
+}
+
 static int imx_audmux_suspend(struct device *dev)
 {
 	int i;
@@ -355,6 +366,7 @@ static const struct dev_pm_ops imx_audmux_pm = {
 static struct platform_driver imx_audmux_driver = {
 	.probe		= imx_audmux_probe,
 	.remove		= imx_audmux_remove,
+	.shutdown	= imx_audmux_shutdown,
 	.driver	= {
 		.name	= DRIVER_NAME,
 		.pm = pm_sleep_ptr(&imx_audmux_pm),
