@@ -28,14 +28,15 @@ pace-run.sh OUT SECONDS LABEL=PERIOD_US ...
     made-up inputs, and it has not been run on a machine.
 
 mux US COUNT GAP_MS data|clocks|both
+    The utility kernel only (/dev/mem), and under the unit's lease.
     Puts the audio mux's port 3 at its reset values for US microseconds, COUNT times, and back (through /dev/mem):
     what the links' lines do in a warm restart while the pads are left on them. "data" puts samples of up to full
     scale on the DSP's input. It sounds at the outputs: levels down. With xzt listen on /dev/snd/pcmC0D1c beside it.
 
 idle SECONDS
-    Each fall and rise of the mixer's idle flag (its reply's byte 0 bit 3), from /dev/mcu-mixer, the deck program
-    held. A pulse that lights a meter holds it down for 2.000 s.
+    When the mixer's idle flag (its reply's byte 0 bit 3) was down, lows less than 0.3 s apart as one, from
+    /dev/mcu-mixer: the deck program held, under the unit's lease. A pulse that lights a meter holds it down for 2.000 s.
 
 start-pulse.py FILE LABEL
-    On the host, on a copy of /sys/kernel/debug/mculink/mixer.first: whether the idle flag was down in a start, and
+    On the host (uv run --project xz python xz/tests/probes/start-pulse.py), on a copy of /sys/kernel/debug/mculink/mixer.first: whether the idle flag was down in a start, and
     until when; 2.000 s before that end is when the pulse was. A start without it may still have had one.
