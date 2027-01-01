@@ -2,7 +2,7 @@
 """The machine's store of kernel commits: one bare repository beside the store of builds
 (`kernel-source.git` in the build directory), each held commit under a ref of its own name
 (`refs/commits/<commit>`), taken at depth 1. A worktree's checkout is made from it (the
-umbrella's tools/kernel-checkout) and may be sparse and without blobs, so what needs a whole
+umbrella's tools/kernel-checkout), sparse and borrowing its objects, so what needs a whole
 tree reads it here: a build's source archive, a built commit's files for the emulator cases.
 
 One writer at a time, by a lock directory beside it; the others wait. It is published, not
@@ -86,8 +86,8 @@ def writing():
 def hold(commit, checkout):
     """Have `commit` (a whole id) in the store, taking it from `checkout`, else from the
     repository it pushes to, when it is not there yet: a commit need not be pushed to be built.
-    A checkout without blobs can give it because the store already holds the commit it was
-    made from; when it cannot, git refuses the transfer and nothing is kept."""
+    A checkout that borrows the store's objects can give it while the store holds the commit it
+    was made from; when it cannot, git refuses the transfer and nothing is kept."""
     if not COMMIT.fullmatch(commit):
         raise store.Refused(f'{commit} is not a whole commit id')
     if held(commit):
@@ -101,8 +101,8 @@ def hold(commit, checkout):
             new = path().with_name(path().name + '.new')
             shutil.rmtree(new, ignore_errors=True)
             made = [subprocess.run(['git', 'init', '-q', '--bare', str(new)], capture_output=True, text=True)]
-            for name in ('uploadpack.allowFilter', 'uploadpack.allowAnySHA1InWant'):
-                made.append(subprocess.run(['git', '--git-dir', str(new), 'config', name, 'true'], capture_output=True, text=True))
+            # checkouts borrow its objects, and it cannot know which: none is ever pruned
+            made.append(subprocess.run(['git', '--git-dir', str(new), 'config', 'gc.pruneExpire', 'never'], capture_output=True, text=True))
             if any(step.returncode for step in made):
                 raise store.Refused(f'the store of kernel commits could not be made at {path()}: '
                                     f'{" ".join(step.stderr.strip() for step in made)[-300:]}')
@@ -120,7 +120,7 @@ def hold(commit, checkout):
                 return
             said.append(f'{place}: {done.stderr.strip()[-400:]}')
         raise store.Refused(f'the store of kernel commits does not hold {commit} and could not take it ({"; ".join(said)}). A checkout '
-                            f'without blobs gives a commit only when the store holds the commit it was made from; if that one is '
+                            f'made from the store gives a commit only while the store holds the commit it was made from; if that one is '
                             f'gone from the store, push the commit and build again')
 
 

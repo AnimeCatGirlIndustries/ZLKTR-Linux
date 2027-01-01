@@ -42,17 +42,17 @@ def clone(published, path):
 
 
 def sparse(published, path, commit):
-    """A checkout as tools/kernel-checkout makes it: from the store, sparse, without blobs."""
+    """A checkout as tools/kernel-checkout makes it: from the store, sparse, borrowing its objects."""
     path.mkdir()
     git(path, 'init', '-q')
     git(path, 'remote', 'add', 'origin', str(source.path()))
     git(path, 'remote', 'set-url', '--push', 'origin', str(published))
-    git(path, 'config', 'remote.origin.promisor', 'true')
-    git(path, 'config', 'remote.origin.partialclonefilter', 'blob:none')
+    (path / '.git/objects/info/alternates').write_text(f'{source.path()}/objects\n')
+    git(path, 'config', 'core.alternateRefsPrefixes', 'refs/none/')
     git(path, 'sparse-checkout', 'set', '--no-cone', '/*', '!/*/', '/xz/', '/drivers/misc/mculink/')
-    git(path, 'fetch', '-q', '--depth', '1', '--filter=blob:none', 'origin', commit)
+    git(path, 'fetch', '-q', '--depth', '1', 'origin', f'+refs/commits/{commit}:refs/remotes/origin/commits/{commit}')
     git(path, 'checkout', '-q', '--detach', commit)
-    assert any(line.startswith('?') for line in git(path, 'rev-list', '--objects', '--missing=print', 'HEAD').splitlines())
+    assert git(path, 'count-objects').startswith('0 objects')
     return path
 
 
@@ -206,7 +206,7 @@ def test_a_full_checkouts_build_also_puts_its_commit_in_the_store(published, tmp
     assert source.show(commit, 'drivers/misc/mculink/dev.c') == b'/* native */\n'
 
 
-def test_a_checkout_without_blobs_whose_base_the_store_lacks_is_refused_and_nothing_kept(published, tmp_path):
+def test_a_borrowing_checkout_whose_base_the_store_lacks_is_refused_and_nothing_kept(published, tmp_path):
     base = git(published, 'rev-parse', 'HEAD')
     source.hold(base, published)
     checkout = sparse(published, tmp_path / 'task', base)
