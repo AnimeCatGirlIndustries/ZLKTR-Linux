@@ -186,7 +186,7 @@ estimate = 1
 
 [[task]]
 id = "kernel.backlight"
-title = "The backlight's levels as the schematic gives them: the PWM is the LED driver's current trim, so the light falls as the duty rises, and the tree's levels rise with the light (kernel spec, The backlight; the emulator case backlight.levels holds the registers). Seen on the unit by the owner's eye, 2026-12-05: the light rising with the level at stock's six settings (levels 10, 20, 42, 89, 159, 248), each step taking while lit; and from off (level 0 for 3 s) the light back at once at the level asked, at 89 and at 248, with no flicker, so the enable line's single rising edge starts the LED driver and stock's pulse (high 2 ms, low 50 ms, high) is not needed. The step from 159 to 200 that left the panel dimmer on 2026-11-20 was, with the table the other way up, a rise of duty from 64 % to 81 %"
+title = "The backlight's levels as the schematic gives them: the PWM is the LED driver's current trim, so the light falls as the duty rises, and the tree's levels rise with the light (kernel spec, The backlight; the emulator case backlight.levels holds the registers). Seen on the unit by the owner's eye, 2026-12-05: the light rising with the level at stock's six settings (levels 10, 20, 42, 89, 159, 248 of the 248 the tree had then), each step taking while lit; and from off (level 0 for 3 s) the light back at once at the level asked, at 89 and at 248, with no flicker, so the enable line's single rising edge starts the LED driver and stock's pulse (high 2 ms, low 50 ms, high) is not needed. The step from 159 to 200 that left the panel dimmer on 2026-11-20 was, with the table the other way up, a rise of duty from 64 % to 81 %"
 state = "done"
 phase = "bring-up"
 needs = ["kernel.xz-dts"]
