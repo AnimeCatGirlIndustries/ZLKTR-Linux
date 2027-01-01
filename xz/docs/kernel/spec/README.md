@@ -282,7 +282,7 @@ only what a tree cannot know:
 | WDOG1 running, 60 s, started about 15 ms before entry (after the FIT is verified and the display is off) and not serviced by B again | `WATCHDOG_HANDLE_BOOT_ENABLED` keeps it alive until init opens it, for at most 30 s (`WATCHDOG_OPEN_TIMEOUT`); a boot that hangs before the supervisor's open is reset and comes back to the loader | xz-uboot `f16f9081` |
 | The ramoops region, 0x4d000000, 1 MiB, reserved (`no-map`) in B's control tree; B's check fails if its stack comes within 1 MiB of the region's end | the same range in `xz-recovery.dtsi`; `PSTORE_RAM` in the `recovery` variant. Both move together | xz-uboot `f16f9081` |
 | The LAN switch released from reset and its SoC port forced up over MDIO | none: the link is `fixed-link`, and the kernel does not talk to the switch | a kernel started by kexec relies on the loader that ran first |
-| The panel lit with B's picture at stock's luminance setting 3 (a duty of 64 %, `PWMSAR` 2,115 of 3,300: the duty of the tree's default level, 1,184 of 3,300), and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | shown on the unit (below): the installed loader (`386283b6`, both copies) leaves the panel lit and the node enabled. A loader that blanks the panel and stops the IPU before the jump, as an earlier build of xz-uboot's did, leaves nothing running, and the kernel starts the display as before |
+| The panel lit with B's picture at stock's luminance setting 3 (a duty of 64 %, `PWMSAR` 2,115 of 3,300: the duty of the tree's default level, 1,184 of 3,300, from a loader built with this tree, which xz-uboot's `reference/device-tree.json` records), and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | shown on the unit (below): the installed loader (`386283b6`, both copies) leaves the panel lit, by an earlier tree's figure, 846 of 1,320 at 50 kHz, and the node enabled. A loader that blanks the panel and stops the IPU before the jump, as an earlier build of xz-uboot's did, leaves nothing running, and the kernel starts the display as before |
 | `/chosen/u-boot,bootconf` | none; user space reads it | |
 | `/bootstage`: B's boot-stage records, below | none: no driver binds it, and it stays readable under `/proc/device-tree`. The kernel must not reset the SNVS low-power counter the records are joined to: `RTC_CLASS` is off, so no driver touches it | a clock driver (`kernel.cmdline`'s gap) has to keep the counter running |
 | `SRC_GPR10` bit 30 cleared early in B | the recovery trees' `reboot-mode` sets it for a named `secondary` restart | |
@@ -381,14 +381,15 @@ rise with the light. The same sheet prints stock's duty at each luminance settin
 |---|---|---|
 | 5 | 0 % | 3,300 |
 | 4 | 36 % | 2,116 |
-| 3: stock's default (`PWMSAR` 282 of 440 counts on its 22 MHz clock), and what loader B leaves (2,115 of 3,300 on the 66 MHz clock) | 64 % | 1,184, the tree's default |
+| 3: stock's default (`PWMSAR` 282 of 440 counts on its 22 MHz clock), and what loader B built with this tree leaves (2,115 of 3,300 on the 66 MHz clock) | 64 % | 1,184, the tree's default |
 | 2 | 83 % | 559 |
 | 1 | 92 % | 266 |
 | 0 | 96 % | 133 |
 | off | 100 % | 0: `pwm-backlight` stops the PWM and lowers `BL_EN` |
 
-At the default level the kernel writes the PWM's registers as B left them, 2,115 of 3,300 counts, so the
-hand-over changes nothing.
+After a loader B built with this tree, at the default level the kernel writes the PWM's registers as B left them, 2,115 of 3,300 counts, so the
+hand-over changes nothing. After one that sets 846 of 1,320 at 50 kHz, as the
+one on the unit does, the kernel changes the PWM's period as it takes the light over.
 The emulator case `backlight.levels` holds the period, the samples of the default, the top and
 stock's dimmest level as the driver rounds them, and the line at level 0.
 
