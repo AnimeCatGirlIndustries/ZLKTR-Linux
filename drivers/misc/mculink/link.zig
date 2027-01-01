@@ -103,10 +103,14 @@ pub const switch_bit: u8 = 0x01;
 /// it whole. What each byte is comes from reading the controller's firmware and from stock's
 /// frames (xz/docs/mculink/notes/power-controller-audit.md); offsets are wire order.
 ///
-///   0..51, 52..103  the two decks' light blocks: 48 levels, a byte unread, eight on/off
-///                   flags (49), a byte unread, one more flag (51 bit 0). The program's.
+///   0..51, 52..103  the two decks' light blocks: twelve lights of four bytes (red, green,
+///                   blue, a dim flag), the four pad mode keys and then pads 1 to 8; a byte
+///                   unread; the eight key lights, a bit each (49); a byte unread; a USB STOP
+///                   light (51 bit 0: USB1's in deck 1's block, USB2's in deck 2's). The
+///                   program's.
 ///   104 bit 0       the standby light (the one beside the second key, shared with REC)
-///   105 bits 7..6   a level for the lights; stock sends 0x80 in every running frame
+///   105 bits 7..6   the eight key lights' brightness on both decks, and no other light's: 0
+///                   and 1 about half, 2 and 3 full; stock sends 0x80 (2) in every running frame
 ///   108             a mode for the controller's request and write lines: 0, as stock runs
 ///   109 bit 0       bMuteOff (the stock host's name): the request to release the analogue
 ///                   mute. The firmware has no request to close it. The controller releases it
@@ -133,8 +137,8 @@ pub const mute_off_at = 109;
 pub const power_down_at = 111;
 pub const power_down: u8 = 0x53;
 
-/// A deck's lights dark, as stock sends them once the power switch is off: level 1 in every
-/// fourth of the 48 levels, no flag.
+/// A deck's lights dark, as stock sends them once the power switch is off: no colour, the dim
+/// flag of each of the twelve set, no key light.
 pub const lights_dark: [lights_len]u8 = blk: {
     var b: [lights_len]u8 = @splat(0);
     var i: usize = 3;
