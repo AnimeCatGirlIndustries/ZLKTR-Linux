@@ -137,7 +137,7 @@ def publish(directory, record, store=None):
         os.rename(directory, target)
     except OSError:                 # another build of the same key was first
         if not (target / 'manifest.json').is_file():
-            raise
+            raise Refused(f'{target} is there with no manifest: no build of xzk\'s. Look at it, move it away, and build again') from None
         shutil.rmtree(directory, ignore_errors=True)      # what is not this user's to remove is the caller's
     link(record['source']['commit'], record['key'], store)
     return target

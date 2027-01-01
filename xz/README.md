@@ -53,7 +53,8 @@ run again at once with the whole archive, as with `--fresh`. A tree that held a 
 or `.xzk-commit` at its top, would be refused: those names are the tool's. A part takes away only the
 names the commit dropped: a file that is not the tree's, should anything ever write one into
 the kept source (`build.sh` writes none), stays until the next whole archive.
-A build starts at once, whatever else builds. The kept directories are numbered pairs, each used
+A build starts at once, whatever else builds, but for a wait while another writes its commit to
+the store of commits; it refuses with under 8 GB free. The kept directories are numbered pairs, each used
 by one container, `xz-kbuild-N`: Docker gives a name to one container only, and a build takes the
 first number whose name it gets. A pair costs about 2.5 GB, and the first build in a new one
 compiles everything. On macOS a pair is the Docker volumes `xz-kbuild-src-N` and
@@ -65,7 +66,8 @@ that a killed `xzk` left all the same is removed by the next build, which knows 
 and its start in the label `xzk.builder`; that build's archive and output go with it. Two builds of one key both finish, and the first makes the entry.
 `docker volume rm xz-kbuild-src-N xz-kbuild-obj-N` gives a pair's room back while no build uses
 it; `xz-kbuild-src` and `xz-kbuild-obj`, without a number, are those of an `xzk` from before 2027
-and go when no checkout that old builds any more. The kept objects
+and go, with `src` and `kobj` in `kernel-work` and the ref `refs/xzk/kept` in `kernel-source.git`,
+when no checkout that old builds any more. The kept objects
 are another build's only while this build image made them and none is later than the
 present time; otherwise they are emptied and everything is built (make does not see a
 changed compiler or Zig behind an unchanged command line, nor a source written by a clock

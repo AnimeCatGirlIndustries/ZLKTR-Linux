@@ -11,7 +11,7 @@
 
 A build runs xz/build.sh in the build image (xz/kbuild.Dockerfile), into a temporary
 directory in the store, which becomes the entry once its manifest is written. It starts at once,
-whatever else builds.
+whatever else builds, but for a wait while another writes its commit to the store of commits.
 xz/build.sh is given VARIANTS and OUT, and writes OUT/<variant>/... and OUT/toolchain.txt.
 """
 import argparse
@@ -51,8 +51,10 @@ def image():
 # is two Docker volumes, where the compiler's file traffic stays inside the virtual machine;
 # elsewhere two directories of the machine's build directory, beside the kernel store.
 CONTAINER = 'xz-kbuild-'  # and its number
+ENDS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 BUILDER = 'xzk.builder'   # the container's label: the process of the xzk that made it
-STAGING = 'staging-'      # in kernel-work: what a build gives its container, named by xzk's process
+STAGING = 'build-'        # in kernel-work: what a build gives its container, named by xzk's process (`staging-` was an older xzk's, which removes each it finds)
+ROOM = 8 * 10**9          # bytes free before a build: its archive, a new pair of kept directories and its output
 OUTPUT = re.compile(r'\.[0-9a-f]{12}-([0-9]+-\w*)')      # in the store: a build's output until it is whole, named by both
 
 
@@ -111,20 +113,30 @@ def discard(out, digest):
         shutil.rmtree(out, ignore_errors=True)
 
 
+def containers():
+    """Every build's container: its id and the process of the xzk that made it. None when Docker does not say."""
+    said = docker('ps', '-a', '--filter', f'label={BUILDER}', '--format', f'{{{{.ID}}}} {{{{.Label "{BUILDER}"}}}}')
+    return None if said.returncode else [line.partition(' ')[::2] for line in said.stdout.splitlines()]
+
+
 def clear_left(work, digest):
     """Remove what an xzk that is gone left: its container, which may still compile, by its own id
-    so that a number taken again meanwhile is not touched; then its archive, the whole kernel, and
-    its output."""
-    for line in docker('ps', '-a', '--filter', f'label={BUILDER}', '--format', f'{{{{.ID}}}} {{{{.Label "{BUILDER}"}}}}').stdout.splitlines():
-        container, _, process = line.partition(' ')
+    so that a number taken again meanwhile is not touched; and only once that is gone its archive,
+    the whole kernel, and its output."""
+    for container, process in containers() or []:
         if left(process):
             end(container)
+    remaining = containers()
+    if remaining is None:
+        return
+    still = {process for _, process in remaining}
     for staging in work.glob(f'{STAGING}*'):
-        if left(staging.name.removeprefix(STAGING)):
+        process = staging.name.removeprefix(STAGING)
+        if left(process) and process not in still:
             shutil.rmtree(staging, ignore_errors=True)
     for out in store.kernel().glob('.*'):
         made = OUTPUT.fullmatch(out.name)
-        if made and left(made[1]):
+        if made and left(made[1]) and made[1] not in still:
             discard(out, digest)
 
 
@@ -285,6 +297,9 @@ def build(variants, fresh=False):
         return build_key, False
     upstream = upstream_version(commit)
     kernels.mkdir(exist_ok=True)
+    free = shutil.disk_usage(kernels).free
+    if free < ROOM:
+        raise store.Refused(f'{kernels} has {free / 10**9:.1f} GB free: a build starts with {ROOM // 10**9}')
     out = kernels / f'.{build_key[:12]}-{this()}'
     out.mkdir()
     try:
@@ -297,6 +312,13 @@ def build(variants, fresh=False):
         if out.exists():
             discard(out, digest)
     return build_key, True
+
+
+def ended(number, _):
+    """End this xzk as a signal asks. What it made is removed on the way out, which a second signal must not cut short."""
+    for each in ENDS:
+        signal.signal(each, signal.SIG_IGN)
+    sys.exit(128 + number)
 
 
 def main(argv=None):
@@ -323,9 +345,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.verb == 'build':
-            for number in (signal.SIGTERM, signal.SIGHUP):       # ended as an interrupt ends it, with its container
+            for number in ENDS:
                 if signal.getsignal(number) != signal.SIG_IGN:        # nohup's
-                    signal.signal(number, lambda number, _: sys.exit(128 + number))
+                    signal.signal(number, ended)
             build_key, made = build(args.variants, args.fresh)
             print(build_key if made else f'{build_key} (already in the store)')
         elif args.verb == 'key':

@@ -2,6 +2,8 @@
 """The store and xzk with a stand-in build: no Docker, no kernel."""
 import json
 import os
+import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -371,17 +373,35 @@ def test_what_a_killed_build_left_is_removed_and_a_running_builds_is_not(docker,
     store.STORE.mkdir()
     for name in (f'.{"0" * 12}-{gone}', f'.{"0" * 12}-{live()}', f'.{"0" * 12}-ab_12xyz', 'by-commit'):
         (store.STORE / name).mkdir()
-    for name in (f'staging-{gone}', f'staging-{live()}', 'staging-odd', f'staging-{again}'):
+    for name in (f'build-{gone}', f'build-{live()}', 'build-odd', f'build-{again}', 'staging-1-older'):
         (work / name).mkdir()
         (work / name / 'source.tar').write_bytes(b'the whole kernel')
     cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', cli.git('rev-parse', 'HEAD'))
     assert mounts(docker)[2] == 'xz-kbuild-src-1:/src'
     assert [p.name for p in docker.glob('c-*')] == ['c-xz-kbuild-2']
-    assert [p.name for p in work.iterdir()] == [f'staging-{live()}']
+    assert sorted(p.name for p in work.iterdir()) == [f'build-{live()}', 'staging-1-older']
     # asked to end before it is removed: make takes back the file it is in the middle of
     assert sorted(p.name for p in docker.glob('stopped-*')) == ['stopped-id-xz-kbuild-1', 'stopped-other-1', 'stopped-other-3']
     # an output of a live build, of an older xzk's and what is no output stay
     assert sorted(p.name for p in store.STORE.iterdir()) == sorted([f'.{"0" * 12}-{live()}', f'.{"0" * 12}-ab_12xyz', 'by-commit'])
+
+
+@pytest.mark.parametrize('verb', ['rm', 'ps'])
+def test_what_a_killed_build_left_stays_while_its_container_may_be_there(docker, source, tmp_path, verb):
+    gone, work = ended(), tmp_path / 'kernel-work'
+    work.mkdir()
+    container(docker, 1, gone)
+    store.STORE.mkdir()
+    out = store.STORE / f'.{"0" * 12}-{gone}'
+    for directory in (out, work / f'build-{gone}'):
+        directory.mkdir()
+    script = (docker / 'docker').read_text()
+    (docker / 'docker').write_text(script.replace(f"elif verb == '{verb}':", f"elif verb == '{verb}' and args[-1] != 'id-xz-kbuild-2':\n    sys.exit('no')\nelif verb == '{verb}':"))
+    cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', cli.git('rev-parse', 'HEAD'))
+    assert out.is_dir() and [p.name for p in work.iterdir()] == [f'build-{gone}']
+    (docker / 'docker').write_text(script)                 # Docker answers again
+    cli.run_build(tmp_path / 'out', ['release'], 'sha256:image', cli.git('rev-parse', 'HEAD'))
+    assert not out.exists() and not list(work.iterdir())
 
 
 def test_a_process_whose_start_cannot_be_read_is_taken_for_alive(monkeypatch):
@@ -395,19 +415,54 @@ def test_a_process_whose_start_cannot_be_read_is_taken_for_alive(monkeypatch):
     assert cli.this().startswith(f'{os.getpid()}-')
 
 
-def test_a_build_is_ended_by_a_signal_and_not_by_one_its_caller_had_ignored(source, monkeypatch):
-    import signal
-    now = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGHUP)}
-    try:
-        signal.signal(signal.SIGHUP, signal.SIG_IGN)       # nohup
-        ends = lambda *rest: os.kill(os.getpid(), signal.SIGHUP) or os.kill(os.getpid(), signal.SIGTERM)     # noqa: E731
-        monkeypatch.setattr(cli, 'run_build', ends)
-        with pytest.raises(SystemExit) as ended_by:
-            cli.main(['build'])
-        assert ended_by.value.code == 128 + signal.SIGTERM
-    finally:
-        for number, was in now.items():
-            signal.signal(number, was)
+@pytest.fixture
+def signals():
+    now = {number: signal.getsignal(number) for number in cli.ENDS}
+    yield
+    for number, was in now.items():
+        signal.signal(number, was)
+
+
+def test_a_build_is_ended_by_a_signal_and_not_by_one_its_caller_had_ignored(source, monkeypatch, signals):
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)       # nohup
+    monkeypatch.setattr(cli, 'run_build', lambda *rest: os.kill(os.getpid(), signal.SIGHUP) or os.kill(os.getpid(), signal.SIGTERM))
+    with pytest.raises(SystemExit) as ended_by:
+        cli.main(['build'])
+    assert ended_by.value.code == 128 + signal.SIGTERM
+
+
+@pytest.mark.parametrize('first', ['SIGINT', 'SIGTERM'])
+def test_a_second_signal_does_not_leave_the_container(docker, source, monkeypatch, signals, first):
+    def twice(container):
+        os.kill(os.getpid(), getattr(signal, first))
+    def again(*args):
+        if args[0] == 'stop':
+            os.kill(os.getpid(), signal.SIGTERM)
+            os.kill(os.getpid(), signal.SIGINT)
+        return plain(*args)
+    plain = cli.docker
+    monkeypatch.setattr(cli, 'start', twice)
+    monkeypatch.setattr(cli, 'docker', again)
+    with pytest.raises(SystemExit) as ended_by:
+        cli.main(['build'])
+    assert ended_by.value.code == 128 + getattr(signal, first)
+    assert not list(docker.glob('c-*')) and not list((store.STORE.with_name('kernel-work')).iterdir())
+
+
+def test_a_build_is_refused_on_a_disk_with_too_little_room(source, monkeypatch, capsys):
+    monkeypatch.setattr(cli.shutil, 'disk_usage', lambda path: type('', (), {'free': cli.ROOM - 1})())
+    assert cli.main(['build']) == 1
+    assert 'GB free' in capsys.readouterr().err and not [p for p in store.STORE.iterdir() if p.name.startswith('.')]
+
+
+def test_a_directory_of_the_keys_name_with_no_manifest_is_no_entry(source, capsys):
+    assert cli.main(['build', '--variants', 'utility']) == 0
+    built = capsys.readouterr().out.strip()
+    (store.STORE / built / 'manifest.json').unlink()
+    shutil.rmtree(store.STORE / 'by-commit')
+    assert cli.main(['build', '--variants', 'utility']) == 1
+    assert 'with no manifest' in capsys.readouterr().err
+    assert not (store.STORE / 'by-commit').exists() and not [p for p in store.STORE.iterdir() if p.name.startswith('.')]
 
 
 def test_an_output_that_is_dockers_users_is_emptied_by_docker(docker, source, tmp_path, monkeypatch, capsys):

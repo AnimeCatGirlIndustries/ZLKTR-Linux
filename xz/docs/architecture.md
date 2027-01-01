@@ -317,7 +317,7 @@ uv run --project xz xzk path KEY|COMMIT VARIANT # the variant's directory, after
 the SHA-256 of three things known before anything is built. They are the commit's file listing
 (each file with its content hash) without the tooling, the container image's ID, and the sorted
 list of variants. If the key is already in the store, nothing is built. Otherwise it runs
-`build.sh` at once, whatever else builds, on the commit's archive brought into a
+`build.sh` at once, whatever else builds (but for the store of commits' one writer), on the commit's archive brought into a
 kept source directory ([README](../README.md), Building), into a temporary directory in the store. That directory becomes `<key>` once the manifest is written,
 and an entry is never changed afterwards.
 
