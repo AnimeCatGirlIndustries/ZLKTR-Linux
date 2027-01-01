@@ -23,7 +23,8 @@ def frames(ctx):
     return got
 
 
-# a deck's lights dark, as stock sends them: level 1 in every fourth of the 48 levels
+# a deck's lights dark, as stock sends them: twelve lights of red, green, blue and a dim flag,
+# the colours 0 and the flag set
 DARK = (bytes(3) + b"\x01") * 12 + bytes(4)
 MUTE_OFF_AT, STANDBY_LIGHT_AT, LEVEL_AT = 109, 104, 105
 

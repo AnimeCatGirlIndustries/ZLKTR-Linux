@@ -12,13 +12,14 @@ Where each statement comes from is marked:
 |---|---|
 | FW-F | the microcontroller's firmware and the stock host program, read statically by zlktr-xz's controls and power line on 2026-12-05 |
 | FW-M | the microcontroller's firmware, read statically a second time for this file on 2026-12-05, with a fuller decompilation, by the kernel position |
+| FW-K | the keys, the switches, the lights and the effects' state, in this firmware, the panel's and the host program, read statically on 2027-01-01 by zlktr-xz's control-surface position |
 | HOST | the stock host program (1.26) read statically: zlktr-xz's branch `review/firmware-inventory-20261124`, `docs/components/deck/notes/controller-protocol-fields.md`; with the program's symbols |
 | SM | the service manual: RRV4699 MAIN 13/15 (PDF p. 19), RRV4698 p. 20 |
 | TR | a trace or a sitting on the unit, named where used |
 | INF | inferred; the reason is given |
 | NK | not known |
 
-Nothing in the two firmware readings was run: both are static. Where they agree the mark is
+Nothing in the firmware readings was run: all are static. Where the first two agree the mark is
 FW; where only one has it, its own mark. Offsets are this driver's wire order, decimal, from
 0; bit 0 is the least significant. A name in `code type` is the stock host program's own
 symbol: the names to use for these fields.
@@ -55,7 +56,7 @@ meaning.
 | 1 bits 7, 6 | PC control on channel 2, channel 1 (flags of the host's `PcChController`) | | each chooses that channel's source type in the DSP (1 set, 4 clear); both set also turns on a group of USB-MIDI outputs. What the types are: NK | FW-M; the name FW-F, HOST |
 | 1 bits 4, 3 | the two arguments of `setPortState(int, int)` | | used only in test mode: the test code sent to the panel becomes 3 (bit 4) or 4 (bit 3). The factory port test's | FW-M; HOST |
 | 1 bits 2 to 0 | the test pattern's number (`setTestPattern`) | | in test mode, sent to the panel as its test code when under 3; echoed in reply byte 1 | FW; HOST |
-| 2 bits 7, 6 | the state of the host's key `0x4103`, channel 2, channel 1 | | with byte 1 bit 7 or 6: the channel CUE keys are locked (presses dropped, their lights held on) | FW-M; HOST. Which key `0x4103` is: NK |
+| 2 bits 7, 6 | SHIFT (the host's key `0x4103`) held on deck 2, deck 1 | | bit 7 with byte 1 bit 7, or bit 6 with byte 1 bit 6: the four channel CUE keys are locked (presses dropped, their lights held on; MASTER CUE is not) | FW-M; FW-K; HOST |
 | 4 bit 0 | equalizer curve (`getCurrentEqualizerCurve_`) | 0 EQUALIZER, 1 ISOLATOR | a DSP parameter; also, set, makes "all three EQ knobs down" turn a channel's on-air flag off | FW-M; HOST; TR (the archived deck project's bench, 2026-11-16) |
 | 4 bit 1 | master equalizer (`getCurrentMasterEq_`) | 0 MASTER OUT, 1 MASTER OUT and BOOTH | a DSP parameter | FW-M; HOST; TR |
 | 4 bit 2 | peak limiter (`isCurrentPeakLimterOn_`) | 1 on | a DSP parameter | FW-M; HOST; TR |
@@ -70,7 +71,7 @@ meaning.
 | 6 bits 7, 6 | booth monitor attenuator (`getCurrentBoothMonitorAtt_`) | 0, 1, 2 = 0, -6, -12 dB | a DSP parameter: done in the DSP | FW-M (FW-F: what it drives not determined); HOST; TR |
 | 7 bits 1, 0 | talkover level (`getCurrentTalkOverLevel_`) | 0 to 3 = -24, -18, -12, -6 dB | a DSP parameter | FW; HOST |
 | 7 bits 3, 2 | the host's utility setting 140 | the host's -19, -15, -10, -5 become 0 to 3 | a word of the DSP's block. Which setting: NK | FW-M; HOST |
-| 7 bits 5, 4 | the pads' and buttons' brightness less one (`getCurrentPadButtonBrightness_`) | 2 at rest | passed to the panel microcontroller, which drives the mixer section's lights | FW; HOST |
+| 7 bits 5, 4 | the pads' and buttons' brightness less one (`getCurrentPadButtonBrightness_`) | 2 at rest | passed to the panel microcontroller, which uses two levels: 0 and 1 light in 11 counts of 21, about half; 2 and 3 in every count. Every light and meter of the mixer section but the microphones' ON, CLIP and input lights | FW; FW-K; HOST |
 | 7 bits 7, 6 | FX quantize mode (`getFxQuantizeMode_`) | the host's 0 becomes 2, 1 becomes 3, any other 0 | read by the effects code | FW; HOST |
 | 8 to 9 | the counter | 16 bits, high byte first; the host adds one at every frame it builds | compared with the last accepted frame's. Equal: bytes 10 to 91 of this frame are ignored, bytes 0 to 7 still used. Any other value is taken: no order is checked, nothing counts repeats | FW; HOST |
 | 10 bits 3 to 0 | the link flag of players 4 to 1 | the host sets bits 0 and 1 always, 2 and 3 by the link's state | a change tells the mixer's quantize task that player's link came or went | FW-M; HOST |
@@ -111,14 +112,14 @@ its getters on `ui::MixerCpuCom`.
 | 1 bits 2 to 0 | the test pattern's number (`getTestPattern`) | the sent number | FW; HOST |
 | 2 to 3 | | never written: zero | FW-M |
 | 4 to 7 | the last key (`getLastKey()`) | no writer found in the firmware: zero in this version | FW-M; HOST |
-| 8 to 11 | the switch state (`getSwState()`) | 8: three 2-bit positions from the panel microcontroller: the CH3 and CH4 input selectors and the AUX one; 9: four 2-bit crossfader assigns, channels 1 to 4 (0 through, 1 side A, 2 side B); 10 bits 3 to 0 and 11 bit 0: from the panel's switches, which ones NK | FW-M; HOST |
+| 8 to 11 | the switch state (`getSwState()`) | 8: three 2-bit positions from the panel microcontroller: the CH3 and CH4 input selectors and the AUX one; 9: four 2-bit crossfader assigns, channels 1 to 4 (0 through, 1 side A, 2 side B); 10 bits 1, 0: 1 with MIC1 on; 10 bits 3, 2: 1 with MIC2 on; 11 bit 0: the feedback eliminator's switch | FW-M; FW-K; HOST |
 | 11 bit 7 | the port state (`getPortState(int&)`) | the level of the net `ERP_WRITE` at the microcontroller's pin | FW-M; SM; HOST |
 | 12 to 15 | the XPAD's state (`getXpadState()`) | 12 bits 7, 6: two touch flags; 12 bits 5 to 0 and 13: the chosen touch's value; 14, 15: the two touches' positions | FW-M; HOST |
-| 16, 17 | keys, a bit each: the host turns a change into a key event | 16 bit 0 BROWSE, bit 3 MENU; 17 bit 4 LOAD 1, bit 5 LOAD 2, bit 7 DECK QUANTIZE (TR: zlktr-xz's links spec, validated or candidate there). The rest: the host's event numbers are in HOST; which keys NK. Their writer in the firmware was not read | TR; HOST; FW-M |
+| 16, 17 | keys, a bit each: the host turns a change into a key event | 16 from bit 7 to bit 0: USB2, USB1, LINK, rekordbox, MENU, INFO, TAG LIST, BROWSE; 17 from bit 7 to bit 0: DECK QUANTIZE, TIME MODE/AUTO CUE, LOAD 2, LOAD 1, SHORTCUT, TRACK FILTER, TAG TRACK, BACK. Three resistor ladders on this microcontroller's own converter (AN7, AN6, AN5), not the panel's: one key of a ladder at a time, a new key after 10 scans, a release after 39 | FW-K; HOST; TR (16 bits 0 and 3, 17 bits 4, 5 and 7) |
 | 19 bit 0 | the selector pushed | a key flag | FW-M; HOST; TR |
 | 20 to 21 | the selector's count, high byte first, around `8000`, one a detent | a counter of the microcontroller's own timer: the selector is wired to it, not to the panel's | FW-M; HOST; TR |
 | 24 to 27 | the on-air state (`getOnairState()`): a byte a channel, 1 to 4, 0 or 1 | the rule below | FW-M; HOST; TR (24 validated, 25 a candidate) |
-| 28 to 39 | the beat effects' state (`getBfxState()`) | filled by the effects code. 35 high nibble: the master level knob is not at zero; low nibble: a DSP parameter is not zero. The rest NK | FW-M; HOST |
+| 28 to 39 | the beat effects' state (`getBfxState()`) | 28: the beat effect on; 29: its type, 0 to 13; 30: its channel, 0 to 10, `ff` for none; 31: quantize, 1 or 3 on, 3 available; 32: the beats' index plus one; 33: tap on; 34: out of range; 35 high nibble: the master level not at zero, low nibble: the AUX level not at zero; 36 to 37: the BPM times ten; 38 to 39: the effect's parameter, signed. The types' and channels' names: NK | FW-K; FW-M; HOST |
 | 40 to 41 | the DSP's version | read back from the DSP | FW-M; HOST |
 | 42 to 43, 50 to 51 | | never written: zero | FW-M |
 | 44 to 45, 46 to 47 | the panel microcontroller's version, the XPAD's | from the panel's frames | FW-M; HOST |
@@ -256,7 +257,7 @@ use, the XPAD's bytes.
 |---|---|
 | What the DSP's parameter words each do; sent byte 4 bits 6 and 7, byte 5, byte 7 bits 3 and 2 and 7 and 6 by name (the host's settings 140 to 143; `uif::IMixerSetting` has getters not yet paired with a field) | the effects code in the firmware; the host's utility table |
 | The play state's values; how the quantize task uses the player and beat records; the beat record's time unit | the quantize task |
-| Reply 28 to 39 field by field; 10 and 11's switches; the keys of 16 and 17 beyond the five charted; who writes them (code that runs from RAM, not read) | FW-M's decompilation has it, unread |
+| The names of the beat effect's types 0 to 13 and channels 0 to 10 (reply 29, 30); which value of reply 8's fields is which input | the rotary switches' and selectors' wiring on the service manual's sheets |
 | Which converter each I2C device is; who drives the converters' reset net | the service manual's audio sheets |
 | What the two calls and the DSP word of the standby sequence do; whether the host's power manager gives up waiting for "prepared" | FW-F's list |
 | The times in real time (the tick; the 11 and 71 passes); the mirrored bits; standby on the unit | a sitting. Standby is not to be tried without the owner's word: it ends in the DSP's reset |

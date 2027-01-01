@@ -10,6 +10,7 @@ Where each statement comes from is marked:
 | Mark | Evidence |
 |---|---|
 | FW | the controller's firmware, read statically on 2026-12-05, by the kernel position |
+| FW-L | the same firmware's lights, keys and converter readings, read statically a second time on 2027-01-01 by zlktr-xz's control-surface position. Not run and not seen on the unit; its times are the timers' counts, within about 5 % |
 | SM | the service manual: RRV4698 p. 20 (the start and fault charts), RRV4699 (schematics) |
 | FW, executed | the firmware run in a harness, its own code against a model of the chip's peripherals, by the kernel position from 2026-12-05; its scenarios named where used. Times in its model are within about 5 % |
 | TR | a trace or a sitting on the unit, named where used |
@@ -34,18 +35,19 @@ Offsets are this driver's wire order, decimal, from 0.
 
 | Bytes | Field | Values | |
 |---|---|---|---|
-| 0 to 51 | deck 1's lights | 0 to 47: 48 levels, one a light (the pads and the grid of lights); 48: not read; 49: eight on/off flags, lights on the deck's two scanned lines; 50: not read; 51 bit 0: one more such light. Every one drives a light and nothing else | FW; SM (the nets); HOST (the two blocks) |
-| 52 to 103 | deck 2's lights | the same | FW |
-| 104 bit 0 | the standby light (the light of the second key, shared with REC) | the pin is driven to the bit's inverse; which value lights it: 1, by the firmware lighting it with the pin low in standby | FW; the sense INF |
-| 105 bits 7 and 6 | a level for the lights (`light_level` in the driver) | stock sends `80` in every running frame | FW; TR |
+| 0 to 51 | deck 1's lights | 0 to 47: twelve lights of four bytes; 49: eight key lights, a bit each; 51 bit 0: the USB1 STOP light ([the lights](#the-lights)); 48, 50: not read. Every one drives a light and nothing else | FW; FW-L; SM (the nets); HOST (the two blocks) |
+| 52 to 103 | deck 2's lights | the same; 103 bit 0: the USB2 STOP light | FW; FW-L |
+| 104 bit 0 | the standby light (the light of the second key, shared with REC) | the pin is driven to the bit's inverse; 1 lights it. Taken only when the byte differs from the last one applied, and the controller leaves that at 1 with the light off when its own first 7 s end and when it leaves mode 1 or 2 (byte 108): a 1 sent then lights nothing until a 0 has been sent | FW; FW-L; SM (the light's transistor) |
+| 105 bits 7 and 6 | the key lights' level (`light_level` in the driver): the eight of byte 49 and the eight of byte 101, and nothing else | two levels: 0 and 1 light them in 11 scans of 21, about half; 2 and 3 in every scan. Stock sends `80` in every running frame; the controller's own first value is 3 | FW-L; TR |
 | 106, 107 | not read | | FW |
-| 108 | a mode for the controller's request and write lines (`ERP_REQ`, `ERP_WRITE`, `ERP_PNL_WRITE`) | 0 as stock runs: the request line low. 3: the request line copies `ERP_CONT`. 4: the request line high. 5: the two write lines copy `ERP_CONT`, the request line low. 1 and 2 set a state of the controller's own (not read further), the request line low. Any other value acts as 0. The stock host's factory port tests of these lines fit it (INF) | FW |
+| 108 | a mode for the controller's request and write lines (`ERP_REQ`, `ERP_WRITE`, `ERP_PNL_WRITE`) | 0 as stock runs: the request line low. 3: the request line copies `ERP_CONT`. 4: the request line high. 5: the two write lines copy `ERP_CONT`, the request line low. 1: every light off; 2: every light on; the controller writes them again at every tick while the value holds, over whatever the frame says, and when it is left shows its own idle lights until the next frame; the request line low. Any other value acts as 0. The stock host's factory port tests of these lines fit it (INF) | FW; 1 and 2 FW-L |
 | 109 bit 0 | `bMuteOff` (the stock host's name; `mute_off` in the driver): the request to release the analogue mute | 1: requested. Read only when the byte changes | FW; HOST |
 | 110 | `55`: the controller blanks its lights and enters its firmware update | never sent by this driver | FW |
 | 111 | the standby request (the stock host's name; its `goStandby` path; `power_down` in the driver): `53`: power down. Any other value but 0 is latched and makes the controller deaf to a later `53` from the SoC until its next power-down by the switch or a fault | never sent but in the last frame | FW; TR (the last frame) |
 
 Light data (0 to 103) is ignored for the first 7 s after the controller starts the machine,
-during which it lights everything itself, and while a switch-off is waiting. FW.
+during which it lights everything itself, and while a switch-off is waiting, but for the two
+USB STOP lights (51 and 103 bit 0), which are still taken then. FW; FW-L.
 
 The frames stock sends, against these fields (TR: stock's cold start of
 2026-11-24, read again on 2026-12-05): its first transfer, 10.89 s after its kernel starts, is 36 bytes
@@ -53,18 +55,48 @@ of zeros; from 11.00 s every frame passes its check and already carries byte 109
 the settled lights, 105 = `80`; the one thing that moves afterwards is byte 51 bit 0, on and
 off every quarter second until 17.08 s, then on. So stock asks for the release in its first
 frame and the controller times it. Stock's frame after the switch goes off has the lights
-dark (level 1 in every fourth level, no flag) and 109 still `01`; its last frame is zeros but
+dark (each of the twelve at colour 0 with its dim flag 1, no key light) and 109 still `01`; its last frame is zeros but
 109 = `01` and 111 = `53`.
+
+### The lights
+
+FW-L, with SM for the nets. Deck 2's are at the same places from byte 52.
+
+Bytes 0 to 47, four to a light: red, green, blue, and a dim flag (any value but 0).
+
+| Bytes | Light | Full |
+|---|---|---|
+| 0, 4, 8, 12 | the pad mode keys: HOT CUE, BEAT LOOP, SLIP LOOP, BEAT JUMP | 30, 30, 30 |
+| 16, 20, … 44 | pads 1 to 8 | 30, 30, 90: a pad's blue has a pin of its own and is not multiplexed |
+
+A level above full is full. Levels are copied from every accepted frame and shown from the next
+turn of the controller's own cycle, about 11 ms, so one that stands for less can go unseen.
+The dim flag lowers the light as a whole; that it leaves a pad's blue as it is, is INF.
+
+| Bit of byte 49 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| Key light | RELOOP | SLIP | REV | VINYL | MASTER | SYNC | MASTER TEMPO | TEMPO RESET |
+
+These are applied only when the byte changes. In normal running the controller itself lights
+REV, VINYL, SYNC and MASTER in one scan of 21, whatever the frame says: a faint glow when off.
+
+The controller has no fade, blink or pattern for the SoC to ask for.
+
+Holding CALL NEXT and REV of the right deck as the controller starts puts it in a test of its
+panel: it then takes nothing from any frame, byte 111 included.
 
 ## The reply
 
 | Bytes | Field | |
 |---|---|---|
-| 0 to 1, 12 to 13 | two 16-bit values, high byte first | FW; what they measure NK |
-| 2 to 5, 14 to 17 | analogue readings, 16 bits each, high byte first | FW |
-| 6 to 11, 18 to 23 | keys; 7 and 19 are the eight pads of each deck, decided by level | FW |
-| 24 bit 0 | the second key (standby and wake), pressed, after 20 ms | FW; HOST (a key event) |
-| 25 bit 0 | one more key | FW; which NK |
+| 0 to 1, 12 to 13 | VINYL SPEED ADJUST (the TOUCH/RELEASE knob), high byte first: 0 to 1,023, its first and last 10 steps held at the ends, not inverted | FW-L; SM |
+| 2 to 3, 14 to 15 | the TEMPO slider, high byte first: 0 to 16,368, the sum of the last 16 samples, inverted | FW-L; SM |
+| 4 to 5, 16 to 17 | the slider's centre trimmer, set at the factory, in the same scale: not a control | FW-L; SM; its purpose INF |
+| 6 bits 0 to 3, 18 bits 0 to 3 | the pad mode keys HOT CUE, BEAT LOOP, SLIP LOOP, BEAT JUMP, from a resistor ladder: one at a time, the first of them when several are held | FW-L; SM; HOST |
+| 7, 19 | pads 1 to 8, bit 0 first: down above 838 of 1,023, up below 155. No velocity is sent | FW-L; HOST |
+| 8 to 11, 20 to 23 | the other keys ([the keys](#the-keys)) | FW-L; SM; HOST |
+| 24 bit 0 | the second key (REC, standby and wake), pressed: told after two ticks, about 0.25 ms; its release after about 20 ms | FW-L; HOST (a key event) |
+| 25 bit 0 | TRACK MARK | FW-L; HOST |
 | 26 | 0 | FW |
 | 27 bit 0 | the power switch: 1 on | FW; TR |
 | 28 to 29 | `01 00` | FW |
@@ -72,6 +104,18 @@ dark (level 1 in every fourth level, no flag) and 109 still `01`; its last frame
 | 32 to 33 | the check | FW; TR |
 
 No byte reports the mute, the main supply, a fault or the controller's state. FW.
+
+### The keys
+
+FW-L, SM and HOST agree on each. Deck 2's are 12 bytes on. 1 is pressed: told after two scans,
+1 to 2 ms; a release after 21, about 20 ms.
+
+| Byte | Bit 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| 8 | LOOP IN | LOOP OUT | 4 BEAT | TEMPO RANGE | CALL NEXT | CALL PREV | CUE MEMORY | CUE DELETE |
+| 9 | RELOOP | SLIP | REV | VINYL | MASTER | SYNC | MASTER TEMPO | TEMPO RESET |
+| 10 | SEARCH forward | SEARCH reverse | TRACK forward | TRACK reverse | USB1 STOP (byte 22: USB2 STOP) | 0 | 0 | 0 |
+| 11 | SHIFT | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 ## Its states
 
