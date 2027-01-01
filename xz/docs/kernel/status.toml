@@ -160,11 +160,9 @@ estimate = 1
 
 [[task]]
 id = "kernel.unit-controller-registers"
-title = "The SPI, I2C and NAND controller registers read off the unit, and of the graphics cores what the stock driver's record does not give (raw limit registers, chip date and time, idle and control), with the stock drivers idle or a driver of ours holding the clock"
-state = "blocked"
+title = "The SPI, I2C and NAND controller registers read off the unit, and of the graphics cores what the stock driver's record does not give (raw limit registers, chip date and time, idle and control), with a driver of ours holding the clock"
+state = "todo"
 phase = "first-contact"
-needs = ["kernel.stock-stop"]
-blocked_by = "the stock program stopped"
 estimate = 1
 
 [[task]]
@@ -311,13 +309,6 @@ phase = "bring-up"
 estimate = 3
 
 [[task]]
-id = "kernel.stock-image"
-title = "The stock 3.0.101 kernel started by the modern loader's FIT at power-on or reset and by kexec from recovery or utility, behind a shim that turns the tree it is handed into the tags a 3.0 kernel needs (notes/stock-image.md; the build is zlktr-services' stock/, nothing of the store or a key changes). Start sequences by a power cycle into it: cold for the microcontrollers, through our loader for the SoC. What the kernel position reads under it: kernel.unit-controller-registers, kernel.key-led-levels, kernel.lan-switch, the USB-A hub's six other registers, the touch controller's reports around a release, and for mculink the power controller's first exchange, the second key and stock's switch-off"
-state = "todo"
-phase = "instrument"
-estimate = 3
-
-[[task]]
 id = "kernel.emu-cases"
 title = "The kernel's own emulator cases, granular, one property each, run on every key before it is handed to zlktr-xz (the owner's decision, 2026-11-22): the harness in xz/tests/emu (outside the key), a test initramfs of our own, the far ends driven by the case; notes/emu-cases.md. Built: 71 cases, `uv run --project xz xzemu KEY`; on key d69f3a776058, 70 passed and boot.log-clean failed (kernel.log-warnings). Not built: wdt.boot-handover (kernel.emu-boot-handover)"
 state = "done"
@@ -341,7 +332,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.register-reader"
-title = "The register reader for the hand-over comparison (kernel.loader-handoff, notes/stock-image.md step 6): the archived deck project's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; tried under our kernel first, then put on zlktr-services' sitting list to run under stock and under ours started by the loader"
+title = "The register reader for the hand-over comparison (kernel.loader-handoff): the archived deck project's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; read under our kernel started by the loader and by kexec"
 state = "todo"
 session = "linux"
 phase = "instrument"
