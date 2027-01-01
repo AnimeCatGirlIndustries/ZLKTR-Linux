@@ -119,6 +119,35 @@ def panic_restart(ctx):
                 f"the panic in pstore after: {kept.strip() or 'no file'} lines")
 
 
+RDAR = 0x02188010           # the FEC's receive ring: bit 24 set while it takes buffers from it
+RDAR_ACTIVE = 1 << 24
+
+
+@case("net.fec-stopped")
+def net_fec_stopped(ctx):
+    """The FEC receives nothing more once the kernel has shut its devices down, as it does before a
+    kexec too: its receive ring, active with the interface up, is not after a halt. Left active it
+    writes the next packet into memory the next kernel uses. With the interface down the halt ends
+    the same way, and neither warns."""
+    m = ctx.m
+    before = m.qmp.word(RDAR)
+    got = {}
+    # the agent is reached through this interface: the line that takes it down halts as well
+    for state, first in (("up", ""), ("down", "ifconfig eth0 down; ")):
+        seen = len(m.console())
+        detached(ctx, f"{first}echo eth0 is $(cat /sys/class/net/eth0/operstate) > /dev/kmsg; halt -f")
+        halted = m.until(lambda seen=seen: "System halted" in m.console()[seen:], RESET_S)
+        as_asked = f"eth0 is {state}" in m.console()[seen:]
+        said = [x for x in m.console()[seen:].splitlines() if "WARNING" in x or "BUG" in x or "Oops" in x]
+        got[state] = as_asked, bool(halted), m.qmp.word(RDAR), said
+        m.qmp.cmd("system_reset")
+        if not back(ctx):
+            return False, f"not started again after the halt with the interface {state}"
+    ok = before == RDAR_ACTIVE and all(x == (True, True, 0, []) for x in got.values())
+    return ok, (f"the receive ring's register with the interface up {before:#010x}; the interface as asked, halted, the register after, warnings: "
+                + "; ".join(f"{k}: {a}, {h}, {r:#010x}, {w}" for k, (a, h, r, w) in got.items()))
+
+
 @case("power.off-switch-on")
 def power_off_switch_on(ctx):
     """A power-off with the switch on is a power-off all the same, in stock's order: the mixer
