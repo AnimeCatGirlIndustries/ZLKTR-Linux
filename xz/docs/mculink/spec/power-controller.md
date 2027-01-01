@@ -81,6 +81,7 @@ eight, and the rest follow by their resistors (INF); the stock host orders them 
 
 These are applied only when the byte changes; the controller's own idle lights leave VINYL's bit as
 the last one applied, so a first 0 is a change and puts VINYL out (FW-L).
+
 In normal running the controller itself lights
 REV, VINYL, SYNC and MASTER in one scan of 21, whatever the frame says: a faint glow when off.
 
