@@ -233,7 +233,7 @@ and the kernel's case `link.panel-armed` asks both for 0 over 100 written frames
 | | One says | Another says |
 |---|---|---|
 | "Every reply seen at rest is the same" (zlktr-xz's links spec; the archived deck project's bench: one distinct reply) | true at rest | FW, and TR (the two traced stock starts): the replies before the first accepted frame after a reset carry zeros in 0 to 11 |
-| The inventory (zlktr-xz's `firmware-inventory.md`): PANELM, "mixer controls and LEDs" | so it is | but none of them on the SoC's link, which that note leaves open ("the exact division of work") |
+| The inventory (zlktr-xz's firmware review of 2026-11-24): PANELM, "mixer controls and LEDs" | so it is | but none of them on the SoC's link, which that note leaves open ("the exact division of work") |
 
 ## Not known
 
