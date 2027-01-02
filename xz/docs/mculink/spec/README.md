@@ -489,7 +489,7 @@ checking, KASAN) on.
 
 | Call | Number | Does |
 |---|---|---|
-| `MCULINK_IOC_GIVEN(len)` | `_IOC(_IOC_READ, 0xd8, 6, len)`: for the mixer `0x8060d806`, for a jog `0x8094d806` | on a node that takes written frames: the frame a program last wrote, as it was written (the counter's and the check's bytes are the program's), sent already or waiting to go. a power-off's standby request is never in it. `len` is the device's write length, another is `EINVAL`. `ENODEV`, whatever the length, if the file's device is gone; `ENODATA` if none was written since the device was bound, which a start of the kernel is, by kexec too. `ENOTTY` on `/dev/mcu-erp`, which has `MCULINK_IOC_ERP_GET`. Any open mode; it changes nothing of what the device is sent |
+| `MCULINK_IOC_GIVEN(len)` | `_IOC(_IOC_READ, 0xd8, 6, len)`: for the mixer `0x8060d806`, for a jog `0x8094d806` | on a node that takes written frames: the frame a program last wrote, as it was written (the counter's and the check's bytes are the program's), sent already or waiting to go. A power-off's standby request is never in it. `len` is the device's write length, another is `EINVAL`. `ENODEV`, whatever the length, if the file's device is gone; `ENODATA` if none was written since the device was bound, which a start of the kernel is, by kexec too. `ENOTTY` on `/dev/mcu-erp`, which has `MCULINK_IOC_ERP_GET`. Any open mode; it changes nothing of what the device is sent |
 
 The driver goes on sending that frame when its writer ends, so the mixer's settings in it (the
 equalisers, the limiter, the curves, the attenuators) stand through a program's restart. A program
