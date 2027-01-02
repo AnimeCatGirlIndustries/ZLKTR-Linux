@@ -104,10 +104,9 @@ static int d810_hw_params(struct snd_pcm_substream *substream, struct snd_pcm_hw
 	u64 alsa = max(100ULL, div_u64((u64)params_buffer_size(params) * 1100, rate));
 
 	substream->wait_time = min_t(u64, max(watch, alsa), LONG_MAX);
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK &&
-	    params_period_size(params) > D810_RAMP_END)
-		substream->runtime->silence_ramp = min(params_period_size(params) - D810_RAMP_END,
-						       D810_RAMP);
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
+		substream->runtime->silence_ramp = params_period_size(params) <= D810_RAMP_END ? 0 :
+			min(params_period_size(params) - D810_RAMP_END, D810_RAMP);
 
 	return 0;
 }

@@ -64,7 +64,7 @@ static void snd_pcm_silence_ramp(struct snd_pcm_runtime *runtime, snd_pcm_uframe
 {
 	snd_pcm_uframes_t appl_ptr = READ_ONCE(runtime->control->appl_ptr);
 	snd_pcm_uframes_t done = start >= appl_ptr ? start - appl_ptr : start + runtime->boundary - appl_ptr;
-	snd_pcm_uframes_t ramp = runtime->silence_ramp, last, ofs, end, n;
+	snd_pcm_uframes_t ramp = runtime->silence_ramp, last, first, ofs, end, n;
 	__le32 *area = (__le32 *)runtime->dma_area;
 	unsigned int channels = runtime->channels, c;
 
@@ -74,20 +74,22 @@ static void snd_pcm_silence_ramp(struct snd_pcm_runtime *runtime, snd_pcm_uframe
 	end = min(done + frames, ramp);
 	last = (appl_ptr ? appl_ptr : runtime->boundary) - 1;
 	last %= runtime->buffer_size;
+	first = start % runtime->buffer_size;
 	for (c = 0; c < channels; c++) {
 		s32 from = le32_to_cpu(area[last * channels + c]);
 		s64 value, step;
 
 		if (runtime->format == SNDRV_PCM_FORMAT_S24_LE)
 			from = sign_extend32(from, 23);
-		/* in 1/65536ths: one division a channel, none a frame */
+		/* in 1/65536ths, what is left over dropped towards zero, so that it ends there */
 		value = (s64)from * 65536;
 		step = div_s64(value, ramp);
 		value -= step * (s64)done;
-		for (n = done; n < end; n++) {
-			ofs = (appl_ptr + n) % runtime->buffer_size;
+		for (n = done, ofs = first; n < end; n++) {
 			value -= step;
-			area[ofs * channels + c] = cpu_to_le32((s32)(value >> 16));
+			area[ofs * channels + c] = cpu_to_le32((s32)((value + (value < 0 ? 0xffff : 0)) >> 16));
+			if (++ofs == runtime->buffer_size)
+				ofs = 0;
 		}
 	}
 }

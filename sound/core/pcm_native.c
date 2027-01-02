@@ -2793,6 +2793,7 @@ static void snd_pcm_wait_ramp(struct snd_pcm_substream *substream)
 	u64 ms;
 
 	if (!runtime->silence_ramp || runtime->silence_size < runtime->boundary ||
+	    runtime->stop_threshold < runtime->buffer_size + runtime->silence_ramp ||
 	    runtime->stop_threshold >= runtime->boundary || !runtime->rate ||
 	    READ_ONCE(runtime->state) != SNDRV_PCM_STATE_RUNNING)
 		return;

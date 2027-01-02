@@ -1508,16 +1508,16 @@ static int fsl_ssi_probe_from_dt(struct fsl_ssi *ssi)
 /*
  * A panic stops every CPU and no device: a stream that was playing goes on, its DMA repeating
  * the buffer until the machine is reset, seconds later. Turn the transmitter off, which ends it
- * with the frame on the wire. A stream that is open has the clock the register needs; with none
- * open there is nothing to stop.
+ * with the frame on the wire. A stream that was started has the clock the register needs; with
+ * none started there is nothing to stop. In the CPU's byte order, as the driver's regmap.
  */
 static int fsl_ssi_panic(struct notifier_block *nb, unsigned long action, void *data)
 {
 	struct fsl_ssi *ssi = container_of(nb, struct fsl_ssi, panic);
 
 	if (ssi->streams & BIT(TX))
-		writel_relaxed(readl_relaxed(ssi->iomem + REG_SSI_SCR) & ~SSI_SCR_TE,
-			       ssi->iomem + REG_SSI_SCR);
+		__raw_writel(__raw_readl(ssi->iomem + REG_SSI_SCR) & ~SSI_SCR_TE,
+			     ssi->iomem + REG_SSI_SCR);
 
 	return NOTIFY_DONE;
 }
