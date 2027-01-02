@@ -66,8 +66,7 @@ struct mculink_kind {
 	u32 rearm_ns;	/* framed by its chip select: the least time from a transfer's end to
 			 * the next one's start, while its port arms again; 0: gated */
 	bool erp;	/* the power controller: the power switch, the last frame */
-	u8 standby_byte0;	/* the mixer, a jog: byte 0 of a frame of zeros with the standby
-				 * request before the power goes; 0: no such request */
+	bool standby;	/* the mixer, a jog: takes the standby request before the power goes */
 	bool written;	/* transfers once for each frame written, never otherwise */
 	u16 counter_at;	/* where the frame's counter is, high byte first; 0: none */
 };
@@ -95,10 +94,10 @@ static const struct mculink_kind kind_panel = {
 };
 /* the mixer's and a jog's counters, stock's on the wire (notes/write-ring.md): the driver's */
 static const struct mculink_kind kind_mixer = {
-	.read_len = 56, .write_len = 96, .check_len = 52, .standby_byte0 = 0xa0, .counter_at = 8,
+	.read_len = 56, .write_len = 96, .check_len = 52, .standby = true, .counter_at = 8,
 };
 static const struct mculink_kind kind_jog = {
-	.read_len = 24, .write_len = 148, .check_len = 20, .standby_byte0 = 0x80, .counter_at = 78,
+	.read_len = 24, .write_len = 148, .check_len = 20, .standby = true, .counter_at = 78,
 };
 
 /* How long the power-off waits for the power controller to take the last frame, and then to
@@ -199,6 +198,7 @@ struct mculink_dev {
 	u32 generation;			/* grows each time the slot is bound */
 	bool erp;			/* the power controller: the only node that takes its calls */
 	bool standby;			/* the mixer, a jog: its link goes on at a power-off, for the standby request */
+	bool asked;			/* at a power-off: it was sent the request, on the frame a program last wrote */
 	u32 prepared_ms;		/* at a power-off: 1 + ms from the standby request to its answer; 0 not yet */
 	bool counter;			/* its frames carry the driver's counter */
 	struct regmap *src;		/* the power controller: the SRC, for GPR10's two bits; or NULL */
@@ -918,7 +918,7 @@ static const struct attribute_group mculink_group = {
 };
 __ATTRIBUTE_GROUPS(mculink);
 
-/* every standby device has answered its request (or is gone) */
+/* every device that was asked to stand by has answered (or is gone) */
 static bool mculink_standby_all_prepared(void)
 {
 	int i;
@@ -926,7 +926,7 @@ static bool mculink_standby_all_prepared(void)
 	for (i = 0; i < MCULINK_MAX; i++) {
 		struct mculink_dev *m = &devs[i];
 
-		if (m->spi && m->live && m->standby && !READ_ONCE(m->prepared_ms))
+		if (m->spi && m->live && m->asked && !READ_ONCE(m->prepared_ms))
 			return false;
 	}
 	return true;
@@ -940,6 +940,8 @@ static bool mculink_standby_all_prepared(void)
  * with nothing of it heard, and the supply goes 318 ms after the last frame was taken, whatever
  * any of them answers and whatever the switch says; with the switch on the machine then stands
  * by, its standby light lit, until the second key or the switch starts it again.
+ *
+ * One that no program wrote to since the start (recovery) is not asked: see Link.standby.
  *
  * Only here are they asked: the mixer lets the DSP go again at no request and a jog's display
  * comes back only at its reset, so a restart, a kexec and a halt must never ask them. And only
@@ -971,16 +973,17 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 	mculink_standby_asked = ktime_get();
 	/* pairs with the transfer path's acquire: the time is seen whenever the request is */
 	smp_store_release(&mculink_standby_asking, true);
-	dev_info(&d->spi->dev, "power-off: the mute is closed; the mixer and the jogs are asked to stand by\n");
+	dev_info(&d->spi->dev, "power-off: the mute is closed; the mixer and the jogs that a program wrote to are asked to stand by\n");
 	for (i = 0; i < MCULINK_MAX; i++) {
 		struct mculink_dev *m = &devs[i];
 
 		if (!m->spi || !m->live || !m->standby)
 			continue;
 		mutex_lock(&m->lock);
-		mculink_link_standby(m->index, ktime_get_ns());
+		m->asked = mculink_link_standby(m->index, ktime_get_ns());
 		mutex_unlock(&m->lock);
-		mculink_kick(m);
+		if (m->asked)
+			mculink_kick(m);
 	}
 	wait_event_timeout(mculink_power_off_wq, mculink_standby_all_prepared(),
 			   msecs_to_jiffies(MCULINK_STANDBY_WAIT_MS));
@@ -988,7 +991,7 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 		struct mculink_dev *m = &devs[i];
 		u32 ms = READ_ONCE(m->prepared_ms);
 
-		if (!m->spi || !m->live || !m->standby)
+		if (!m->spi || !m->live || !m->asked)
 			continue;
 		if (ms)
 			dev_info(&m->spi->dev, "power-off: the %s is prepared for standby after %u ms\n",
@@ -1125,7 +1128,8 @@ static int mculink_probe(struct spi_device *spi)
 	d->generation++;
 	d->reader = false;
 	d->erp = kind->erp;
-	d->standby = kind->standby_byte0 != 0;
+	d->standby = kind->standby;
+	d->asked = false;
 	d->counter = kind->counter_at != 0;
 	d->src = NULL;
 	d->writers = 0;

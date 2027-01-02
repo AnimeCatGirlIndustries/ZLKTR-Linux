@@ -67,10 +67,8 @@ pub const Kind = extern struct {
     rearm_ns: u32 = 0,
     /// The power controller: its reply carries the power switch, and it takes the last frame.
     erp: bool,
-    /// A kind that takes the standby request before the machine's power goes (the mixer and
-    /// the jogs): byte 0 of the frame of zeros that carries it when no program ever wrote a
-    /// frame. 0: the kind has no standby request.
-    standby_byte0: u8,
+    /// The mixer and the jogs: the kind takes the standby request before the machine's power goes.
+    standby: bool = false,
     /// A written device (the panel's update port) transfers once for each frame written to it,
     /// and never otherwise: nothing on the deck needs it to run (panel.md).
     written: bool = false,
@@ -90,10 +88,6 @@ pub const Kind = extern struct {
 /// at the kernel's power-off only, once the power controller's last frame has closed the
 /// mute, and never at a restart, a kexec or a halt.
 pub const standby_bit: u8 = 0x80;
-/// Stock's byte 0 with the request, on a frame of zeros: the mixer's, the request and the
-/// start-up flag (bit 5); a jog's, the request alone.
-pub const mixer_standby_byte0: u8 = 0xa0;
-pub const jog_standby_byte0: u8 = 0x80;
 
 /// The power controller's reply: where the power switch is, bit 0 (1 on, 0 off). The
 /// firmware writes the bit alone; the byte's other bits are not the switch.
@@ -509,10 +503,9 @@ pub const Link = struct {
     write_len: usize = 0,
     check_len: usize = 0,
     erp: bool = false,
-    /// The mixer, a jog: byte 0 of a frame of zeros with the standby request (`Kind`); 0 for
-    /// a kind without one.
-    standby_byte0: u8 = 0,
-    /// The mixer, a jog: its last good reply says "standby prepared".
+    /// The mixer, a jog: the kind takes the standby request (`Kind`).
+    takes_standby: bool = false,
+    /// Its last good reply says "standby prepared".
     standby_prepared: bool = false,
     /// The standby request stands (`standby`): no written frame replaces it.
     standby_asked: bool = false,
@@ -591,7 +584,7 @@ pub const Link = struct {
             .write_len = kind.write_len,
             .check_len = kind.check_len,
             .erp = kind.erp,
-            .standby_byte0 = kind.standby_byte0,
+            .takes_standby = kind.standby,
             .counter_at = kind.counter_at,
             .pace = .{ .period_ns = kind.period_ns, .rearm_ns = kind.rearm_ns, .written = kind.written },
             .queue = .{ .record_len = header_len + kind.read_len },
@@ -800,7 +793,7 @@ pub const Link = struct {
         if (l.erp) if (sent_mute_off) |req| {
             result.mute_taken = l.mute.received(req, after);
         };
-        if (l.standby_byte0 != 0) l.standby_prepared = reply[0] & standby_bit != 0;
+        if (l.takes_standby) l.standby_prepared = reply[0] & standby_bit != 0;
         if (l.erp) {
             const on = reply[switch_at] & switch_bit != 0;
             result.switch_changed = l.switch_on == null or l.switch_on.? != on;
@@ -888,20 +881,15 @@ pub const Link = struct {
     }
 
     /// The machine's power is about to go (the mixer and the jogs only): the frame last
-    /// written is sent with the standby request in byte 0 and its check stamped again, or, if
-    /// no program ever wrote one, a frame of zeros with stock's byte 0 and its check (a frame
-    /// whose check fails is dropped whole, so zeros alone ask nothing). The frame's counter and
-    /// records are left as they are: the mixer reads byte 0 whether or not its counter has
-    /// moved, and a jog reads its header whatever its records' sequences. False for a kind
-    /// without the request.
+    /// written is sent with the standby request in byte 0. Its records are left as they are: the
+    /// mixer reads byte 0 whether or not its counter has moved, and a jog reads its header
+    /// whatever its records' sequences. Returns whether the request is sent: not for a kind
+    /// without one, nor where no program wrote a frame since the start (recovery), whose
+    /// microcontroller is left as it is: the only frame to carry the request would be one made
+    /// up here, with every setting in it zero.
     pub fn standby(l: *Link, now: u64) bool {
-        if (l.standby_byte0 == 0) return false;
-        if (!l.written) {
-            @memset(l.tx[0..l.write_len], 0);
-            l.tx[0] = l.standby_byte0;
-        } else l.tx[0] |= standby_bit;
-        // its counter and check are stamped on the way out, as every frame's
-        l.written = true;
+        if (!l.takes_standby or !l.written) return false;
+        l.tx[0] |= standby_bit;
         l.standby_asked = true;
         l.pace.tx_since_ns = now;
         l.pace.tx_pending = true;
@@ -1114,17 +1102,16 @@ export fn mculink_link_erp_get(index: u32, out: *ErpState) c_int {
     return 0;
 }
 
-/// The machine's power is about to go: the mixer is sent its standby request. Returns
-/// whether this device is the mixer.
+/// The machine's power is about to go: whether this device is sent its standby request.
 export fn mculink_link_standby(index: u32, now: u64) bool {
     const l = slot(index) orelse return false;
     return l.standby(now);
 }
 
-/// Whether the last good reply of a kind with the standby request said "standby prepared".
+/// Whether the last good reply of a device that was sent its standby request said "standby prepared".
 export fn mculink_link_standby_prepared(index: u32) bool {
     const l = slot(index) orelse return false;
-    return l.standby_byte0 != 0 and l.standby_prepared;
+    return l.standby_asked and l.standby_prepared;
 }
 
 /// A file was opened for writing on the node, the first one: a producer holds it, and the
@@ -1194,13 +1181,13 @@ export fn mculink_link_counters(index: u32, out: *[6]u64) void {
 const testing = @import("std").testing;
 const ms: u64 = 1_000_000;
 
-const erp: Kind = .{ .read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .erp = true, .standby_byte0 = 0 };
-const panel: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 0, .rearm_ns = 2 * ms, .erp = false, .standby_byte0 = 0, .written = true };
+const erp: Kind = .{ .read_len = 36, .write_len = 116, .check_len = 32, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .erp = true };
+const panel: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 0, .rearm_ns = 2 * ms, .erp = false, .written = true };
 /// A polled kind with the panel's lengths and no power controller's composed frame: the pacing
 /// alone.
-const polled: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .erp = false, .standby_byte0 = 0 };
-const mixer: Kind = .{ .read_len = 56, .write_len = 96, .check_len = 52, .period_ns = 0, .erp = false, .standby_byte0 = mixer_standby_byte0, .counter_at = 8 };
-const jog: Kind = .{ .read_len = 24, .write_len = 148, .check_len = 20, .period_ns = 0, .erp = false, .standby_byte0 = jog_standby_byte0, .counter_at = 78 };
+const polled: Kind = .{ .read_len = 20, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .erp = false };
+const mixer: Kind = .{ .read_len = 56, .write_len = 96, .check_len = 52, .period_ns = 0, .erp = false, .standby = true, .counter_at = 8 };
+const jog: Kind = .{ .read_len = 24, .write_len = 148, .check_len = 20, .period_ns = 0, .erp = false, .standby = true, .counter_at = 78 };
 
 /// What the driver puts on the wire for a written frame: the frame with the link's counter as
 /// last sent (a kind with one) and the check stamped.
@@ -1607,7 +1594,7 @@ test "the last frame is said taken by the first transfer that carried it and cam
     try testing.expect(!l.done(true, &replyOf(erp, 1), 10 * ms, 0, 11 * ms).last_taken);
 }
 
-test "the mixer's standby request: the last written frame with byte 0 bit 7 and its check again, or stock's byte 0 on zeros; prepared read from the reply; no other kind" {
+test "the mixer's standby request: the last written frame with byte 0 bit 7 and its check again; prepared read from the reply; not where no program wrote, and no other kind" {
     var tx: [max_frame]u8 = @splat(0xff);
     var l: Link = .{};
     l.init(mixer, 0);
@@ -1631,16 +1618,12 @@ test "the mixer's standby request: the last written frame with byte 0 bit 7 and 
     // the mixer answers prepared in byte 0 bit 7 of a reply whose check passes
     _ = l.done(true, &replyOf(mixer, 0x88), 3 * ms, 0, 3 * ms);
     try testing.expect(l.standby_prepared);
-    // no program ever wrote: zeros with stock's byte 0
+    // no program ever wrote: not asked, and its zeros go on without a check, which it drops
     var n: Link = .{};
     n.init(mixer, 0);
-    try testing.expect(n.standby(0));
+    try testing.expect(!n.standby(0));
     try testing.expectEqual(Link.Step{ .transfer = 96 }, n.step(ms, true, &tx));
-    var stock: [96]u8 = @splat(0);
-    stock[0] = mixer_standby_byte0;
-    try expectOnWire(&n, &stock, tx[0..96]);
-    try testing.expectEqual(@as(u16, 1), n.counter);
-    try testing.expect(checkPasses(tx[0..96], 92));
+    try testing.expectEqualSlices(u8, &@as([96]u8, @splat(0)), tx[0..96]);
     // not the power controller or the panel
     var p: Link = .{};
     p.init(erp, 0);
@@ -1648,11 +1631,6 @@ test "the mixer's standby request: the last written frame with byte 0 bit 7 and 
     var q: Link = .{};
     q.init(panel, 0);
     try testing.expect(!q.standby(0));
-    try testing.expect(!mculinkPrepared(&q));
-}
-
-fn mculinkPrepared(l: *const Link) bool {
-    return l.standby_byte0 != 0 and l.standby_prepared;
 }
 
 /// A jog's reply as its firmware builds it: byte 0 bit 7 when built from a frame with the
@@ -1669,7 +1647,7 @@ fn jogReply(prepared: bool) [max_frame]u8 {
     return r;
 }
 
-test "a jog's standby request: the last written frame with byte 0 bit 7 and its check, or 0x80 on zeros with its check; prepared two transfers after, as its reply lags" {
+test "a jog's standby request: the last written frame with byte 0 bit 7 and its check; prepared two transfers after, as its reply lags; not where no program wrote" {
     var tx: [max_frame]u8 = @splat(0xff);
     var l: Link = .{};
     l.init(jog, 0);
@@ -1682,7 +1660,7 @@ test "a jog's standby request: the last written frame with byte 0 bit 7 and its 
     try testing.expectEqual(Link.Write.taken, l.write(&frame, 0));
     _ = l.step(ms, true, &tx);
     _ = l.done(true, &jogReply(false), ms, 0, ms);
-    try testing.expect(!mculinkPrepared(&l));
+    try testing.expect(!l.standby_prepared);
     try testing.expect(l.standby(2 * ms));
     // the frame N with the request; the jog answers it in transfer N + 2
     var t: u64 = 3 * ms;
@@ -1696,7 +1674,7 @@ test "a jog's standby request: the last written frame with byte 0 bit 7 and its 
         try expectOnWire(&l, &asked, tx[0..148]);
         try testing.expect(checkPasses(tx[0..148], 144));
         _ = l.done(true, &jogReply(prepared_in_reply), t, 0, t);
-        try testing.expectEqual(i >= 2, mculinkPrepared(&l));
+        try testing.expectEqual(i >= 2, l.standby_prepared);
         t += ms;
     }
     // a program's frame written now would take the request away: refused while it stands
@@ -1704,16 +1682,11 @@ test "a jog's standby request: the last written frame with byte 0 bit 7 and its 
     l.pace.asserted_anew = true;
     _ = l.step(t, true, &tx);
     try testing.expectEqual(@as(u8, 0x82), tx[0]);
-    // no program ever wrote: zeros with 0x80 and the check (zeros alone are dropped by the jog)
     var n: Link = .{};
     n.init(jog, 0);
-    try testing.expect(n.standby(0));
+    try testing.expect(!n.standby(0));
     try testing.expectEqual(Link.Step{ .transfer = 148 }, n.step(ms, true, &tx));
-    var stock: [148]u8 = @splat(0);
-    stock[0] = jog_standby_byte0;
-    try expectOnWire(&n, &stock, tx[0..148]);
-    try testing.expect(checkPasses(tx[0..148], 144));
-    try testing.expectEqualSlices(u8, &[_]u8{ 0, 0 }, tx[146..148]);
+    try testing.expectEqualSlices(u8, &@as([148]u8, @splat(0)), tx[0..148]);
 }
 
 fn erpOk() [max_frame]u8 {
@@ -1896,7 +1869,7 @@ test "zeros of the longer length until the first write; then the written frame o
     }
     // a kind whose reply is the longer: the frame, then zeros to the read length
     var p: Link = .{};
-    p.init(.{ .read_len = 40, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .erp = false, .standby_byte0 = 0 }, 0);
+    p.init(.{ .read_len = 40, .write_len = 20, .check_len = 16, .period_ns = 2 * ms, .rearm_ns = 1 * ms, .erp = false }, 0);
     try testing.expectEqual(Link.Write.taken, p.write(frame[0..20], 0));
     try testing.expectEqual(Link.Step{ .transfer = 40 }, p.step(0, false, &tx));
     try expectOnWire(&p, frame[0..20], tx[0..20]);
