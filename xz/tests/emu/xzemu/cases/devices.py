@@ -783,8 +783,10 @@ def flips(ctx, rounds, held, more, idle_ms=0):
     def span(values):
         return f"{min(values)} to {max(values)} us" if values and min(values) >= 0 else "never, for some" if values else "-"
 
-    # a held flip asked too late made no race (xzt calls it void): most must have made one
-    ok = (done == rounds + held and early == 0 and at_rest == 0 and placed == 1 and taken == done
+    # a held flip asked too late made no race (xzt calls it void): most must have made one. The
+    # buffers taken are the flips and the program's first picture, for which the display, left on
+    # by the program before, needs no mode set
+    ok = (done == rounds + held and early == 0 and at_rest == 0 and placed == 1 and taken == done + 1
           and 2 * void <= held)
     made = [h for h in hold if h[0] * 1000 <= frame_ns * 3 // 10]
     return ok, (f"{len(rest)} flips at rest and {len(hold)} held ({void} of them asked too late to make the race), the display's "
@@ -794,7 +796,7 @@ def flips(ctx, rounds, held, more, idle_ms=0):
                 f"a ready bit last seen {span([r[4] for r in rest if r[4] >= 0])} after the event at rest, "
                 f"{span([h[6] for h in made if h[6] >= 0])} held; "
                 f"a held flip done {span([h[1] for h in made])} after it was asked, a frame {frame_ns // 1000} us; "
-                f"the machine took {taken} buffers for {done} flips")
+                f"the machine took {taken} buffers for the first picture and {done} flips")
 
 
 @case("display.flip-taken")

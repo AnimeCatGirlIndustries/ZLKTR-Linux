@@ -401,24 +401,44 @@ def sound_panic_silent(ctx):
 
 @case("sound.pads-off-at-shutdown")
 def sound_pads_off_at_shutdown(ctx):
-    """The audio links' pads are on the links while the system runs and are inputs once the kernel
-    has shut its devices down, as it does before a restart. The SoC keeps the pads' muxing through
-    a warm reset and not the audio mux's routes, whose defaults drive deck 1's data and the clocks
-    the DSP gives the converters; the emulator has neither, so this reads the pads alone. The six
-    that only receive have no output driver at any time, for the resets that run no shutdown."""
+    """The audio links' pads are on the links while the system runs, and are inputs once the kernel
+    has shut its devices down, as it does before a restart, and still after the reset, until the
+    next kernel gives them back. The SoC keeps the pads' registers through a warm reset and not the
+    audio mux's routes, whose defaults drive deck 1's data and the clocks the DSP gives the
+    converters. A panic's reset runs no shutdown and leaves the pads on the links: the six that
+    only receive have no output driver then, nor at any other time. Read with the machine held
+    between the reset and the next kernel's first instruction. The emulator keeps the pads'
+    registers as the SoC does and routes nothing by them: what the lines carry is not seen here."""
     m = ctx.m
-    running, driven = [m.qmp.word(at) & 7 for at in SOUND_PADS], drives(m)
+
+    def pads():
+        return [m.qmp.word(at) & 7 for at in SOUND_PADS], drives(m)
+
+    def reset():
+        """The pads as a reset leaves them, no kernel having run since; the start; the pads then."""
+        m.qmp.cmd("stop")
+        m.qmp.cmd("system_reset")
+        left = pads()
+        m.qmp.cmd("cont")
+        return left, back(ctx), pads()
+
+    links, rest = [4] * 4 + [2] * 4, [5] * 8
+    running = pads()
     seen = len(m.console())
     detached(ctx, "halt -f")
     halted = m.until(lambda: "System halted" in m.console()[seen:], RESET_S)
-    after = [m.qmp.word(at) & 7 for at in SOUND_PADS]
-    driven += drives(m)
-    m.qmp.cmd("system_reset")
-    up = back(ctx)
-    again = [m.qmp.word(at) & 7 for at in SOUND_PADS]
-    ok = running == again == [4] * 4 + [2] * 4 and halted and after == [5] * 8 and not any(driven) and up
-    return ok, (f"the pads' functions running {running}, after the halt {after}, started again {again}; the drive of those that only "
-                f"receive, running and after the halt {driven}; halted {bool(halted)}")
+    after = pads()
+    left, up, again = reset()
+    seen = len(m.console())
+    m.out("touch /tmp/panic")
+    died = m.until(lambda: "Kernel panic" in m.console()[seen:], RESET_S)
+    panicked, up2, last = reset()
+    every = (running, after, left, again, panicked, last)
+    ok = halted and up and died and up2 and [f for f, _ in every] == [links, rest, rest, links, links, links] \
+        and not any(any(d) for _, d in every)
+    return ok, (f"the pads' functions running {running[0]}, after the halt {after[0]}, after the reset {left[0]}, started again {again[0]}; "
+                f"after a panic and a reset {panicked[0]}, started again {last[0]}; the drive of those that only receive, at each of the "
+                f"six: {[d for _, d in every]}; halted {bool(halted)}, the panic said {bool(died)}")
 
 
 @link_case("power.off-switch-on")

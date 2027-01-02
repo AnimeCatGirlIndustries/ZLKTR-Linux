@@ -1540,6 +1540,9 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
     var early_at_rest: u32 = 0;
     var voided: u32 = 0;
     var done: u32 = 0;
+    // the first picture, a flip too where the display was on, is taken before the next is asked:
+    // its commit returns at a frame's end, and the IPU takes the buffer a little after that
+    sleepUntil(now() + 2 * frame_ns);
     var fb = s.fb_b;
     for (0..rounds) |i| {
         // at rest: the event gives the frames' phase

@@ -488,7 +488,7 @@ buffer-ready bits and current-buffer bit through `/dev/mem` around each event (`
 |---|---|
 | The end-of-frame interrupt | once the frame's last data has been read. The event's time is taken in its handler, tens of microseconds later |
 | A ready buffer taken | 0.48 ms after that interrupt, in the blanking: the ready bit clears and the current buffer changes in one step, 468 to 485 us after the event's time for every flip committed in mid-frame. The reference manual does not give the delay |
-| A commit inside those 0.48 ms | taken in that same blanking; its event still comes at the next frame's end |
+| A commit inside those 0.48 ms | taken in that same blanking; its event still comes at the next frame's end. If the picture whose event has just come is not taken yet, the commit takes its buffer and that picture is never shown: a client that flips straight after each event (60 to 300 us) lost one or two of 61 that way (emulator, 2027-01-02, key `8c73fe3f`, three runs, by the buffers the IPU took). One is lost each time the client comes into this window; while it stays there every picture is taken. Not put right: the event would have to wait for the buffer's being taken |
 
 A flip's event goes out at the first frame's end after its commit, and the driver orders the
 two by counting. The interrupt has a handler of its own in interrupt context, never masked

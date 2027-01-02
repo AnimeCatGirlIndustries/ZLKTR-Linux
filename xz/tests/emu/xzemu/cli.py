@@ -33,8 +33,8 @@ VARIANTS = ("utility", "recovery", "release")
 # their firmware, their counts over the monitor), so a run takes that build and no other: a
 # checkout's build moves under its own project's work. A new tag is a change here, with the
 # cases that it moves.
-EMU_TAG = "v20270101-1"
-EMU_COMMIT = "e999a34"
+EMU_TAG = "v20270102-1"
+EMU_COMMIT = "4064313"
 EMU_STORE = None     # the emulator's store, when a test names one: else emulator/ in the build directory
 
 
