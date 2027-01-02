@@ -87,8 +87,8 @@ pub const Kind = extern struct {
 /// puts out its backlight, its ring and its four lights and deletes its display's task, which
 /// nothing but its reset makes again; its reply built from the frame with the request says
 /// prepared, two transfers after that frame (jog.md, the reply's lag). So the request is sent
-/// at the kernel's power-off only, before the power controller's last frame, and never at a
-/// restart, a kexec or a halt.
+/// at the kernel's power-off only, once the power controller's last frame has closed the
+/// mute, and never at a restart, a kexec or a halt.
 pub const standby_bit: u8 = 0x80;
 /// Stock's byte 0 with the request, on a frame of zeros: the mixer's, the request and the
 /// start-up flag (bit 5); a jog's, the request alone.
@@ -158,8 +158,8 @@ pub const ErpState = extern struct {
     standby_light: u8,
     reserved: [2]u8,
 
-    /// Unheld: the state the driver holds by itself, from binding and whenever no program
-    /// holds the node open for writing. The mute's release not requested, every light dark.
+    /// The state the driver holds by itself from binding until a program sets one: the
+    /// mute's release not requested, every light dark.
     pub const unheld: ErpState = .{ .lights = .{ lights_dark, lights_dark }, .mute_off = 0, .standby_light = 0, .reserved = .{ 0, 0 } };
 };
 
@@ -540,6 +540,8 @@ pub const Link = struct {
     /// reply), and whether the kernel is powering off (the last frame is what is sent).
     switch_on: ?bool = null,
     powering_off: bool = false,
+    /// The transfer on the bus carries the last frame.
+    carrying_last: bool = false,
     /// The power controller: the fields its frame is composed from (`setErp`).
     /// `lights_set`: the program has set a state of its own since it opened the node, so the
     /// mute call leaves the lights alone.
@@ -616,14 +618,25 @@ pub const Link = struct {
     }
 
     /// The last file open for writing was closed, by a program that stopped or one that
-    /// died. The power controller goes back to the state the driver holds by itself; every
-    /// other kind keeps being sent the frame last written (zeros are a frame no
-    /// microcontroller accepts).
+    /// died. Every kind keeps being sent the frame last written, so that nothing steps
+    /// while the outputs are open; the power controller's alone with the release's request
+    /// taken back, which closes nothing once it was taken, and before that leaves no outputs
+    /// asked up by a program that is gone.
     pub fn released(l: *Link, now: u64) void {
         l.held = false;
         if (!l.erp) return;
         l.lights_set = false;
-        l.setErp(ErpState.unheld, now);
+        var s = l.state;
+        s.mute_off = 0;
+        l.setErp(s, now);
+    }
+
+    /// The kernel is powering off: from the next transfer the power controller is sent the
+    /// last frame. False for another kind.
+    pub fn powerOff(l: *Link) bool {
+        if (!l.erp) return false;
+        l.powering_off = true;
+        return true;
     }
 
     /// The device answers, or does not for this reason: a change is one state record for
@@ -685,6 +698,7 @@ pub const Link = struct {
                     return .{ .realign = k };
                 }
                 l.sent_mute_off = null;
+                l.carrying_last = l.powering_off;
                 if (l.powering_off) {
                     @memset(tx_out[0..l.write_len], 0);
                     tx_out[mute_off_at] = 1;
@@ -728,6 +742,9 @@ pub const Link = struct {
         /// The power controller took the mute's release with this transfer's frame: it opens
         /// `mute_release_ns` later whatever follows, a warm restart included.
         mute_taken: bool = false,
+        /// The power controller took the last frame with this transfer: it closes the mute 8 ms
+        /// later and cuts the supply 318 ms later, whatever follows.
+        last_taken: bool = false,
     };
 
     /// The transfer `step` asked for ended at `after`. `ok` is whether it worked; `rx` is
@@ -773,7 +790,7 @@ pub const Link = struct {
         }
         l.slip = 0;
         l.slip_run = 0;
-        var result: Done = .{ .mute_opened = mute_opened };
+        var result: Done = .{ .mute_opened = mute_opened, .last_taken = l.carrying_last };
         // a reply that passes its check: the controller's port was armed for this transfer
         // and it took the frame, at the transfer's end
         if (l.erp) if (sent_mute_off) |req| {
@@ -840,7 +857,10 @@ pub const Link = struct {
         if (!l.erp) return false;
         var s = l.state;
         s.mute_off = @intFromBool(up);
-        if (!l.lights_set) s.lights = if (up) lights_stock_settled else ErpState.unheld.lights;
+        if (!l.lights_set) {
+            s.lights = if (up) lights_stock_settled else ErpState.unheld.lights;
+            s.standby_light = 0;
+        }
         l.setErp(s, now);
         return true;
     }
@@ -1015,12 +1035,13 @@ export fn mculink_link_step(index: u32, now: u64, line: bool, anew: bool, tx_out
 /// The transfer ended. Bit 0: the power switch moved or was read for the first time; bit 1:
 /// it went back on during the controller's wait for the power-down (`Done.back_on_in_wait`);
 /// bit 2: the controller's mute opened (`Done.mute_opened`); bit 3: the controller took the
-/// mute's release (`Done.mute_taken`).
+/// mute's release (`Done.mute_taken`); bit 4: it took the last frame (`Done.last_taken`).
 export fn mculink_link_done(index: u32, ok: bool, rx: [*]const u8, start: u64, edge: u64, after: u64) c_int {
     const l = slot(index) orelse return 0;
     const d = l.done(ok, rx[0..max_frame], start, edge, after);
     return @as(c_int, @intFromBool(d.switch_changed)) | (@as(c_int, @intFromBool(d.back_on_in_wait)) << 1) |
-        (@as(c_int, @intFromBool(d.mute_opened)) << 2) | (@as(c_int, @intFromBool(d.mute_taken)) << 3);
+        (@as(c_int, @intFromBool(d.mute_opened)) << 2) | (@as(c_int, @intFromBool(d.mute_taken)) << 3) |
+        (@as(c_int, @intFromBool(d.last_taken)) << 4);
 }
 
 /// The partial transfer asked for by a negative `mculink_link_step` ended.
@@ -1039,9 +1060,7 @@ export fn mculink_link_switch(index: u32) c_int {
 /// last frame. Returns whether this device is the power controller.
 export fn mculink_link_power_off(index: u32) bool {
     const l = slot(index) orelse return false;
-    if (!l.erp) return false;
-    l.powering_off = true;
-    return true;
+    return l.powerOff();
 }
 
 /// The program's call for the outputs: 0, or -EINVAL if this is not the power controller.
@@ -1527,11 +1546,17 @@ test "the mute call: up is stock's settled frame byte for byte, down the startin
     try testing.expectEqualSlices(u8, &[_]u8{ 0x01, 0x80, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00 }, tx[104..112]);
     try testing.expect(checkPasses(tx[0..116], 112));
     _ = l.done(true, &replyOf(erp, 1), 50 * ms, 0, 50 * ms);
-    // the node's last writer closes, by a stop or a death: the starting frame again, and the
-    // next program's mute call is stock's frame once more
+    // the node's last writer closes, by a stop or a death: the same frame with the release's
+    // request taken back, every light as it stood; the next program's mute call is stock's
+    var stood: [116]u8 = tx[0..116].*;
+    stood[mute_off_at] = 0;
+    const check = crc16(stood[0..112]);
+    stood[112] = @truncate(check >> 8);
+    stood[113] = @truncate(check);
     l.released(51 * ms);
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(60 * ms, false, &tx));
-    try testing.expectEqualSlices(u8, &want, tx[0..116]);
+    try testing.expectEqualSlices(u8, &stood, tx[0..116]);
+    try testing.expectEqual(@as(u8, 1), l.state.standby_light);
     _ = l.done(true, &replyOf(erp, 1), 60 * ms, 0, 60 * ms);
     try testing.expect(l.askMute(true, 61 * ms));
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(70 * ms, false, &tx));
@@ -1550,6 +1575,28 @@ test "the mute call: up is stock's settled frame byte for byte, down the startin
     m.released(ms);
     try testing.expectEqual(Link.Step{ .transfer = 96 }, m.step(2 * ms, true, &tx));
     try expectOnWire(&m, &frame, tx[0..96]);
+}
+
+test "the last frame is said taken by the first transfer that carried it and came back with a good reply, and only while powering off" {
+    var tx: [max_frame]u8 = undefined;
+    var l: Link = .{};
+    l.init(erp, 0);
+    _ = l.step(0, false, &tx);
+    try testing.expect(!l.done(true, &replyOf(erp, 1), 0, 0, 0).last_taken);
+    // a transfer on the bus when the power-off is asked carries the frame before it
+    _ = l.step(2 * ms, false, &tx);
+    try testing.expect(l.powerOff());
+    try testing.expect(!l.done(true, &replyOf(erp, 1), 2 * ms, 0, 3 * ms).last_taken);
+    // one that failed, one whose reply does not pass its check: not taken
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(4 * ms, false, &tx));
+    try testing.expectEqual(power_down, tx[power_down_at]);
+    try testing.expect(!l.done(false, &replyOf(erp, 1), 4 * ms, 0, 5 * ms).last_taken);
+    _ = l.step(6 * ms, false, &tx);
+    var bad = replyOf(erp, 1);
+    bad[0] ^= 1;
+    try testing.expect(!l.done(true, &bad, 6 * ms, 0, 7 * ms).last_taken);
+    _ = l.step(8 * ms, false, &tx);
+    try testing.expect(l.done(true, &replyOf(erp, 1), 8 * ms, 0, 9 * ms).last_taken);
 }
 
 test "the mixer's standby request: the last written frame with byte 0 bit 7 and its check again, or stock's byte 0 on zeros; prepared read from the reply; no other kind" {

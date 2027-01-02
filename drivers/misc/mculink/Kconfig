@@ -8,7 +8,7 @@ config XZ_MCULINK
 	  (/dev/mcu-<label>), moving its frames over SPI, paced by its ready
 	  line or its poll; the power switch as an input device; the power
 	  controller's analogue mute by its firmware's timing, kept across a
-	  warm reset in two bits of the SRC's GPR10; at power-off the mixer's
-	  and the jogs' standby requests, then the power controller's last
-	  frame. The logic is a Zig object (link.zig), built with the zig
+	  warm reset in two bits of the SRC's GPR10; at power-off the power
+	  controller's last frame, which closes the mute, then the mixer's
+	  and the jogs' standby requests. The logic is a Zig object (link.zig), built with the zig
 	  compiler, which must be on the path.

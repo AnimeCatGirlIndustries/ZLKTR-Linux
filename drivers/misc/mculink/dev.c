@@ -101,15 +101,19 @@ static const struct mculink_kind kind_jog = {
 	.read_len = 24, .write_len = 148, .check_len = 20, .standby_byte0 = 0x80, .counter_at = 78,
 };
 
-/* How long the power-off waits for the power controller to remove the supply. */
+/* How long the power-off waits for the power controller to take the last frame, and then to
+ * remove the supply (318 ms after it took it), before it says so. */
 #define MCULINK_POWER_OFF_WAIT_MS	3000
 
+/* From the power controller taking the last frame to the mute closed: 8 ms by its firmware
+ * (power-controller.md), and margin. What the mixer and the jogs are asked comes after. */
+#define MCULINK_MUTE_CLOSED_MS		10
+
 /* How long the power-off waits for the mixer and the jogs to answer their standby request,
- * all asked at once: stock waits for each answer with no limit; the mixer gives it 11 passes
- * of its system task after the request, about 11 ms (mixer.md), a jog in its reply two
- * transfers after the frame (jog.md). One that does not answer is said and does not hold
- * the power-off longer. */
-#define MCULINK_STANDBY_WAIT_MS		500
+ * all asked at once, before it says which did not: the mixer answers after 11 passes of its
+ * system task, about 11 ms (mixer.md), a jog in its reply two transfers after the frame
+ * (jog.md). Inside the 318 ms the supply stays, so that what is said is kept. */
+#define MCULINK_STANDBY_WAIT_MS		200
 
 /* How long MCULINK_IOC_MUTE_WAIT with 2 waits for the mute to open: a cold start's
  * 12.68 s after the resets' release (power-controller.md, "The mute"), and margin. */
@@ -332,7 +336,9 @@ static void mculink_mute_opened(struct mculink_dev *d)
 /* the power-off's standby request: when it was made, and its answers' wait */
 static ktime_t mculink_standby_asked;
 static bool mculink_standby_asking;
-static DECLARE_WAIT_QUEUE_HEAD(mculink_standby_wq);
+/* the power controller has taken the last frame */
+static bool mculink_last_taken;
+static DECLARE_WAIT_QUEUE_HEAD(mculink_power_off_wq);
 
 static void mculink_work(struct work_struct *work);
 static void mculink_kwork(struct kthread_work *work);
@@ -474,8 +480,10 @@ static void mculink_run(struct mculink_dev *d)
 			mculink_mute_taken(d);
 		if (moved & 4)
 			mculink_mute_opened(d);
-		if (prepared)
-			wake_up(&mculink_standby_wq);
+		if (moved & 16)
+			WRITE_ONCE(mculink_last_taken, true);
+		if (prepared || (moved & 16))
+			wake_up(&mculink_power_off_wq);
 		/* readers and writers wait on one queue: a record to read, or the slot free */
 		if (queued || waiting)
 			wake_up_interruptible(&d->readers);
@@ -601,9 +609,10 @@ static int mculink_release(struct inode *inode, struct file *file)
 		if (file->f_mode & FMODE_READ)
 			d->reader = false;
 		/*
-		 * The last writer has gone, by a stop or by a death: the power controller is sent
-		 * the state the driver holds by itself again (the mute's release not requested,
-		 * the lights dark), so a program that died leaves no outputs asked up.
+		 * The last writer has gone, by a stop or by a death: each link goes on with the
+		 * frame last written, so that nothing steps while the outputs are open; the power
+		 * controller's with the mute's release no longer requested, so that a program that
+		 * died before the mute opened leaves no outputs asked up.
 		 */
 		if ((file->f_mode & FMODE_WRITE) && !--d->writers && d->live) {
 			mculink_link_released(d->index, ktime_get_ns());
@@ -924,36 +933,45 @@ static bool mculink_standby_all_prepared(void)
 }
 
 /*
- * The kernel is powering off: from here the power controller is sent the last frame on every
- * transfer, and this waits for the supply to go. The work item and its timer carry the
- * transfers as before. The controller obeys the frame whatever its switch says: it closes
- * the mute at once and removes the supply 310 ms later; with the switch on the machine then
- * stands by, its standby light lit, until the second key or the switch starts it again.
- * There is nothing to do but go on sending: a supply still there after the wait is a
- * controller that has not taken the frame (a link out of step, a controller already asked
- * for something else), which is said once.
+ * The kernel is powering off. The mute closes first: the power controller is sent the last
+ * frame on every transfer, and closes the mute 8 ms after it takes one. Then the mixer and the
+ * jogs are asked to stand by (the mixer puts the DSP in reset about 82 ms after, which powers
+ * the converters down; a jog puts out its backlight, ring and lights and drops its display),
+ * with nothing of it heard, and the supply goes 318 ms after the last frame was taken, whatever
+ * any of them answers and whatever the switch says; with the switch on the machine then stands
+ * by, its standby light lit, until the second key or the switch starts it again.
+ *
+ * Only here are they asked: the mixer lets the DSP go again at no request and a jog's display
+ * comes back only at its reset, so a restart, a kexec and a halt must never ask them. And only
+ * once the last frame was taken: with the supply staying on and the mute open, a DSP put in
+ * reset would be heard and stay silent. A last frame not taken (a link out of step, a
+ * controller already asked for something else) is said once and goes on being sent. The work
+ * items carry the transfers as before; they wake the waits here, which poll nothing.
  */
 static int mculink_power_off_prepare(struct sys_off_data *data)
 {
 	struct mculink_dev *d = data->cb_data;
 	int i;
 
-	/*
-	 * Stock's order: the mixer and the jogs are asked to stand by and answer "standby
-	 * prepared" (the mixer then holds the DSP in reset, which powers the converters down; a
-	 * jog puts out its backlight, ring and lights and drops its display); then the power
-	 * controller's last frame. Only here: the mixer lets the DSP go again at no request and a
-	 * jog's display comes back only at its reset, so a restart, a kexec and a halt must never
-	 * ask them. All are asked at once; the transfer path wakes this wait with each answer, the
-	 * reply that says so (no polling), and the wait is bounded by MCULINK_STANDBY_WAIT_MS, so
-	 * that a device that does not answer is said and does not keep the machine from its
-	 * power-off.
-	 */
+	mutex_lock(&d->lock);
+	mculink_link_power_off(d->index);
+	mutex_unlock(&d->lock);
+	dev_info(&d->spi->dev, "power-off: the last frame is going to the power controller\n");
+	mculink_kick(d);
+	if (!wait_event_timeout(mculink_power_off_wq, READ_ONCE(mculink_last_taken),
+				msecs_to_jiffies(MCULINK_POWER_OFF_WAIT_MS))) {
+		dev_err(&d->spi->dev, "power-off: the power controller has not taken the last frame in %d ms; it is still being sent\n",
+			MCULINK_POWER_OFF_WAIT_MS);
+		wait_event(mculink_power_off_wq, READ_ONCE(mculink_last_taken));
+	}
+	msleep(MCULINK_MUTE_CLOSED_MS);
+
 	for (i = 0; i < MCULINK_MAX; i++)
 		WRITE_ONCE(devs[i].prepared_ms, 0);
 	mculink_standby_asked = ktime_get();
 	/* pairs with the transfer path's acquire: the time is seen whenever the request is */
 	smp_store_release(&mculink_standby_asking, true);
+	dev_info(&d->spi->dev, "power-off: the mute is closed; the mixer and the jogs are asked to stand by\n");
 	for (i = 0; i < MCULINK_MAX; i++) {
 		struct mculink_dev *m = &devs[i];
 
@@ -964,7 +982,7 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 		mutex_unlock(&m->lock);
 		mculink_kick(m);
 	}
-	wait_event_timeout(mculink_standby_wq, mculink_standby_all_prepared(),
+	wait_event_timeout(mculink_power_off_wq, mculink_standby_all_prepared(),
 			   msecs_to_jiffies(MCULINK_STANDBY_WAIT_MS));
 	for (i = 0; i < MCULINK_MAX; i++) {
 		struct mculink_dev *m = &devs[i];
@@ -979,13 +997,8 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 			dev_warn(&m->spi->dev, "power-off: the %s did not answer the standby request in %d ms\n",
 				 m->label, MCULINK_STANDBY_WAIT_MS);
 	}
-	mutex_lock(&d->lock);
-	mculink_link_power_off(d->index);
-	mutex_unlock(&d->lock);
-	dev_info(&d->spi->dev, "power-off: the last frame is going to the power controller\n");
-	mculink_kick(d);
 	msleep(MCULINK_POWER_OFF_WAIT_MS);
-	dev_err(&d->spi->dev, "power-off: the supply is still on after %d ms: the power controller has not taken the last frame; it is still being sent\n",
+	dev_err(&d->spi->dev, "power-off: the supply is still on %d ms after the power controller took the last frame; it is still being sent\n",
 		MCULINK_POWER_OFF_WAIT_MS);
 	for (;;)
 		msleep(1000);
@@ -1309,8 +1322,8 @@ static void mculink_remove(struct spi_device *spi)
  * seen on the unit after restarts (the power controller 6 bits, the panel 3) have no
  * established cause: both firmwares frame a transfer by the chip select and throw a cut one
  * away at the next arming (panel.md). The power controller's link, the mixer's and the jogs'
- * keep running at a power-off: their standby requests, then the last frame, are sent after
- * this, and the controller closes its mute itself, 310 ms before it takes the supply away.
+ * keep running at a power-off: the last frame, which closes the mute, then their standby
+ * requests, are sent after this (mculink_power_off_prepare).
  */
 static void mculink_shutdown(struct spi_device *spi)
 {
