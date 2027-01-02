@@ -47,20 +47,20 @@ between the lights and the master output, and the 12 V source and the ground are
 
 | # | What moves | When | What is heard of it | Kept from moving by |
 |---|---|---|---|---|
-| 1 | the SoC drives the DSP's clocks and deck 1's data | from a reset until the next kernel's audio mux probe, unless the kernel before took the pads off at its shutdown; in recovery, which has no such probe, for as long as it runs | the mux's port put to its default on a running system gave single samples of up to about full scale at the DSP's output (unit, 2027-01-01). The converters' loss of clock would not be visible there | the pads off at the kernel's shutdown; no output driver on the six pads that receive; the loader's first code, which takes all eight off ([the links through a restart](README.md#starting-and-stopping-against-stock)) |
+| 1 | the SoC drives the DSP's clocks and deck 1's data | from a reset until the next kernel's audio mux probe, unless the kernel before took the pads off at its shutdown; in recovery, which has no such probe, until its pin controller's, which rests them | the mux's port put to its default on a running system gave single samples of up to about full scale at the DSP's output (unit, 2027-01-01). The converters' loss of clock would not be visible there | the pads off at the kernel's shutdown; no output driver on the six pads that receive; the loader's first code, which takes all eight off ([the links through a restart](README.md#starting-and-stopping-against-stock)) |
 | 2 | the lights and displays switch on together | the program's start | recorded as a pop (the owner, 2026-12-05) | the program: it darkens nothing at its stop, and at a start the groups rise one after another once the streams run. The cause is the reading below |
-| 3 | the backlight | off at every end of the program, when the display is released; on at the next start (SRC) | silent going off together with the lights, and silent coming on with the deck lights dark (2026-12-05, a handful of starts). Going off by itself was not compared | coming on: it rises from 0, last of the groups. Going off: nothing |
+| 3 | the backlight | off and on with the kernel alone: the kernel keeps the picture and the light when a program ends ([between programs](../../kernel/spec/README.md#between-programs)), until row 4's shutdown; on at the first program's start (SRC) | silent going off together with the lights, and silent coming on with the deck lights dark (2026-12-05, a handful of starts). Going off by itself was not compared | coming on: it rises from 0, last of the groups. Going off at a program's end: it does not. Going off with the kernel: nothing |
 | 4 | the backlight and the 12 key lights on the SoC's own lines, off | the kernel's shutdown, 29.5 and 29.7 ms after an ordered restart is asked (EMU) | not compared | nothing |
 | 5 | the lights the power controller holds, off | the next kernel's first frame to it, 0.65 s into it (unit, 2027-01-01) | not compared | nothing |
 | 6 | the master attenuator | a warm start that sends the default before the saved setting (SRC; FW) | a step of up to 12 dB, when the saved one is not 0 dB | the program sends 3, as it is, until the saved setting is read or a hand sets it. A cold start sends 0 dB at once, behind the closed mute |
-| 7 | the DSP is put in reset, and the converters with it | 82 ms after the mixer's standby request (FW) | the converters' click (DS) | the power-off's order: the power controller's last frame first, the requests 10 ms after a transfer has carried it |
+| 7 | the DSP is put in reset, and the converters with it | 82 ms after the mixer's standby request (FW), which is made only if a program wrote to the mixer since the kernel's start: in recovery the supply takes them | the converters' click (DS) | the power-off's order: the power controller's last frame first, the requests 10 ms after a transfer has carried it |
 | 8 | a stream stops at whatever sample it has | a program killed or hung (SRC) | a step of that level | the stream's end in an even ramp, for a stream that asks for it |
 | 9 | the last buffer repeats | a panic, for the 10 s to its restart (EMU) | both decks' last 5.8 ms, over and over | the transmitters off from the panic's notifiers. A kernel dead with its interrupts off still repeats it until the watchdog's reset |
 
-**What stands, 2027-01-02.** The kernel's part of 1, and 7, 8 and 9, are in this kernel and pass the
+**What stands, 2027-01-02.** The kernel's parts of 1 and 3, and 7, 8 and 9, are in this kernel and pass the
 emulator's cases ([the audio spec](README.md#starting-and-stopping-against-stock),
-[mculink](../../mculink/spec/README.md)). The loader's part of 1 (xz-uboot) and the program's, 2, 3, 6
-and its asking for 8 (zlktr-xz), are written and not on their projects' main. Of these only the
+[the kernel's](../../kernel/spec/README.md#how-it-is-checked), [mculink](../../mculink/spec/README.md)). The loader's part of 1 (xz-uboot) and the program's, 2, 6, its
+part of 3 and its asking for 8 (zlktr-xz), are written and not on their projects' main. Of these only the
 pads' release at the kernel's shutdown has run on the unit (key `01f713c1`); pops were still heard at
 restarts with it ([the audit](../../mculink/notes/power-controller-audit.md#the-click-at-a-boot)). The
 rest has not.

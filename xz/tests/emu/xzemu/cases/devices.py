@@ -266,6 +266,29 @@ def usb_stick_recovery(ctx):
                 f"gone each time: {gone}; plugged again, back: {again}; warnings {said}")
 
 
+@case("touch.recovery", boot="recovery")
+def touch_recovery(ctx):
+    """Recovery has what the maintenance program is used by: a touch reports its place, and the
+    mixer's node delivers its replies (the encoder, its push, MENU and BACK are in them). The
+    audio links' pads, which no driver has there, are inputs."""
+    from .links import read
+    from .resets import SOUND_PADS
+    m = ctx.m
+    node = touch_node(ctx)
+    x, y = 1234, 2345
+    m.qmp.set("/machine/tsc2007", "touch", f"{x} {y} 600")      # the driver reports the touch standing at an open
+    try:
+        got = events(m.out(f"xzt input {node} 5000 1")) if node else []
+    finally:
+        m.qmp.set("/machine/tsc2007", "touch", "up")
+    place = {code: v for t, code, v in reversed(got) if t == EV_ABS}
+    frames = [r for r in read(ctx, "mixer", 1, 3000, frames=True) if r[0] == "frame"]
+    pads = [m.qmp.word(at) & 7 for at in SOUND_PADS]
+    ok = (EV_KEY, BTN_TOUCH, 1) in got and place.get(ABS_X) == x and place.get(ABS_Y) == y and len(frames) == 1 and pads == [5] * 8
+    return ok, (f"the touch at {node or 'no node'}: X {place.get(ABS_X)}, Y {place.get(ABS_Y)} (set {x} {y}); the mixer's replies read {len(frames)}, "
+                f"{frames[0][2] if frames else 0} bytes; the audio pads' functions {pads}")
+
+
 @case("usb.midi-host")
 def usb_midi_host(ctx):
     """A MIDI device behind the hub is a raw MIDI node, bytes both ways (kernel.usb-midi)."""
@@ -583,9 +606,10 @@ def read_ppm(path):
 @case("display.scanout")
 def display_scanout(ctx):
     """A mode set and a frame reach the IPU's scan-out: the picture the IPU scans out is the
-    frame's, pixel for pixel where looked at."""
+    frame's, pixel for pixel where looked at. From a display that is off."""
     m = ctx.m
     card = drm_card(ctx)
+    m.out(f"xzt drm {card} off")
     bg = Asking(ctx, f"xzt drm {card} asked 0")
     bg.asked()
     m.until(lambda: m.qmp.get("/machine/ipu1", "scanning"), 10, 0.2)
@@ -606,6 +630,74 @@ def display_scanout(ctx):
     ok = out.startswith("mode ") and scanning and not wrong
     return ok, f"{card}: {out.splitlines()[0] if out else 'nothing'}; scanning {scanning}; the scan-out {w}x{h}, " + \
         (f"the frame's pixels at {len(points)} points" if not wrong else "differing at " + ", ".join(wrong))
+
+
+def backlight(m):
+    """The backlight at the machine: its PWM and its enable line (GPIO5_IO19)."""
+    return tuple(m.qmp.get("/machine/pwm1", p) for p in ("enabled", "sample", "period")) + (m.qmp.word(0x020AC000) >> 19 & 1,)
+
+
+@case("display.kept")
+def display_kept(ctx):
+    """What a program showed stays when the program ends, by a kill and by its own exit, until
+    the next one's first frame: the display controller is not switched off, reset or given a mode
+    again, its frames go on, the picture is the one left, and the backlight's PWM and enable line
+    do not move; the next program's first commit, the same mode, is a page flip. Three programs,
+    each on the screen the one before left; the memory of a picture that left the screen is free
+    again."""
+    m = ctx.m
+    card = drm_card(ctx)
+    bl = "/sys/class/backlight/backlight/brightness"
+    default = int(m.out(f"cat {bl}"))
+    level = default // 2        # not the default, which a light switched on again would have
+    ipu = ("scanning", "conf", "cha-en", "count-resets", "count-mem-resets")
+    dump = m.run / "kept.ppm"
+
+    def seen():
+        return tuple(m.qmp.get("/machine/ipu1", p) for p in ipu) + backlight(m)
+
+    def shown():
+        m.qmp.cmd("screendump", filename=str(dump), device="ipu1")
+        w, h, img = read_ppm(dump)
+        dump.unlink(missing_ok=True)
+        return [tuple(img[(y * w + x) * 3:(y * w + x) * 3 + 3]) for x, y in ((0, 0), (200, 100), (w - 1, h - 1))]
+
+    def free():
+        return int(m.out("sed -n 's/^CmaFree: *\\([0-9]*\\) kB/\\1/p' /proc/meminfo"))
+
+    gone, held, left = [], [], []
+    bg = Asking(ctx, f"xzt drm {card} asked 0")
+    bg.asked()
+    m.out(f"echo {level} > {bl}")
+    m.passes(0.2)
+    stood, picture = seen(), shown()
+    try:
+        for how in ("killed", "ended by itself", "killed"):
+            if how == "killed":
+                m.out("pkill -9 -f '^xzt drm'")
+            else:
+                bg.done()
+            bg.join()
+            frames, over = m.qmp.get("/machine/ipu1", "count-frames"), m.limit(1)
+            while not over():           # what a switched-off display or light would show at any time
+                if (now := seen()) != stood:
+                    gone.append((how, now))
+                    break
+            held.append(m.qmp.get("/machine/ipu1", "count-frames") - frames)
+            left.append(shown() == picture)
+            bg = Asking(ctx, f"xzt drm {card} asked 0")
+            bg.asked()
+            if (now := seen()) != stood:
+                gone.append((f"the next program after one {how}", now))
+            held.append(free())
+    finally:
+        m.out(f"echo {default} > {bl}; pkill -9 -f '^xzt drm'; true")
+        bg.join()
+    frames, memory = held[::2], held[1::2]
+    ok = stood[0] and stood[5] and not gone and all(left) and min(frames) > 30 and len(set(memory)) == 1
+    return ok, (f"the display and the backlight before, {', '.join(ipu)}, PWM on, sample, period, enable: {stood}; "
+                + (f"CHANGED: {gone}; " if gone else "the same after each end and each next program; ")
+                + f"the picture left the same {left}; frames in the second after each end {frames}; display memory free with each next program {memory} kB")
 
 
 @case("display.vblank")
@@ -752,6 +844,7 @@ def backlight_levels(ctx):
     default, top = (int(x) for x in m.out(f"cat {bl}/brightness {bl}/max_brightness").split())
     dimmest = round(top * STOCK_DIMMEST)
     ns = tree.cells(dict(ctx.tree(ctx.boot))["/backlight"], "pwms")[2]
+    m.out(f"xzt drm {drm_card(ctx)} off")
     bg = Asking(ctx, f"xzt drm {drm_card(ctx)} asked 0")
     over = m.limit(10)
     # polled with no pause: the gap to the enable line is measured on the machine's clock, from the

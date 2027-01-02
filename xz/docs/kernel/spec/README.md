@@ -34,6 +34,7 @@ is imported.
 | `drm/imx: ipuv3-crtc: a frame's end from while the interrupt was off is not delivered when it is switched on` | the end-of-frame interrupt is masked at once when vblanks are switched off (`IRQ_DISABLE_UNLAZY`), and what the IPU's status register latched meanwhile is dropped before it is unmasked (`ipu_idmac_clear_channel_irq()`, new in the IPU's core) | a commit switches the interrupt on as it arms its event; a frame's end from the time it was off, re-sent by the interrupt core or still latched in the IPU, arrived right after and sent the event at once: the first flip after the display was left alone went a refresh early (10 of 10 on the unit, none with the change) |
 | `genirq: the thread of an interrupt with no effective affinity takes the interrupt's affinity` | when an interrupt's effective affinity is empty, its thread is put on the interrupt's own affinity mask | no chip sets an effective affinity for an interrupt of a chained domain (a GPIO bank's lines, the IPU's interrupts): the empty mask was refused and the thread left on every CPU, the isolated one included, whatever `irqaffinity=` said. Six threads on the deck: the IPU's two, the touch controller's, three link buses' |
 | `drm/imx: ipuv3-plane: say how a plane's alpha is blended` | each IPU plane gets DRM's "pixel blend mode" property with its one mode: `Coverage` on a plane the display processor combines (its equation takes colours not multiplied by their alpha: the SoC's reference manual, 37.4.9.3), `None` on a plane with no display processor | upstream's planes offer formats with alpha and no such property, and the DRM core warns once a plane at every boot; without the property a program takes the pixels for pre-multiplied, which the hardware does not do |
+| `drm/imx: the picture stays when its program goes` | a new setting of DRM's mode configuration, `keep_fb_on_close`, which imx-drm sets: a closed file gives up its framebuffers as `DRM_IOCTL_MODE_CLOSEFB` does, and one that a plane shows stays there | upstream takes a closed file's framebuffers off the planes, which switches the controller and with it the panel and the backlight off at every end of the program: [Between programs](#between-programs). The case `display.kept` |
 | `net: fec: stop the controller at shutdown` | the Ethernet driver gets a shutdown hook that closes the interface | upstream leaves the controller receiving when the kernel shuts its devices down, so after a kexec it writes the next packet into a page the new kernel uses. Seen on the unit (2026-12-31, a load from the system on flash: a panic 0.64 s in) and on the emulator (2027-01-01, a load from a kernel without this: one 11.65 s in), both in sysfs, a live object overwritten. On the emulator the object's word at 0x110 of its page, where the old kernel's receive buffers put an IP header, was one: `45 00 00 2c`, IPv4, 44 bytes. On the unit the word at 0x124 reads as the end of an IPv6 sender's address, `::1`, as the routers there have. The case `net.fec-stopped` holds the receive ring inactive after a halt. A kernel without this hands the risk to whatever it starts; the one written to the unit's flash on 2027-01-01, key `6820ceec`, has it |
 | `dmaengine: imx-sdma: stop every channel at shutdown` | the SDMA driver gets a shutdown hook: its interrupt off, every channel but the context loader's stopped, and none started after it | upstream leaves a cyclic channel running when the kernel shuts its devices down, so a sound stream still open at a kexec goes on writing its descriptors' status, and a recording its samples, into memory the next kernel uses. Found by reading the source, not seen as a fault: the deck's supervisor ends the programs before a restart. The case `sound.dma-stopped` holds every channel stopped after a halt. That a program which starts its stream again after the hook is refused is by the driver's lock and no case shows it: a halt leaves no time for one. No SPI controller of the tree uses the SDMA, so the links' last frames at a power-off, sent after the hooks, do not need it |
 | `ASoC: imx-audmux: take the pads off the ports at shutdown` | the audio mux's driver gets a shutdown hook that selects its device's `init` pin state, if it has one | a warm reset keeps the pads' muxing and not the mux's ports, whose defaults drive the lines: the deck's then drove the DSP's clocks and deck 1's data until the next kernel's probe ([audio spec](../../audio/spec/README.md#starting-and-stopping-against-stock)). Read on the unit. The case `sound.pads-off-at-shutdown` reads the pads after a halt |
@@ -51,7 +52,7 @@ option that does not reach the final configuration stops the build.
 |---|---|---|---|
 | `release` | `xz-common`, `xz` | the loader | the deck in use |
 | `utility` | `xz-common`, `xz`, `xz-utility` | the loader, or by kexec from a running kernel | the development image: the emulator, and the unit in development. Its trees also carry the supervisor's `dev` word (`XZ_UTILITY` when they are compiled), so the image runs the development plan with SSH |
-| `recovery` | `xz-common`, `xz-recovery` | the loader, or by kexec from a running kernel | recovery, an update from a USB stick, and debugging, with an early console; it drives the display and USB sticks as every variant does (`usb.stick-recovery`; `kexec.recovery-stick`: started by kexec from the utility kernel with the stick left in; on the emulator, with no deck program running); like every variant it keeps the console of the boot before and a panic's record in the trees' ramoops region (`PSTORE_RAM`, `xz-common`); the region is fixed at 0x4d000000, 1 MiB, the same in every tree and reserved in loader B's own tree too, about 23 MiB below what B occupies (its page table, framebuffer, code, heap and stack, from about 0x4e700000 up, rewritten every boot) and above where B places a Linux payload (below 0x20000000), so a loader run between a crash and the read leaves it whole. On the unit RAM keeps it across a warm restart through the loader: the console of the run before, from its first line to the watchdog driver's `Device shutdown` (2027-01-01, key `01f713c1`). The kernel's own `Restarting system`, printed after that, is not in it: the last lines before a reset can be lost (`kernel.console-lag`). After a panic's restart it is shown on the emulator (`panic.restart`); across a watchdog's reset it is not shown. The recovery root is produced by zlktr-xz. |
+| `recovery` | `xz-common`, `xz-recovery` | the loader, or by kexec from a running kernel | recovery, an update from a USB stick, and debugging, with an early console; it drives the display, the touch and USB sticks as every variant does, and has the mixer's link for the browse encoder and its keys (`usb.stick-recovery`; `kexec.recovery-stick`: started by kexec from the utility kernel with the stick left in; on the emulator, with no deck program running); like every variant it keeps the console of the boot before and a panic's record in the trees' ramoops region (`PSTORE_RAM`, `xz-common`); the region is fixed at 0x4d000000, 1 MiB, the same in every tree and reserved in loader B's own tree too, about 23 MiB below what B occupies (its page table, framebuffer, code, heap and stack, from about 0x4e700000 up, rewritten every boot) and above where B places a Linux payload (below 0x20000000), so a loader run between a crash and the read leaves it whole. On the unit RAM keeps it across a warm restart through the loader: the console of the run before, from its first line to the watchdog driver's `Device shutdown` (2027-01-01, key `01f713c1`). The kernel's own `Restarting system`, printed after that, is not in it: the last lines before a reset can be lost (`kernel.console-lag`). After a panic's restart it is shown on the emulator (`panic.restart`); across a watchdog's reset it is not shown. The recovery root is produced by zlktr-xz. |
 
 Both loader copies on the unit are the same U-Boot 2026.10 build (xz-uboot `ebf48928`, 2026-11-22): it starts a FIT and passes its tree in `r2`, with no tags, no legacy image and no appended tree, so `xz-common.config` turns the tag support off (`ATAGS`, `ARM_APPENDED_DTB`, `ARM_ATAG_DTB_COMPAT` as `=n`). Stock loader A, which passed tags, is no longer on the unit (its bytes are kept in xz-uboot's captures for a restore); what was kept for it left with `kernel.stock-loader-removal`. Every variant
 resets 10 s after a panic or an oops, and keeps a watchdog the loader started alive until init
@@ -88,10 +89,10 @@ What the release fragment holds, by purpose:
 | Real time and isolation | `PREEMPT_RT` (fully pre-emptible), `HZ_1000`, `HIGH_RES_TIMERS`, `NO_HZ_FULL`, `RCU_NOCB_CPU`, `CPU_ISOLATION`, cgroups: memory, cpusets, CPU, I/O, pids, freezer. `RT_GROUP_SCHED` stays off. CPU hotplug is built in every variant, as kexec's dependency alone (above), and nothing takes a core offline before a kexec: the program's real-time threads and its pinned cores rely on that (zlktr-xz's [supervisor, The cgroups and the cores](../../../../../zlktr-xz/docs/components/supervisor/spec/README.md#the-cgroups-and-the-cores)). A run with a core offline is not a valid check |
 | Modules | none: `MODULES` is off in every variant (`xz-common.config`), and the build checks it stayed off. Every driver, the link driver included, is built in |
 | Display | `DRM`, `DRM_IMX` with the IPUv3 core, `DRM_IMX_LDB`, `DRM_PANEL_LVDS`, the PWM backlight, built-in `DRM_ETNAVIV` (Vivante, including the GC2000 3D core), 64 MB of CMA. The hardware tree exposes all three cores; the emulator tree disables 3D and vector graphics because those models are absent. No HDMI, TV encoder, parallel display, DSI, frame-buffer emulation or media subsystem |
-| Touch | `INPUT_EVDEV`, `TOUCHSCREEN_TSC2007` |
+| Touch | `INPUT_EVDEV`, `TOUCHSCREEN_TSC2007`, in every variant (`xz-common.config`) |
 | Sound | `SND_SOC_FSL_SSI`, `SND_SOC_IMX_AUDMUX`, `SND_SIMPLE_CARD`, `SND_SOC_D810` (the sound card: [audio](../../audio/spec/README.md)); `SND_USB_AUDIO` |
 | Control protocols | MIDI: `SND_RAWMIDI`, on which sit the USB audio driver's MIDI part (controllers plugged into the deck) and the gadget's MIDI function (the deck as a MIDI device to a computer). Open Sound Control needs no driver: it is UDP, so `INET` with `IP_MULTICAST`, and `IPV6` |
-| The microcontroller buses | `SPI_IMX` and the link driver on it, `XZ_MCULINK` ([mculink](../../mculink/spec/README.md)), built in, in `xz-common.config`: every variant has the power controller's link |
+| The microcontroller buses | `SPI_IMX` and the link driver on it, `XZ_MCULINK` ([mculink](../../mculink/spec/README.md)), built in, in `xz-common.config`: every variant has the power controller's link and the mixer's |
 | Storage | raw NAND: `MTD_NAND_GPMI_NAND`, `MTD_OF_PARTS` (the tree's `fixed-partitions`; without it the chip is one unpartitioned device, as the emulator's NAND model showed), UBI without fastmap (every attach scans the partition: a read-only root never writes one, [flash root](../notes/flash-root.md)), UBIFS with zstd; `MTD_CMDLINE_PARTS` off (the partitions are the tree's alone; no command line names them); UBI and UBIFS in every variant, recovery included. USB sticks, in every variant too: SCSI disk, USB storage; MS-DOS and GPT partition tables; exFAT and no other file system for a stick (the owner's decision: one format, with its check tool in the root; a stick in another format is not mounted). SD: SDHCI, in `xz.config` |
 | USB | in every variant the ChipIdea host with its i.MX attachment (`USB_CHIPIDEA_IMX`), the MXS PHY and the USB-A hub's driver; in `xz.config` the device side; keyboards and mice (`USB_HID`, read through evdev); the gadget through configfs with the HID, MIDI and UAC2 functions |
 | Network | `FEC` with a fixed link, IPv4 and IPv6, UNIX and packet sockets. No wireless, no Bluetooth, no CAN |
@@ -235,17 +236,52 @@ memory layout and the identity rules: a FIT (the kernel, the tree and the root, 
 
 ### Recovery device tree
 
-Recovery retains the complete board tree and adds `xz-recovery.dtsi`: only the
-power MCU remains enabled among the five controllers, and the USB-B port (`&usbotg`) is off, for the
-variant has no USB device side to give it. The USB-A host and its hub stay on, the host's
+Recovery retains the complete board tree and adds `xz-recovery.dtsi`: the power
+controller and the mixer remain enabled among the five controllers (the browse encoder, its push,
+MENU and BACK are in the mixer's replies), and the USB-B port (`&usbotg`) is off, for the
+variant has no USB device side to give it. The touch controller is there as in every variant. The
+audio links' eight pads rest as inputs, by the pin controller's hog: no driver of the audio mux is
+there to take them over from a kernel or a reset before (the case `touch.recovery`). The USB-A host and its hub stay on, the host's
 controller numbered 0 where the deck's tree has it as 1; a socket's own path (`1-1/1-1.2`, USB 1;
-`1-1/1-1.1`, USB 2) is the same. The SRC is exposed as a
-syscon with a standard `syscon-reboot-mode` child. A named `secondary` RESTART2
-request masks GPR10 bit 30 at offset 0x44; it does not write NAND. Config and DT
-presence do not qualify the physical warm restart. A recovery arming command and
-a complete install/select/reset test are zlktr-services' and xz-uboot's (`xs bootloader`,
-xz-uboot's `docs/secondary-trial.md`). Every tree reserves the ramoops region
+`1-1/1-1.1`, USB 2) is the same. Every tree reserves the ramoops region
 ([What loader B hands over](#what-loader-b-hands-over)).
+
+### The restart words
+
+A program says how the deck is to come back by restarting with a word (`reboot(2)` with
+`LINUX_REBOOT_CMD_RESTART2`). Every variant's tree has the SRC as a syscon with the standard
+`syscon-reboot-mode` child, which writes the word's bits into `SRC_GPR10` (offset 0x44, mask
+0x4000001c) before any device is shut down. A warm reset keeps the register and only a power-on
+clears it; no flash is written. The loader reads the bits, clears them and chooses its picture, the
+kernel it starts and the words it adds to the command line.
+
+| Word | Bits 4:2 | Bit 30 | Asks for |
+|---|---|---|---|
+| `normal`, or a restart with no word | 1 | 0 | the deck as always |
+| `maintenance` | 2 | 0 | the maintenance program |
+| `update` | 3 | 0 | the update under way to go on |
+| `failed` | 4 | 0 | the maintenance program, because the deck's program would not stay up |
+| `secondary`, `secondary-maintenance`, `secondary-update` | 1, 2, 3 | 1 | the same through the loader's second copy, which the boot ROM starts for bit 30 |
+| a power-on | 0 | 0 | |
+
+A word that is none of these writes nothing, so what stood before stands. The words a kernel
+knows are listed in `/sys/class/reboot-mode/syscon-reboot-mode/reboot_modes`. Bits 0 and 1 are the link
+driver's ([mculink](../../mculink/spec/README.md)) and outside the mask. A panic's restart and the
+watchdog's write nothing either: the register holds what the restart before them left, less what the
+loader cleared. The case `restart.modes` reads the register after each word; that the loader takes it
+is xz-uboot's to show, and a warm restart into the second copy on the unit zlktr-services' and
+xz-uboot's (`xs bootloader`, xz-uboot's `docs/secondary-trial.md`).
+
+### One kernel started by another
+
+Every variant has `KEXEC` and can start every other. The kernel that ends shuts its devices down as
+for a restart: the links stop at a frame's end, the sound's and the network's DMA are stopped, the
+audio pads rest, the display and its backlight go off. What the next one is given is the loader's, by
+way of the tree and command line that its starter loads with it: a word for the root's place, and no
+picture (the `/chosen/framebuffer` node stays disabled). A UBIFS volume left mounted is replayed from
+its journal. The case `kexec.round` goes from utility to recovery and back, to recovery, to release and
+to recovery with no reset between, and in each finds the volume the one before wrote, the display, the
+touch controller, the links, the restart words and, but for recovery, the sound card.
 
 ### The command line
 
@@ -292,7 +328,7 @@ only what a tree cannot know:
 | The panel lit with B's picture at stock's luminance setting 3 (a duty of 64 %, `PWMSAR` 2,115 of 3,300: the duty of the tree's default level, 1,184 of 3,300, from a loader built with this tree, which xz-uboot's `reference/device-tree.json` records), and the tree's `/chosen/framebuffer` node enabled and filled in | [The display from loader B](#the-display-from-loader-b) | shown on the unit (below): the installed loader (`386283b6`, both copies) leaves the panel lit, by an earlier tree's figure, 846 of 1,320 at 50 kHz, and the node enabled. A loader that blanks the panel and stops the IPU before the jump, as an earlier build of xz-uboot's did, leaves nothing running, and the kernel starts the display as before |
 | `/chosen/u-boot,bootconf` | none; user space reads it | |
 | `/bootstage`: B's boot-stage records, below | none: no driver binds it, and it stays readable under `/proc/device-tree`. The kernel must not reset the SNVS low-power counter the records are joined to: `RTC_CLASS` is off, so no driver touches it | a clock driver (`kernel.cmdline`'s gap) has to keep the counter running |
-| `SRC_GPR10` bit 30 cleared early in B | the recovery trees' `reboot-mode` sets it for a named `secondary` restart | |
+| `SRC_GPR10` bit 30 cleared early in B | every tree's `reboot-mode` sets it for a `secondary` restart, and bits 4:2 for how to come back: [The restart words](#the-restart-words) | the loader on the unit does not read bits 4:2 yet |
 
 `/bootstage`, as xz-uboot states it (the archived deck project's boot-time probe, archived, read it and joined the
 counter to `CLOCK_MONOTONIC`; zlktr-xz has no reader of it):
@@ -368,6 +404,27 @@ The backlight, as found on the way: pwm-backlight's probe applied a duty of zero
 found running before applying the level (changed: a PWM found enabled keeps its duty through
 the probe). The kernel's own clock starts 2.5 s after B's jump: the `zImage` unpacking itself
 and the earliest boot.
+
+### Between programs
+
+The kernel holds the picture, the display controller, the backlight's power and its level across the
+end of any program, by a stop, a crash or a kill. Nothing is written at the end: the closed file
+gives up its framebuffers, the plane still holds the one it shows, and the controller goes on reading
+that memory. A program does nothing for it, and the kernel draws nothing: the last picture stands.
+
+| | |
+|---|---|
+| The next program's first commit | a page flip, with no mode set, if it asks for the same mode, pixel format and line length (the deck's: 800 x 480, XRGB8888, 3200 bytes); `ALLOW_MODESET` may be given and changes nothing. Another format, size or line length is a mode set, and the display goes off and on |
+| The memory | the picture left on the screen, 1.5 MB, until that commit takes it off |
+| Every plane | stays, not the first alone: a program that takes the display switches off a plane it does not use |
+| The light | as the program left it, a level half way through a rise included |
+| A program killed with a flip waiting for the graphics core | the flip goes through with the drawing cancelled, so the picture left can be the buffer's one before, whole and some frames old. By reading |
+| A flip whose frame's end never comes | does not hold the program's end, for the close makes no commit. The next commit waits for it, and so does the kernel's shutdown, 10 s for each object. By reading: no case loses one |
+| To switch the display off | a commit that says so, or the backlight's own files |
+| A restart, a power-off, a kexec | switch the display off, at the kernel's shutdown: the picture's memory is the ending kernel's |
+
+The case `display.kept` reads the controller, the picture, the light and the memory over a kill, a
+program's own end and a kill again.
 
 ### The backlight
 

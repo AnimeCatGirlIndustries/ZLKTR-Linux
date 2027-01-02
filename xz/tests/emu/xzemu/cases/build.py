@@ -15,6 +15,9 @@ CONFIG = {
     "CONFIG_ATAGS": None,             # the loaders hand over a tree: not set
     "CONFIG_PANIC_TIMEOUT": "10",     # a panic restarts in 10 s
     "CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED": "y",  # a watchdog running at entry is kept alive
+    "CONFIG_KEXEC": "y",              # every variant can start another
+    "CONFIG_SYSCON_REBOOT_MODE": "y",  # a restart with a word, for the loader
+    "CONFIG_TOUCHSCREEN_TSC2007": "y",  # the maintenance program is used by touch, in recovery
 }
 
 # Enabled in the emulator's tree and bound by no driver on the machine, by one of the device's
@@ -56,7 +59,8 @@ def drivers_release(ctx):
 @case("config.variants", boot="none")
 def config_variants(ctx):
     """Without booting: every variant's configuration has what every consumer relies on:
-    IO_URING, SIGNALFD, no MODULES, no ATAGS, PANIC_TIMEOUT=10, WATCHDOG_HANDLE_BOOT_ENABLED."""
+    IO_URING, SIGNALFD, no MODULES, no ATAGS, PANIC_TIMEOUT=10, WATCHDOG_HANDLE_BOOT_ENABLED, KEXEC,
+    SYSCON_REBOOT_MODE, TOUCHSCREEN_TSC2007."""
     wrong = []
     for variant, path in ctx.variants.items():
         have = {}

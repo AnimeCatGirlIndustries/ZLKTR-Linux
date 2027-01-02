@@ -876,12 +876,25 @@ fn spi(path: [*:0]const u8, hz: u32, hx: [*:0]const u8) u8 {
 }
 
 // ---- UBI ----
+const UBI_IOCATT: c_ulong = 0x40186f40;
 const UBI_IOCMKVOL: c_ulong = 0x40986f00;
 const UBI_IOCRMVOL: c_ulong = 0x40046f01;
 const UBI_IOCSETVOLPROP: c_ulong = 0x40104f06;
 
 fn ubi(args: []const [*:0]const u8) u8 {
-    if (args.len < 2) return fail("ubi: mkvol|rmvol|direct|write", .{});
+    if (args.len < 2) return fail("ubi: attach|mkvol|rmvol|direct|write", .{});
+    if (eql(args[0], "attach") and args.len == 2) {
+        const fd = C.open("/dev/ubi_ctrl", O_RDONLY);
+        if (fd < 0) return fail("open {s}", .{errName(errno())});
+        // struct ubi_attach_req: the number UBI gives the device, the MTD partition's, the rest its defaults
+        var req: [24]u8 = @splat(0);
+        std.mem.writeInt(i32, req[0..4], -1, .little); // UBI_DEV_NUM_AUTO
+        std.mem.writeInt(i32, req[4..8], num(i32, args[1]), .little);
+        if (C.ioctl(fd, UBI_IOCATT, &req) < 0) return fail("attach {s}", .{errName(errno())});
+        say("ubi {d}\n", .{std.mem.readInt(i32, req[0..4], .little)});
+        flush();
+        return 0;
+    }
     if (eql(args[0], "mkvol") and args.len == 4) {
         const fd = C.open(args[1], O_RDONLY);
         if (fd < 0) return fail("open {s}", .{errName(errno())});
@@ -1298,6 +1311,22 @@ fn flipTo(s: Screen, fb: u32) bool {
     return C.ioctl(s.fd, DRM_PAGE_FLIP, &flip) >= 0;
 }
 
+/// Switch the card's first CRTC off, and the panel and its backlight with it: a program's end
+/// leaves them as they are.
+fn screenOff(card: [*:0]const u8) u8 {
+    const fd = C.open(card, O_RDWR | O_CLOEXEC);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var crtcs: [8]u32 = undefined;
+    var res: [64]u8 = @splat(0);
+    put64(&res, 8, @intFromPtr(&crtcs));
+    put32(&res, 36, crtcs.len);
+    if (C.ioctl(fd, DRM_GETRESOURCES, &res) < 0) return fail("resources {s}", .{errName(errno())});
+    var set: [104]u8 = @splat(0); // no framebuffer, no connector, no mode
+    put32(&set, 12, crtcs[0]);
+    if (C.ioctl(fd, DRM_SETCRTC, &set) < 0) return fail("setcrtc {s}", .{errName(errno())});
+    return 0;
+}
+
 const FlipEvent = struct { sequence: u32, sec: u32, usec: u32 };
 
 /// The flip's event once the card is readable, waited for up to two seconds.
@@ -1571,6 +1600,13 @@ fn kexecLoad(files: [3][*:0]const u8) u8 {
     return 0;
 }
 
+/// Restart with a word, as a program does to choose how the machine comes back (RESTART2).
+fn restart(word: [*:0]const u8) u8 {
+    C.sync();
+    _ = C.syscall(SYS_reboot, @as(c_uint, 0xfee1dead), @as(c_uint, 672274793), @as(c_uint, 0xa1b2c3d4), word);
+    return fail("{s}", .{errName(errno())});
+}
+
 fn kexecStart() u8 {
     C.sync();
     _ = C.syscall(SYS_reboot, @as(c_uint, 0xfee1dead), @as(c_uint, 672274793), @as(c_uint, 0x45584543), @as(usize, 0));
@@ -1608,10 +1644,12 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "sleeps") and rest.len == 4) return sleeps(num(u8, rest[0]), num(c_int, rest[1]), num(usize, rest[2]), num(i64, rest[3]));
     if (eql(verb, "level") and rest.len == 2) return level(rest[0], @bitCast(num(u32, rest[1])));
     if (eql(verb, "pcm") and rest.len == 3) return pcm(rest[0], rest[1], num(u32, rest[2]));
+    if (eql(verb, "drm") and rest.len == 2 and eql(rest[1], "off")) return screenOff(rest[0]);
     if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], if (eql(rest[1], "asked")) null else num(i64, rest[1]), num(u32, rest[2]));
     if (eql(verb, "flips") and (rest.len == 9 or rest.len == 10)) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]), num(u32, rest[7]), num(u32, rest[8]), if (rest.len == 10) num(i64, rest[9]) else 0);
     if (eql(verb, "kexec") and rest.len == 3) return kexecLoad(.{ rest[0], rest[1], rest[2] });
     if (eql(verb, "kexec") and rest.len == 1 and eql(rest[0], "start")) return kexecStart();
+    if (eql(verb, "restart") and rest.len == 1) return restart(rest[0]);
     if (eql(verb, "gpio") and rest.len == 1) return gpio(rest[0]);
     if (eql(verb, "wdt") and rest.len == 4) return wdt(rest[0], num(i32, rest[1]), num(u32, rest[2]), num(i64, rest[3]));
     return fail("xzt: no such verb or wrong arguments", .{});
