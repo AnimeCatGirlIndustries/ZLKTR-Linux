@@ -34,6 +34,7 @@
 #include <linux/device.h>
 #include <linux/delay.h>
 #include <linux/mutex.h>
+#include <linux/panic_notifier.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/of.h>
@@ -246,6 +247,8 @@ struct fsl_ssi_soc_data {
  *                this is always the same as fifo_watermark.
  * @ac97_reg_lock: Mutex lock to serialize AC97 register access operations
  * @audio_config: configure for dma multi fifo script
+ * @iomem: the registers, for the panic notifier, which takes no lock
+ * @panic: stops the transmitter at a panic
  */
 struct fsl_ssi {
 	struct regmap *regs;
@@ -292,6 +295,9 @@ struct fsl_ssi {
 
 	struct mutex ac97_reg_lock;
 	struct sdma_peripheral_config audio_config[2];
+
+	void __iomem *iomem;
+	struct notifier_block panic;
 };
 
 /*
@@ -1499,6 +1505,28 @@ static int fsl_ssi_probe_from_dt(struct fsl_ssi *ssi)
 	return 0;
 }
 
+/*
+ * A panic stops every CPU and no device: a stream that was playing goes on, its DMA repeating
+ * the buffer until the machine is reset, seconds later. Turn the transmitter off, which ends it
+ * with the frame on the wire. A stream that is open has the clock the register needs; with none
+ * open there is nothing to stop.
+ */
+static int fsl_ssi_panic(struct notifier_block *nb, unsigned long action, void *data)
+{
+	struct fsl_ssi *ssi = container_of(nb, struct fsl_ssi, panic);
+
+	if (ssi->streams & BIT(TX))
+		writel_relaxed(readl_relaxed(ssi->iomem + REG_SSI_SCR) & ~SSI_SCR_TE,
+			       ssi->iomem + REG_SSI_SCR);
+
+	return NOTIFY_DONE;
+}
+
+static void fsl_ssi_panic_unregister(void *nb)
+{
+	atomic_notifier_chain_unregister(&panic_notifier_list, nb);
+}
+
 static int fsl_ssi_probe(struct platform_device *pdev)
 {
 	struct regmap_config regconfig = fsl_ssi_regconfig;
@@ -1534,6 +1562,7 @@ static int fsl_ssi_probe(struct platform_device *pdev)
 	if (IS_ERR(iomem))
 		return PTR_ERR(iomem);
 	ssi->ssi_phys = res->start;
+	ssi->iomem = iomem;
 
 	if (ssi->soc->imx21regs) {
 		/* No SACC{ST,EN,DIS} regs in imx21-class SSI */
@@ -1621,6 +1650,15 @@ static int fsl_ssi_probe(struct platform_device *pdev)
 			dev_err(dev, "failed to claim irq %u\n", ssi->irq);
 			goto error_asoc_register;
 		}
+	}
+
+	/* The AC97 link's transmitter is no stream's */
+	if (!fsl_ssi_is_ac97(ssi)) {
+		ssi->panic.notifier_call = fsl_ssi_panic;
+		atomic_notifier_chain_register(&panic_notifier_list, &ssi->panic);
+		ret = devm_add_action_or_reset(dev, fsl_ssi_panic_unregister, &ssi->panic);
+		if (ret)
+			goto error_asoc_register;
 	}
 
 	fsl_ssi_debugfs_create(&ssi->dbg_stats, dev);
