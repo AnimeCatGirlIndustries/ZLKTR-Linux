@@ -15,6 +15,8 @@ CONFIG = {
     "CONFIG_ATAGS": None,             # the loaders hand over a tree: not set
     "CONFIG_PANIC_TIMEOUT": "10",     # a panic restarts in 10 s
     "CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED": "y",  # a watchdog running at entry is kept alive
+    # nothing of the kernel's draws on the loader's picture: it stands until the program's first mode set
+    "CONFIG_FB": None, "CONFIG_VT": None, "CONFIG_DRM_FBDEV_EMULATION": None, "CONFIG_DRM_CLIENT_LOG": None, "CONFIG_DRM_PANIC": None,
 }
 
 # Enabled in the emulator's tree and bound by no driver on the machine, by one of the device's
@@ -56,7 +58,8 @@ def drivers_release(ctx):
 @case("config.variants", boot="none")
 def config_variants(ctx):
     """Without booting: every variant's configuration has what every consumer relies on:
-    IO_URING, SIGNALFD, no MODULES, no ATAGS, PANIC_TIMEOUT=10, WATCHDOG_HANDLE_BOOT_ENABLED."""
+    IO_URING, SIGNALFD, no MODULES, no ATAGS, PANIC_TIMEOUT=10, WATCHDOG_HANDLE_BOOT_ENABLED, and
+    nothing that draws on the loader's picture (FB, VT, and DRM's console, log and panic screen)."""
     wrong = []
     for variant, path in ctx.variants.items():
         have = {}

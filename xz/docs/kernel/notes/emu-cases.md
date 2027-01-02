@@ -145,7 +145,7 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | Case | Property |
 |---|---|
 | `drivers.release` | without booting: every device the deck's tree enables has a driver in the release variant, or is listed with why (the variant's `drivers.json`, which `xz/drivers.py` writes at the build) |
-| `config.variants` | without booting: every variant's configuration has what every consumer relies on (`IO_URING`, `SIGNALFD`, no `MODULES`, no `ATAGS`, `PANIC_TIMEOUT=10`, `WATCHDOG_HANDLE_BOOT_ENABLED`) |
+| `config.variants` | without booting: every variant's configuration has what every consumer relies on (`IO_URING`, `SIGNALFD`, no `MODULES`, no `ATAGS`, `PANIC_TIMEOUT=10`, `WATCHDOG_HANDLE_BOOT_ENABLED`) and nothing that would draw on the loader's picture (`FB`, `VT`, `DRM_FBDEV_EMULATION`, `DRM_CLIENT_LOG`, `DRM_PANIC` not set) |
 | `boot.cmdline` | the machine starts on the emulator tree's own `/chosen/bootargs`, with no word from anywhere else; `/proc/cmdline` equals it |
 | `boot.tree` | the running tree's compatible and model are the emulator tree's |
 | `boot.log-clean` | no kernel line at warning level or above, except those listed with why (`kernel.log-warnings`); listed: the bad block the cases' image marks |

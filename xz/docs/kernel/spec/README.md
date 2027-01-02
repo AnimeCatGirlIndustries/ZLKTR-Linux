@@ -299,7 +299,7 @@ counter to `CLOCK_MONOTONIC`; zlktr-xz has no reader of it):
 |---|---|
 | `snvs-lpcr` | the SNVS `LPCR` register at fix-up time; bit 0 is the counter enabled |
 | `snvs-srtc-enabled-by-loader` | 1 when B started the counter because it was stopped |
-| `stage@0` to `stage@3` | in order `magenta visible`, `handover`, `ipu running`, `kernel jump` (with the display handed over; `backlight off` and `ipu stopped` in B as committed today); each has `name`, `mark` (B's timer in microseconds, wrapping at 2^32) and `snvs-lp-srtc` (two cells: `LPSRTCMR & 0x7fff`, then `LPSRTCLR`, a 32,768 Hz count). A stage not reached holds zeros |
+| `stage@0` to `stage@6` | in order `magenta visible`, `handover`, `ipu running`, `kernel jump`, `lan link up`, `dhcp done`, `tftp done`; each has `name`, `mark` (B's timer in microseconds, wrapping at 2^32) and `snvs-lp-srtc` (two cells: `LPSRTCMR & 0x7fff`, then `LPSRTCLR`, a 32,768 Hz count). A stage not reached holds zeros |
 
 ### The display from loader B
 
@@ -318,6 +318,18 @@ behaves as before.
 | The LDB's probe | an enabled channel's control register (`GPR2`, 0x201 from B and from stock) is kept instead of zeroed | `imx-ldb.c` |
 | imx-drm's bind | simpledrm is removed (its clocks are dropped; the interface's hold keeps them running), and unused clocks are gated shortly after | `imx-drm-core.c` |
 | The program's first mode set | the IPU is taken over before anything is programmed: the reset, the memories' reset and the start values the probe left out, the interrupt enables put back. The picture stops here until the new mode's first frame. The interface gives up the clock it held once the mode set has its own | `ipu_handover_end()`, from the CRTC's mode set |
+
+Nothing of the kernel draws on the picture before that mode set: no variant has a frame-buffer
+console, a logo, a DRM log or a panic screen (`FB`, `VT`, `DRM_FBDEV_EMULATION`, `DRM_CLIENT_LOG`
+and `DRM_PANIC` are not set; the case `config.variants` holds it).
+
+Planned, asked for by the owner on 2027-01-01: two loading screens in place of B's magenta frame,
+one for the player's start and one for recovery operations, which stand until the same mode set.
+As proposed, and the owner's to decide, the image chooses by its own tree: the word `recovery` in
+`/chosen/bootargs`, which already chooses the supervisor's plan
+([xz-uboot's display.md](../../../../../xz-uboot/docs/display.md#two-loading-screens-planned-not-built)).
+A kernel started by kexec shows neither: the shutdown before it stops the display pipe and turns
+the backlight off, and the panel is dark until the next program's first mode set.
 
 The tree states `vsync-active = <0>` in the panel's timing, so the mode set writes the same
 `GPR2` as B and stock (0x201). The program refuses simpledrm's card by its driver name; the
