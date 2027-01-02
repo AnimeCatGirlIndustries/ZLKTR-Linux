@@ -553,6 +553,38 @@ def link_calls(ctx):
                 f"a short buffer: {short}; writes to jog-r of {w - 1}, {w + 1}, {f['jog-r']['read']} bytes: {wrong}")
 
 
+@link_case("link.given")
+def link_given(ctx):
+    """A node gives back the frame a program last wrote to it, as it was written, to another
+    program after the writer's end, and the reading changes nothing of what the device is sent:
+    the mixer's and a jog's. With none written since the binding it says so (ENODATA); another
+    length is refused, and the power controller's node has no such call."""
+    m = ctx.m
+    f = facts(ctx)
+    labels = ("mixer", "jog-l")
+    rebind(ctx, *labels)
+    lengths = {label: f[label]["write"] for label in labels}
+    none = [m.out(f"xzt link given {label} {n}") for label, n in lengths.items()]
+    frames = {label: good(ctx, label, 0x2c) for label in labels}
+    for label in labels:
+        m.out(f"xzt link write {label} {frame_of(lengths[label], 0x11).hex()}")
+        m.out(f"xzt link write {label} {frames[label].hex()}")
+    m.passes(0.3)
+    far = {label: m.far(label, "accepted", "refused") for label in labels}
+    back = {label: m.out(f"xzt link given {label} {n}") for label, n in lengths.items()}
+    m.passes(0.3)
+    now = {label: m.far(label, "accepted", "refused") for label in labels}
+    wrong = [m.out(f"xzt link given mixer {n}") for n in (0, lengths["mixer"] - 1, lengths["mixer"] + 1, 400)]
+    erp = m.out(f"xzt link given {NODE['erp']} {f['erp']['write']}")
+    rebind(ctx, *labels)
+    m.drain()
+    same = {label: back[label] == frames[label].hex() for label in labels}
+    went_on = all(now[label]["accepted"] > far[label]["accepted"] and now[label]["refused"] == far[label]["refused"] for label in labels)
+    ok = none == ["ENODATA"] * 2 and all(same.values()) and went_on and wrong == ["EINVAL"] * 4 and erp == "ENOTTY"
+    return ok, (f"before a write: {none}; the frame last written, given back whole {same}; the far ends go on accepting it {went_on}; "
+                f"other lengths: {wrong}; the power controller's node: {erp}")
+
+
 def sending(ctx, label):
     """From the driver's record of first transfers: how many went with zeros before the first
     that carried a frame, and whether each after it carried one."""

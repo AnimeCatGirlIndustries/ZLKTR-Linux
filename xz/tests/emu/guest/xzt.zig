@@ -271,6 +271,7 @@ fn errName(e: c_int) []const u8 {
         19 => "ENODEV",
         22 => "EINVAL",
         25 => "ENOTTY",
+        61 => "ENODATA",
         28 => "ENOSPC",
         32 => "EPIPE",
         74 => "EBADMSG",
@@ -449,6 +450,19 @@ fn linkWrite(label: [*:0]const u8, hx: [*:0]const u8, nonblock: bool) u8 {
     const n = C.write(fd, &frame, len);
     if (n == @as(isize, @intCast(len))) say("sent", .{}) else say("{s}", .{errName(errno())});
     say(" {s}\n", .{if (writableNow(fd)) "writable" else "full"});
+    flush();
+    return 0;
+}
+
+/// The frame a program last gave the node's device, `len` bytes of it asked for.
+fn linkGiven(label: [*:0]const u8, len: u32) u8 {
+    var pb: [64]u8 = undefined;
+    var frame: [512]u8 = undefined;
+    if (len > frame.len) return fail("at most {d} bytes", .{frame.len});
+    const fd = C.open(node(label, &pb), O_RDONLY);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    const cmd: c_ulong = 0x8000d806 | @as(c_ulong, len) << 16; // MCULINK_IOC_GIVEN(len)
+    if (C.ioctl(fd, cmd, &frame) < 0) say("{s}\n", .{errName(errno())}) else say("{x}\n", .{frame[0..len]});
     flush();
     return 0;
 }
@@ -1623,6 +1637,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
         const what = rest[0];
         const label = rest[1];
         if (eql(what, "read") and rest.len >= 4) return linkRead(label, num(u32, rest[2]), num(i64, rest[3]), rest.len > 4);
+        if (eql(what, "given") and rest.len == 3) return linkGiven(label, num(u32, rest[2]));
         if (eql(what, "write") and rest.len >= 3) return linkWrite(label, rest[2], rest.len > 3);
         if (eql(what, "asked")) return linkAsked(label);
         if (eql(what, "wait") and rest.len == 3) return linkWait(label, if (eql(rest[2], "asked")) null else num(c_int, rest[2]));

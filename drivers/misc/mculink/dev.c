@@ -182,6 +182,7 @@ int mculink_link_counter(u32 index);
 bool mculink_link_standby(u32 index, u64 now);
 bool mculink_link_standby_prepared(u32 index);
 int mculink_link_write(u32 index, const u8 *frame, u32 len, u64 now);
+int mculink_link_given(u32 index, u8 *out, u32 len);
 bool mculink_link_writable(u32 index);
 int mculink_link_read(u32 index, u8 *out, u32 cap);
 bool mculink_link_readable(u32 index);
@@ -740,6 +741,38 @@ static __poll_t mculink_poll(struct file *file, poll_table *wait)
 #define MCULINK_IOC_ERP_GET		_IOR(0xd8, 4, struct mculink_erp_state)
 #define MCULINK_IOC_MUTE_WAIT		_IOW(0xd8, 5, __s32)
 
+/*
+ * The frame a program last gave the device, on every node that takes written frames: as it was
+ * written, whoever wrote it and whether or not its file is still open, for that is what the
+ * device goes on being sent. So a program started again takes up the device's settings from the
+ * one place that has them. Any open mode.
+ *
+ *   MCULINK_IOC_GIVEN(len)     read len bytes, the device's write length (another: EINVAL).
+ *                              ENODATA if no program gave one since the device was bound;
+ *                              ENOTTY on the power controller's node, which has ERP_GET
+ */
+#define MCULINK_IOC_GIVEN(len)		_IOC(_IOC_READ, 0xd8, 6, len)
+
+static long mculink_given(struct mculink_file *f, u32 len, void __user *to)
+{
+	struct mculink_dev *d = f->dev;
+	u8 frame[MCULINK_MAX_FRAME];
+	int ret;
+
+	if (d->erp)
+		return -ENOTTY;
+	if (len > sizeof(frame))
+		return -EINVAL;
+	if (!mculink_file_live(f))
+		return -ENODEV;
+	mutex_lock(&d->lock);
+	ret = mculink_link_given(d->index, frame, len);
+	mutex_unlock(&d->lock);
+	if (ret)
+		return ret;
+	return copy_to_user(to, frame, len) ? -EFAULT : 0;
+}
+
 static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	struct mculink_file *f = file->private_data;
@@ -749,6 +782,8 @@ static long mculink_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 	long left;
 	int ret;
 
+	if (cmd == MCULINK_IOC_GIVEN(_IOC_SIZE(cmd)))
+		return mculink_given(f, _IOC_SIZE(cmd), (void __user *)arg);
 	switch (cmd) {
 	case MCULINK_IOC_MUTE:
 	case MCULINK_IOC_MUTE_WAIT:

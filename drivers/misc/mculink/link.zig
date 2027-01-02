@@ -350,6 +350,7 @@ pub const reason_no_answer: u8 = 2;
 // errno values dev.c hands back to user space
 const EAGAIN = 11;
 const EINVAL = 22;
+const ENODATA = 61;
 const EOPNOTSUPP = 95;
 
 /// A gated device whose line has stayed asserted this long after a transfer, without going
@@ -874,6 +875,13 @@ pub const Link = struct {
             (@as(u8, @intFromBool(l.mute.open)) << 2) | (@as(u8, @intFromBool(l.mute.warm)) << 3);
     }
 
+    /// The frame a program last gave, sent or still waiting, as it was written: the counter and
+    /// the check go on a copy on its way out. Null if none gave one since the device was bound,
+    /// and for the power controller, which takes no frame (its state is `state`).
+    pub fn given(l: *const Link) ?[]const u8 {
+        return if (l.written) l.tx[0..l.write_len] else null;
+    }
+
     /// Whether the waiting mute call with value `v` may return: 0 or 1, once a transfer has
     /// carried the state (the node writable again); 2, once the mute is open.
     pub fn muteWaited(l: *const Link, v: u32) bool {
@@ -1145,6 +1153,15 @@ export fn mculink_link_write(index: u32, frame: [*]const u8, len: u32, now: u64)
         .busy => -EAGAIN,
         .composed => -EOPNOTSUPP,
     };
+}
+
+/// The frame last given to the device, into `out` of `len` bytes: 0, -EINVAL if that is not
+/// its length, -ENODATA if no program gave one.
+export fn mculink_link_given(index: u32, out: [*]u8, len: u32) c_int {
+    const l = slot(index) orelse return -EINVAL;
+    if (len != l.write_len) return -EINVAL;
+    @memcpy(out[0..len], l.given() orelse return -ENODATA);
+    return 0;
 }
 
 export fn mculink_link_writable(index: u32) bool {
@@ -1592,6 +1609,29 @@ test "the last frame is said taken by the first transfer that carried it and cam
     try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(10 * ms, false, &tx));
     try testing.expectEqual(power_down, tx[power_down_at]);
     try testing.expect(!l.done(true, &replyOf(erp, 1), 10 * ms, 0, 11 * ms).last_taken);
+}
+
+test "the frame a program last gave is given back as it was written: none at first, the newest at once, kept when its writer goes and after it was sent" {
+    var tx: [max_frame]u8 = undefined;
+    var l: Link = .{};
+    l.init(mixer, 0);
+    try testing.expectEqual(@as(?[]const u8, null), l.given());
+    _ = l.step(ms, true, &tx);
+    try testing.expectEqual(@as(?[]const u8, null), l.given());
+    // bytes where the counter and the check go too: the program's, not the driver's
+    var frame: [96]u8 = @splat(0x5a);
+    l.held();
+    try testing.expectEqual(Link.Write.taken, l.write(&frame, ms));
+    try testing.expectEqualSlices(u8, &frame, l.given().?);
+    l.pace.asserted_anew = true;
+    try testing.expectEqual(Link.Step{ .transfer = 96 }, l.step(2 * ms, true, &tx));
+    _ = l.done(true, &replyOf(mixer, 0), 2 * ms, 0, 2 * ms);
+    try testing.expect(tx[mixer.counter_at] != frame[mixer.counter_at]);
+    l.released(3 * ms);
+    try testing.expectEqualSlices(u8, &frame, l.given().?);
+    var p: Link = .{};
+    p.init(erp, 0);
+    try testing.expectEqual(@as(?[]const u8, null), p.given());
 }
 
 test "the mixer's standby request: the last written frame with byte 0 bit 7 and its check again; prepared read from the reply; not where no program wrote, and no other kind" {

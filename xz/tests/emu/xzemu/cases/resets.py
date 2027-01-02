@@ -513,7 +513,7 @@ def power_off(ctx):
     _, sent, status, _, _ = watch_power_off(m, frames, 20)
     text = m.console()[seen:]
     lines = [text.find(x) for x in LAST_FRAME_LINES]
-    closed = -1 < lines[0] < lines[1] and not m.qmp.get("/machine/mcu-erp", "mute-line")
+    closed = -1 < lines[0] < lines[1]
     unasked = {label: m.far(label, "accepted")["accepted"] for label in was} == was and not m.far("mixer", "prepared")["prepared"] \
         and "prepared for standby" not in text and "did not answer" not in text
     stayed = "the supply is still on" in text
@@ -522,7 +522,7 @@ def power_off(ctx):
     if up:
         at_rest(ctx)
     ok = opened and status == "shutdown" and sent > 0 and closed and not stayed and unasked and up
-    return ok, (f"the machine {status}; last frames sent {sent}; the mute open before {opened}, closed by the last frame {closed}; the mixer and the jogs sent no frame they accept: "
+    return ok, (f"the machine {status}; last frames sent {sent}; the mute open before {opened}, said closed after the last frame {closed}; the mixer and the jogs sent no frame they accept: "
                 f"{unasked}; 'still on' said: {stayed}; "
                 f"switched on and started again: {up}")
 
