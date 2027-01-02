@@ -214,7 +214,7 @@ estimate = 2
 
 [[task]]
 id = "mculink.node-names"
-title = "The power controller is named erp, the schematic's name, in the kernel: the tree's compatible and label, the driver's kind, SPI id, worker and records, and its calls (row 6 of the spec's table; The rename's strings). The owner's word of 2026-12-25; one key, no second name kept, the input device's name xdj-xz power switch as it was. The emulator's power cases make each call by its number (xzt) on the node's new name; the host tests hold the frames. Still to land in the consumers against the new key: zlktr-xz's users of the node and xz-uboot's imported tree (row 6 lists them); xz-emu's names for the far end are in its v20261231-1"
+title = "The power controller is named erp, the schematic's name, in the kernel: the tree's compatible and label, the driver's kind, SPI id, worker and records, and its calls (row 6 of the spec's table; The rename's strings). The owner's word of 2026-12-25; one key, no second name kept, the input device's name xdj-xz power switch as it was. The emulator's power cases make each call by its number (xzt) on the node's new name; the host tests hold the frames. zlktr-xz, xz-uboot's imported tree and xz-emu's far end have the new names; xz-emu's names for the far end are in its v20261231-1"
 state = "done"
 phase = "bring-up"
 estimate = 2
