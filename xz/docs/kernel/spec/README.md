@@ -230,9 +230,12 @@ the unit by one case alone (`kexec.round`), which looks at few of its devices.
 
 ### Packages
 
-This project packs nothing. zlktr-services' `xs package` makes both envelopes from a variant's
-files in the store and a root from zlktr-xz (its `zig build root-publish`), and its [image-package.md](../../../../../zlktr-services/docs/contracts/image-package.md)
-owns the formats, the memory layout and the identity rules: a FIT (the kernel, the tree and the root, each hashed).
+This project packs nothing. zlktr-services' `xs package` makes the one envelope, a FIT (the kernel,
+the tree and, where the image has one, the root, each hashed), from a variant's files in the store and
+a root from zlktr-xz (its `zig build root-publish`). Its
+[image-package.md](../../../../../zlktr-services/docs/contracts/image-package.md) owns the format and
+the identity rules; the memory layout is the loader's
+([xz-uboot's packaging.md](../../../../../xz-uboot/docs/packaging.md)).
 
 ### Recovery device tree
 
@@ -273,7 +276,8 @@ driver's ([mculink](../../mculink/spec/README.md)) and outside the mask. A panic
 watchdog's and a kexec write nothing either: the register holds what the restart before them left, less what the
 loader cleared. The case `restart.modes` reads the register after each restart; that the loader takes it
 is xz-uboot's to show, and a warm restart into the second copy on the unit zlktr-services' and
-xz-uboot's (`xs bootloader`, xz-uboot's `docs/secondary-trial.md`).
+xz-uboot's (`xs bootloader restart --mode secondary`, step 5a of xz-uboot's
+[cutover.md](../../../../../xz-uboot/docs/cutover.md#the-steps)).
 
 ### One kernel started by another
 

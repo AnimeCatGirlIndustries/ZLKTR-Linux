@@ -88,8 +88,8 @@ fault of a row it was added to (the fuse words').
 | `drivers/dma/` | the SDMA moves half of each period; the APBH's is 4 bytes short | `sound.playback` (`sound.capture` passed with it: it does not show the size of a period); every `nand` case, `nand.dma` by the refusals counted, the others because the chip was never identified: they failed before their own property |
 | `drivers/usb/` | the hub not released | `usb.hub`; the four other `usb` cases there were then, which had no hub: they failed before their own property |
 
-A case's line ends with its host seconds, and the line of counts with the seconds it waited for a
-machine: what the run cost, never what a case claims. Every case on one counted machine, beside
+A case's line ends with its host seconds, and the line of counts with the host's load at the start
+and the run's seconds: what the run cost, never what a case claims. Every case on one counted machine, beside
 other sessions' machines (key 5673a1b1): 932 s, about 730 s of it work, before `pmic.unused-off` was
 moved to the end of its boot; 631 s, 513 s of it work, after. That case waits for the guest's 36th
 second, and took 90 s when it ran early and 1 s behind the others. One run each, and the host was not
