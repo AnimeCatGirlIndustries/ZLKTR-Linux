@@ -610,14 +610,16 @@ def link_recovery(ctx):
     for label in JOGS:
         m.send(label, on_wire(ctx, label, jog_reply(ctx, label, b5=1)))
         n = m.sent[label]
-        m.passes(0.2)
-        first, untouched = key(label), m.far(label, "accepted")["accepted"] == before[label]
+        taken = m.far_reaches(label, "handed", n) >= n      # the model has the key, and holds it back
+        first = key(label)
+        now = m.far(label, "accepted", "carried")
+        untouched = now["accepted"] == before[label]
         frame = good(ctx, label, 0x2d)
         m.out(f"xzt link write {label} {frame.hex()}")
         _, heard = m.find_transfer(label, f[label]["write"], lambda t, label=label, frame=frame: content(label, t) == content(label, frame))
         carried_it = m.far_reaches(label, "carried", n, timeout=20) >= n
         m.passes(0.1)
-        got[label] = (first == 0, untouched, heard is not None and m.far(label, "accepted")["accepted"] > before[label], carried_it and key(label) == 1)
+        got[label] = (taken and now["carried"] < n and first == 0, untouched, heard is not None and m.far(label, "accepted")["accepted"] > before[label], carried_it and key(label) == 1)
         m.send(label, on_wire(ctx, label, jog_reply(ctx, label)))
     rebind(ctx, *JOGS)
     m.drain()
