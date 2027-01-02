@@ -951,6 +951,18 @@ struct drm_mode_config {
 	bool fb_modifiers_not_supported;
 
 	/**
+	 * @keep_fb_on_close:
+	 *
+	 * If true a file that is closed, by its program or by the program's
+	 * end, gives up its framebuffers as DRM_IOCTL_MODE_CLOSEFB does: one
+	 * that a plane shows stays there, and its CRTC on, until the next
+	 * commit replaces it. Otherwise the core takes it off and switches
+	 * the CRTC off with it. For a display that one program after another
+	 * uses and that is not to go dark between them.
+	 */
+	bool keep_fb_on_close;
+
+	/**
 	 * @normalize_zpos:
 	 *
 	 * If true the drm core will call drm_atomic_normalize_zpos() as part of
