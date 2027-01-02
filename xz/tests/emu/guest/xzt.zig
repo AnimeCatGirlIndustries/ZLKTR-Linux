@@ -133,6 +133,10 @@
 //!                                         channels, 44,100 Hz): "start NS" (the first frame,
 //!                                         on the kernel's clock), "floor P", "at NS peak P
 //!                                         frame F" for each block well above the floor
+//!   xzt level DEV LEVEL plain|ramp        play LEVEL on both channels until killed, as the
+//!                                         deck's streams are: two periods of 128 frames;
+//!                                         ramp: silence asked for over the whole buffer and a
+//!                                         stop one period past it. "holding" once it plays
 //!   xzt pcm DEV p|c FRAMES               a stream of the sound card's PCM node, S24_LE, two
 //!                                         channels, 44,100 Hz, periods of 1,024 frames, by
 //!                                         the kernel's ioctls: played, frame i is left
@@ -989,6 +993,7 @@ fn wdt(path: [*:0]const u8, timeout: i32, kicks: u32, ms: i64) u8 {
 // ---- the sound card: a PCM stream by the kernel's ioctls ----
 const PCM_HW_PARAMS: c_ulong = 0xc25c4111;
 const PCM_PREPARE: c_ulong = 0x4140;
+const PCM_SW_PARAMS: c_ulong = 0xc0684113;
 const PCM_WRITEI: c_ulong = 0x400c4150;
 const PCM_READI: c_ulong = 0x800c4151;
 const FORMAT_S24_LE = 6;
@@ -1000,23 +1005,76 @@ fn interval(p: []u8, which: usize, lo: u32, hi: u32) void {
     put32(p, at + 8, 0);
 }
 
+/// The hardware parameters of a stream of the card's: S24_LE, two channels, 44,100 Hz.
+fn pcmParams(p: *[604]u8, period: u32, periods: u32) void {
+    p.* = @splat(0);
+    // every mask and interval open, then what this stream is
+    for (0..8) |m| @memset(p[4 + m * 32 .. 4 + m * 32 + 32], 0xff);
+    for (8..20) |i| interval(p, i, 0, 0xffffffff);
+    @memset(p[4..100], 0);
+    put32(p, 4, 1 << 3); // access: RW_INTERLEAVED
+    put32(p, 36, 1 << FORMAT_S24_LE);
+    put32(p, 68, 1); // subformat: STD
+    interval(p, 10, 2, 2); // channels
+    interval(p, 11, 44100, 44100); // rate
+    interval(p, 13, period, period);
+    interval(p, 15, periods, periods);
+    put32(p, 512, 0xffffffff); // rmask
+}
+
+/// struct snd_pcm_sw_params on a 32-bit machine.
+const SwParams = extern struct {
+    tstamp_mode: i32 = 0,
+    period_step: u32 = 1,
+    sleep_min: u32 = 0,
+    avail_min: u32,
+    xfer_align: u32 = 1,
+    start_threshold: u32,
+    stop_threshold: u32,
+    silence_threshold: u32 = 0,
+    silence_size: u32 = 0,
+    boundary: u32 = 0,
+    proto: u32 = 0,
+    tstamp_type: u32 = 0,
+    reserved: [56]u8 = @splat(0),
+};
+
+/// Play a steady level until killed or stopped, to see how the sound ends.
+fn level(dev: [*:0]const u8, at: i32, ramp: bool) u8 {
+    const period = 128;
+    const fd = C.open(dev, O_RDWR);
+    if (fd < 0) return fail("open {s}", .{errName(errno())});
+    var p: [604]u8 = undefined;
+    pcmParams(&p, period, 2);
+    if (C.ioctl(fd, PCM_HW_PARAMS, &p) < 0) return fail("hw_params {s}", .{errName(errno())});
+    var sw: SwParams = .{ .avail_min = period, .start_threshold = 2 * period, .stop_threshold = 2 * period };
+    if (C.ioctl(fd, PCM_SW_PARAMS, &sw) < 0) return fail("sw_params {s}", .{errName(errno())});
+    if (ramp) {
+        sw.silence_size = sw.boundary;
+        sw.stop_threshold = 3 * period;
+        if (C.ioctl(fd, PCM_SW_PARAMS, &sw) < 0) return fail("sw_params {s}", .{errName(errno())});
+    }
+    if (C.ioctl(fd, PCM_PREPARE, @as(usize, 0)) < 0) return fail("prepare {s}", .{errName(errno())});
+    const buf: [period * 2]i32 = @splat(at & 0xffffff);
+    var n: u32 = 0;
+    while (true) : (n +|= 1) {
+        var x: [12]u8 = @splat(0);
+        put32(&x, 4, @intCast(@intFromPtr(&buf)));
+        put32(&x, 8, period);
+        if (C.ioctl(fd, PCM_WRITEI, &x) < 0) return fail("write {s} after {d}", .{ errName(errno()), n });
+        if (n == 64) {
+            say("holding\n", .{});
+            flush();
+        }
+    }
+}
+
 fn pcm(dev: [*:0]const u8, dir: [*:0]const u8, frames: u32) u8 {
     const playback = eql(dir, "p");
     const fd = C.open(dev, O_RDWR);
     if (fd < 0) return fail("open {s}", .{errName(errno())});
-    var p: [604]u8 = @splat(0);
-    // every mask and interval open, then what this stream is
-    for (0..8) |m| @memset(p[4 + m * 32 .. 4 + m * 32 + 32], 0xff);
-    for (8..20) |i| interval(&p, i, 0, 0xffffffff);
-    @memset(p[4..100], 0);
-    put32(&p, 4, 1 << 3); // access: RW_INTERLEAVED
-    put32(&p, 36, 1 << FORMAT_S24_LE);
-    put32(&p, 68, 1); // subformat: STD
-    interval(&p, 10, 2, 2); // channels
-    interval(&p, 11, 44100, 44100); // rate
-    interval(&p, 13, 1024, 1024); // period size
-    interval(&p, 15, 4, 4); // periods
-    put32(&p, 512, 0xffffffff); // rmask
+    var p: [604]u8 = undefined;
+    pcmParams(&p, 1024, 4);
     if (C.ioctl(fd, PCM_HW_PARAMS, &p) < 0) return fail("hw_params {s}", .{errName(errno())});
     say("params {d} {d} {d} {d}\n", .{ get32(&p, 260 + 3 * 12), get32(&p, 260 + 2 * 12), get32(&p, 260 + 5 * 12), get32(&p, 260 + 9 * 12) });
     flush();
@@ -1065,18 +1123,8 @@ fn listen(dev: [*:0]const u8, ms: i64, out_path: [*:0]const u8) u8 {
     if (fd < 0) return fail("open {s}", .{errName(errno())});
     const out = C.open(out_path, O_WRONLY | O_CREAT | O_TRUNC, @as(c_uint, 0o644));
     if (out < 0) return fail("create {s}", .{errName(errno())});
-    var p: [604]u8 = @splat(0);
-    for (0..8) |m| @memset(p[4 + m * 32 .. 4 + m * 32 + 32], 0xff);
-    for (8..20) |i| interval(&p, i, 0, 0xffffffff);
-    @memset(p[4..100], 0);
-    put32(&p, 4, 1 << 3);
-    put32(&p, 36, 1 << FORMAT_S24_LE);
-    put32(&p, 68, 1);
-    interval(&p, 10, 2, 2);
-    interval(&p, 11, 44100, 44100);
-    interval(&p, 13, 1024, 1024);
-    interval(&p, 15, 4, 4);
-    put32(&p, 512, 0xffffffff);
+    var p: [604]u8 = undefined;
+    pcmParams(&p, 1024, 4);
     if (C.ioctl(fd, PCM_HW_PARAMS, &p) < 0) return fail("hw_params {s}", .{errName(errno())});
     if (C.ioctl(fd, PCM_PREPARE, @as(usize, 0)) < 0) return fail("prepare {s}", .{errName(errno())});
     const frame_ns: i64 = 22676; // 1e9 / 44100, rounded
@@ -1558,6 +1606,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "spi") and rest.len == 3) return spi(rest[0], num(u32, rest[1]), rest[2]);
     if (eql(verb, "ubi")) return ubi(rest);
     if (eql(verb, "sleeps") and rest.len == 4) return sleeps(num(u8, rest[0]), num(c_int, rest[1]), num(usize, rest[2]), num(i64, rest[3]));
+    if (eql(verb, "level") and rest.len == 3) return level(rest[0], @bitCast(num(u32, rest[1])), eql(rest[2], "ramp"));
     if (eql(verb, "pcm") and rest.len == 3) return pcm(rest[0], rest[1], num(u32, rest[2]));
     if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], if (eql(rest[1], "asked")) null else num(i64, rest[1]), num(u32, rest[2]));
     if (eql(verb, "flips") and (rest.len == 9 or rest.len == 10)) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]), num(u32, rest[7]), num(u32, rest[8]), if (rest.len == 10) num(i64, rest[9]) else 0);

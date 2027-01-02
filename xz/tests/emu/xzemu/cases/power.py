@@ -234,10 +234,12 @@ def power_state(ctx):
 @case("power.node-closed")
 def power_node_closed(ctx):
     """When the last file open for writing on the node is closed, by a stop or by a program
-    killed, the starting frame stands again."""
+    killed, the frame stands as it was, every light in it, but for the mute's release, no longer
+    asked for: no light changes until the next program changes it."""
     m = ctx.m
     f = frames(ctx)
     wire = facts(ctx)["erp"]["wire"]
+    kept = stamp(f["stock_running"][:MUTE_OFF_AT] + b"\0" + f["stock_running"][MUTE_OFF_AT + 1:])
     rebind(ctx, "erp")
     ctx.m.passes(0.2)
     m.drain()
@@ -253,9 +255,9 @@ def power_node_closed(ctx):
     rebind(ctx, "erp")
     m.drain()
     at_rest(ctx)
-    ok = up == f["stock_running"] and after_exit == f["starting"] and up2 == up and after_kill == f["starting"] and state in ("ok 0", "ok 2")
-    return ok, (f"up, then the program exits: the starting frame {after_exit == f['starting']}; up, then the program is killed: "
-                f"the starting frame {after_kill == f['starting']}; the mute field reads {state}")
+    ok = up == f["stock_running"] and after_exit == kept and up2 == up and after_kill == kept and state in ("ok 0", "ok 2")
+    return ok, (f"up, then the program exits: its frame with the release no longer asked {after_exit == kept}; up, then the program is "
+                f"killed: the same {after_kill == kept}; the mute field reads {state}")
 
 
 # SRC_GPR10, and the driver's two bits in it (dev.c, MCULINK_GPR10_*)

@@ -42,16 +42,17 @@ def jogs_standing_by(m):
 
 def watch_power_off(m, frames, seconds):
     """Read the far ends together until the supply goes (or the machine shuts down): how many
-    readings saw a last frame at the controller with the mixer not yet prepared or a jog not yet
-    standing by, the last frames sent, the machine's status, whether the supply is still on, and
-    the jogs as they stood at the last reading with the supply on."""
+    readings saw the mute still open with the mixer prepared, so about to put the DSP in reset,
+    or a jog standing by; the last frames sent, the machine's status, whether the supply is still
+    on, and the jogs as they stood at the last reading with the supply on."""
     over = m.limit(seconds)
     status, supply, early, sent, jogs = "", True, 0, 0, (False, {})
     while status != "shutdown" and supply and not over():
         prepared_there = m.far("mixer", "prepared")["prepared"]
         standing = jogs_standing_by(m)
         sent = last_frames(m) - frames
-        early += bool(sent and not (prepared_there and standing[0]))
+        # the mute read after them: open now is open then
+        early += bool((prepared_there or standing[0]) and m.qmp.get("/machine/mcu-erp", "mute-line"))
         status = m.status()
         supply = bool(m.qmp.get("/machine/mcu-erp", "supply"))
         if supply or not jogs[1]:
@@ -65,11 +66,20 @@ def watch_power_off(m, frames, seconds):
 
 
 def said_in_order(text):
-    """The driver's lines: the mixer and both jogs prepared for standby, each before the last
-    frame goes."""
-    going = "power-off: the last frame is going to the power controller"
-    lines = [f"the {label} is prepared for standby" for label in ("mixer",) + JOGS]
-    return going in text and all(x in text and text.index(x) < text.index(going) for x in lines)
+    """The driver's lines: the last frame goes, then the mute is closed, then the mixer and both
+    jogs are prepared for standby."""
+    lines = ["power-off: the last frame is going to the power controller", "power-off: the mute is closed"]
+    after = [f"the {label} is prepared for standby" for label in ("mixer",) + JOGS]
+    return all(x in text for x in lines + after) and text.index(lines[0]) < text.index(lines[1]) < min(text.index(x) for x in after)
+
+
+def mute_open(ctx):
+    """The mute open, as a running deck has it: asked for and waited for where it is not."""
+    from .power import up_open
+    line = lambda: bool(ctx.m.qmp.get("/machine/mcu-erp", "mute-line"))  # noqa: E731
+    if not line():
+        up_open(ctx)
+    return line()
 
 
 @case("wdt.reset")
@@ -211,6 +221,39 @@ def kexec_recovery_stick(ctx):
 
 # the audio links' eight pads' mux registers: CSI0_DAT4 to DAT7, KEY_COL0, ROW0, COL1, ROW1
 SOUND_PADS = (0x020E0268, 0x020E026C, 0x020E0270, 0x020E0274, 0x020E01F8, 0x020E01FC, 0x020E0200, 0x020E0204)
+# those of them that only receive, the clocks and the data in: their pad control registers
+SOUND_INPUTS = (0x020E0638, 0x020E0640, 0x020E0644, 0x020E05C8, 0x020E05D0, 0x020E05D4)
+
+
+def drives(m):
+    """The drive strength of each audio pad that only receives: 0 is no output driver."""
+    return [m.qmp.word(at) >> 3 & 7 for at in SOUND_INPUTS]
+
+
+SSI_SCR = (0x02028010, 0x0202C010)      # each SSI's control register: bit 0 the SSI, bit 1 its transmitter
+
+
+@case("sound.panic-silent")
+def sound_panic_silent(ctx):
+    """A panic stops the sound: with a stream playing on each link, both SSIs' transmitters, on
+    until then, are off once the panic is said, 10 s before the restart. Left on they repeat the
+    buffer until then."""
+    m = ctx.m
+    seen = len(m.console())
+    resets = m.resets()
+    detached(ctx, "for s in D0p D1p; do xzt pcm /dev/snd/pcmC0$s p 4410000 & done; sleep 2; "
+                  "echo streams are open > /dev/kmsg; sleep 1; touch /tmp/panic")
+    opened = m.until(lambda: "streams are open" in m.console()[seen:], RESET_S)
+    playing = [m.qmp.word(at) & 3 for at in SSI_SCR]
+    said = m.until(lambda: "Kernel panic" in m.console()[seen:], RESET_S)
+    m.passes(0.5)
+    after = [m.qmp.word(at) & 2 for at in SSI_SCR]
+    before_reset = m.resets() == resets
+    at = m.wait_reset(resets)
+    up = back(ctx)
+    ok = opened and playing == [3, 3] and said and after == [0, 0] and before_reset and at is not None and up
+    return ok, (f"both SSIs and transmitters on while playing {playing}; the panic said {bool(said)}; transmitters 0.5 s after it {after}, "
+                f"read before the restart {before_reset}; started again {up}")
 
 
 @case("sound.pads-off-at-shutdown")
@@ -218,33 +261,37 @@ def sound_pads_off_at_shutdown(ctx):
     """The audio links' pads are on the links while the system runs and are inputs once the kernel
     has shut its devices down, as it does before a restart. The SoC keeps the pads' muxing through
     a warm reset and not the audio mux's routes, whose defaults drive deck 1's data and the clocks
-    the DSP gives the converters; the emulator has neither, so this reads the pads alone."""
+    the DSP gives the converters; the emulator has neither, so this reads the pads alone. The six
+    that only receive have no output driver at any time, for the resets that run no shutdown."""
     m = ctx.m
-    running = [m.qmp.word(at) & 7 for at in SOUND_PADS]
+    running, driven = [m.qmp.word(at) & 7 for at in SOUND_PADS], drives(m)
     seen = len(m.console())
     detached(ctx, "halt -f")
     halted = m.until(lambda: "System halted" in m.console()[seen:], RESET_S)
     after = [m.qmp.word(at) & 7 for at in SOUND_PADS]
+    driven += drives(m)
     m.qmp.cmd("system_reset")
     up = back(ctx)
     again = [m.qmp.word(at) & 7 for at in SOUND_PADS]
-    ok = running == again == [4] * 4 + [2] * 4 and halted and after == [5] * 8 and up
-    return ok, f"the pads' functions running {running}, after the halt {after}, started again {again}; halted {bool(halted)}"
+    ok = running == again == [4] * 4 + [2] * 4 and halted and after == [5] * 8 and not any(driven) and up
+    return ok, (f"the pads' functions running {running}, after the halt {after}, started again {again}; the drive of those that only "
+                f"receive, running and after the halt {driven}; halted {bool(halted)}")
 
 
 @link_case("power.off-switch-on")
 def power_off_switch_on(ctx):
-    """A power-off with the switch on is a power-off all the same, in stock's order: the mixer
-    is asked to stand by (no program having written a frame: stock's byte 0, `a0`, on zeros,
-    the driver's counter and check on it), accepts it and answers prepared by itself, and both jogs are asked too
-    and stand by (the display dark, the lights, the backlight and the ring off); then the last
-    frame goes to the power controller, which removes the supply whatever its switch says. No
-    restart, no panic. The order is the driver's lines on the console, and the far ends', read
-    together until the supply goes: never a last frame at the controller with the mixer not
-    yet prepared or a jog not yet standing by."""
+    """A power-off with the switch on is a power-off all the same, and the mute closes first: the
+    last frame goes to the power controller, which closes the mute and later removes the supply
+    whatever its switch says; then the mixer is asked to stand by (no program having written a
+    frame: stock's byte 0, `a0`, on zeros, the driver's counter and check on it), accepts it and
+    answers prepared by itself, and both jogs are asked too and stand by (the display dark, the
+    lights, the backlight and the ring off). No restart, no panic. The order is the driver's
+    lines on the console, and the far ends', read together until the supply goes: never the
+    mixer prepared, which puts the DSP in reset, or a jog standing by with the mute open."""
     m = ctx.m
     f = facts(ctx)
     m.send("erp", power_reply(ctx, on=True))
+    opened = mute_open(ctx)
     ctx.m.passes(0.2)
     m.drain()
     frames = last_frames(m)
@@ -264,12 +311,12 @@ def power_off_switch_on(ctx):
     up = m.reboot()
     if up:
         at_rest(ctx)
-    ok = asked and not was["prepared"] and now["prepared"] and now["accepted"] > was["accepted"] and in_order and early == 0 and sent > 0 \
+    ok = opened and asked and not was["prepared"] and now["prepared"] and now["accepted"] > was["accepted"] and in_order and early == 0 and sent > 0 \
         and jogs[0] and (status == "shutdown" or supply is False) and "restarting" not in text and "Kernel panic" not in text and up
     return ok, (f"the mixer's far end heard the standby request, a0 on zeros with its check: {asked}, accepted {now['accepted'] - was['accepted']} "
                 f"frames and went from prepared {was['prepared']} to {now['prepared']} (its state: {now['state']}); the jogs standing by {jogs[0]} {jogs[1]}; "
-                f"the mixer and both jogs said prepared before 'the last frame is going': {in_order}; a last frame at the controller before the "
-                f"mixer was prepared and the jogs standing by, in the readings: {early}; the last frame "
+                f"the mute open before {opened}; said in order, the last frame, the mute closed, the mixer and both jogs prepared: {in_order}; "
+                f"the mixer prepared or a jog standing by with the mute open, in the readings: {early}; the last frame "
                 f"sent {sent} times; the machine {status}, the controller's supply on: {supply}; "
                 f"a restart or a panic: {'restarting' in text or 'Kernel panic' in text}; started again: {up}")
 
@@ -302,11 +349,12 @@ def nand_fault_busy(ctx):
 
 @link_case("power.off")
 def power_off(ctx):
-    """A power-off with the switch off: the mixer and both jogs are asked to stand by and do (the
-    mixer prepared; each jog's display dark, its lights, backlight and ring off), then the last
-    frame goes, never before, and the machine shuts down (and is started again from cold for
-    what follows)."""
+    """A power-off with the switch off: the last frame goes and closes the mute, then the mixer
+    and both jogs are asked to stand by and do (the mixer prepared; each jog's display dark, its
+    lights, backlight and ring off), never with the mute open, and the machine shuts down (and is
+    started again from cold for what follows)."""
     m = ctx.m
+    opened = mute_open(ctx)
     m.send("erp", power_reply(ctx, on=False))
     m.passes(0.3)
     frames = last_frames(m)
@@ -320,9 +368,9 @@ def power_off(ctx):
     up = m.reboot()
     if up:
         at_rest(ctx)
-    ok = status == "shutdown" and sent > 0 and not stayed and early == 0 and jogs[0] and in_order and up
-    return ok, (f"the machine {status}; last frames sent {sent}; the jogs standing by {jogs[0]} {jogs[1]}; the mixer and both jogs said prepared "
-                f"before the last frame: {in_order}; a last frame before them, in the readings: {early}; 'still on' said: {stayed}; "
+    ok = opened and status == "shutdown" and sent > 0 and not stayed and early == 0 and jogs[0] and in_order and up
+    return ok, (f"the machine {status}; last frames sent {sent}; the jogs standing by {jogs[0]} {jogs[1]}; the mute open before {opened}; "
+                f"said in order {in_order}; the mixer prepared or a jog standing by with the mute open, in the readings: {early}; 'still on' said: {stayed}; "
                 f"switched on and started again: {up}")
 
 
