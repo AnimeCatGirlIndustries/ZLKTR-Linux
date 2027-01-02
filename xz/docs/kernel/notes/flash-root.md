@@ -39,7 +39,7 @@ The tree's partitions are stock's table (`imx6q-xdj-xz.dts`), 256 MiB:
 | 12 | `bb2` | 250 MiB | 5 MiB | stock's bad-block reserve |
 | 13 | `bbt` | 255 MiB | 1 MiB | the last megabyte; no bad-block table is written by our kernel |
 
-Stock's flash was read whole on 2026-11-30 by the kernel position, under the unit lease, read
+Stock's flash was read whole on 2026-11-30 by the kernel position, read
 only (`nanddump` of every partition, twice, the two reads compared), and stitched into an image
 to restore stock from: loader A, the original environment, both stock kernels, the stock root,
 and settings and gui as stock last left them. Verified that day: every source read the same

@@ -332,7 +332,7 @@ estimate = 2
 
 [[task]]
 id = "kernel.register-reader"
-title = "The register reader for the hand-over comparison (kernel.loader-handoff): the archived deck project's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` under the unit lease instead of user@host; read under our kernel started by the loader and by kexec: the pads, the clocks and the analogue block by it, the PMIC over I2C (the switch is kernel.lan-switch's), the differences between the two starts and against the unit's values in notes/board-values.md recorded there. `compare_dts.py`, which holds the built tree's pads to those values, comes with it"
+title = "The register reader for the hand-over comparison (kernel.loader-handoff): the archived deck project's archived unit_capture/registers/read.py and memread.c (read-only, /dev/mem, the gating rules of notes/board-values.md) brought here, its helper built for the unit with the build image's toolchain, its unit access through `xs unit ssh` instead of user@host; read under our kernel started by the loader and by kexec: the pads, the clocks and the analogue block by it, the PMIC over I2C (the switch is kernel.lan-switch's), the differences between the two starts and against the unit's values in notes/board-values.md recorded there. `compare_dts.py`, which holds the built tree's pads to those values, comes with it"
 state = "todo"
 session = "linux"
 phase = "instrument"
