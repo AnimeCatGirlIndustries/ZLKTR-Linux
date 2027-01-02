@@ -117,8 +117,9 @@ watchdog; the framebuffer node when its picture is on the panel (its hand-over b
 boot-stage records; and one command-line word, `zlktr.source=` (where the image came from).
 
 The recovery trees are the deck's tree or the emulator's with `xz-recovery.dtsi`. It turns off
-every microcontroller but the power controller and the mixer (the browse encoder and its keys are in
-the mixer's replies): ECSPI2 and 3, and the panel's node on ECSPI4. It rests the audio links' pads.
+the panel's node on ECSPI4, which carries only that controller's firmware update; the other four
+microcontrollers are driven (the browse encoder and its keys are in the mixer's replies, and the
+maintenance program's self test uses the jogs). It rests the audio links' pads.
 The deck's tree, and so every tree, reserves a 1 MiB RAM region at 0x4d000000 for the console of
 the boot before and a panic's record (ramoops), read from /sys/fs/pstore after the next boot. Every
 tree also has the restart words, by which a program tells the loader how to come back, in a register

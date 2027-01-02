@@ -101,6 +101,12 @@ def touch_release(ctx):
     return ok, f"{node}: BTN_TOUCH {keys}; pressures {pressures} (held at {held}; after it, before the key's release, at most one up to {max_rt}, then 0)"
 
 
+@case("leds.recovery", boot="recovery")
+def leds_recovery(ctx):
+    """The same in recovery, for the maintenance program's self test."""
+    return leds_panel(ctx)
+
+
 @case("leds.panel")
 def leds_panel(ctx):
     """Every LED the tree names exists, starts off, and drives its line high when lit."""

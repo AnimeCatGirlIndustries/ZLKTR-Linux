@@ -283,10 +283,9 @@ def system_works(ctx, mark):
         "the touch controller": "grep -q TSC2007 /sys/class/input/event*/device/name",
         "the restart words": "[ -e /sys/class/reboot-mode/syscon-reboot-mode/reboot_modes ]",
     }
-    links = ["erp", "mixer"]
+    links = ["erp", "mixer", *JOGS]
     if variant_running(ctx) != "recovery":
         checks["the sound card"] = "grep -q ALPHATHETA /sys/class/sound/card*/id"
-        links += JOGS
     for what, cmd in checks.items():
         status, said = m.sh(cmd, 60)
         if status != 0:
@@ -311,8 +310,8 @@ def kexec_round(ctx):
     """The kernels start each other by kexec, and each finds the deck working: utility to recovery
     and back, to recovery again, to release (on the test root) and back to recovery, with no reset
     between. In each: a UBIFS volume that the one before wrote and left mounted reads back whole and
-    takes more; the display shows a picture and flips; the touch controller, the power controller's
-    and the mixer's links, the sound card (not recovery) and the stick's files are there; the
+    takes more; the display shows a picture and flips; the touch controller, the power controller's,
+    the mixer's and the jogs' links, the sound card (not recovery) and the stick's files are there; the
     console has no WARNING, BUG or Oops."""
     from . import devices
 

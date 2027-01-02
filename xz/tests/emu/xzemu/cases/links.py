@@ -292,7 +292,7 @@ def jogs_silent(m):
     return silent
 
 
-def link_case(name):
+def link_case(name, boot="utility"):
     """A case that asks something of the links, registered as `case` does: it begins once both jogs
     run, whichever cases a run was given and whatever start the one before it left."""
     def register(fn):
@@ -300,7 +300,7 @@ def link_case(name):
         def begun(ctx):
             silent = jogs_silent(ctx.m)
             return (False, f"{' and '.join(silent)} met no transfer in 10 s") if silent else fn(ctx)
-        return case(name)(begun)
+        return case(name, boot=boot)(begun)
     return register
 
 
@@ -590,6 +590,32 @@ def link_given(ctx):
     ok = none == ["ENODATA"] * 2 and all(same.values()) and went_on and wrong == ["EINVAL"] * 4 and erp == "ENOTTY" and gone == "ENODEV"
     return ok, (f"before a write: {none}; the frame last written, given back whole {same}; the far ends go on hearing and accepting it {went_on}; "
                 f"other lengths: {wrong}; the power controller's node: {erp}; a file whose device is gone: {gone}")
+
+
+@link_case("link.recovery", boot="recovery")
+def link_recovery(ctx):
+    """Recovery drives both jogs, for the maintenance program's self test: each one's reply is
+    read, its inputs in it, and a frame written for its lights is what its far end then hears and
+    accepts. Nothing is written to one before that: until then it is sent zeros, which it refuses."""
+    m = ctx.m
+    f = facts(ctx)
+    got, before = {}, {label: m.far(label, "accepted")["accepted"] for label in JOGS}
+    for label in JOGS:
+        reply = jog_reply(ctx, label, b5=1)
+        went = carried(ctx, label, reply)
+        frames = [r for r in read(ctx, label, 1, 3000, frames=True) if r[0] == "frame"]
+        untouched = m.far(label, "accepted")["accepted"] == before[label]
+        frame = good(ctx, label, 0x2d)
+        m.out(f"xzt link write {label} {frame.hex()}")
+        _, heard = m.find_transfer(label, f[label]["write"], lambda t, label=label, frame=frame: content(label, t) == content(label, frame))
+        got[label] = (went, len(frames) == 1 and frames[0][4][5] == 1, untouched, heard is not None,
+                      bool(m.until(lambda label=label: m.far(label, "accepted")["accepted"] > before[label], 5)))
+        m.send(label, on_wire(ctx, label, jog_reply(ctx, label)))
+    rebind(ctx, *JOGS)
+    m.drain()
+    return all(all(x) for x in got.values()), (
+        "; ".join(f"{label}: its inputs carried {a}, read from its node {b}, no frame accepted before one was written {c}, the written one heard {d} and accepted {e}"
+                  for label, (a, b, c, d, e) in got.items()))
 
 
 def sending(ctx, label):

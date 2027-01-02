@@ -976,7 +976,7 @@ static bool mculink_standby_all_prepared(void)
  * any of them answers and whatever the switch says; with the switch on the machine then stands
  * by, its standby light lit, until the second key or the switch starts it again.
  *
- * One that no program wrote to since the start (recovery) is not asked: see Link.standby.
+ * One that no program wrote to since the start (recovery's mixer) is not asked: see Link.standby.
  *
  * Only here are they asked: the mixer lets the DSP go again at no request and a jog's display
  * comes back only at its reset, so a restart, a kexec and a halt must never ask them. And only

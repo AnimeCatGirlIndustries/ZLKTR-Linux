@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0
-/* The complete board description is inherited, and with it the display, the touch and USB
- * sticks. Of the microcontrollers the power controller and the mixer are driven: the encoder,
- * its push, MENU and BACK are in the mixer's replies. No driver for audio or for the USB-B
- * port's device side is built into this profile. */
+/* The complete board description is inherited, and with it the display, the touch, USB sticks,
+ * the twelve key lights and the microcontrollers but the panel's: the encoder, its push, MENU
+ * and BACK are in the mixer's replies, and the self test uses the jogs. No driver for audio or
+ * for the USB-B port's device side is built into this profile. */
 / {
 	chosen { bootargs = "console=ttymxc0,115200 earlycon loglevel=7 recovery rdinit=/init"; };
 };
-&ecspi2 { status = "disabled"; };
-&ecspi3 { status = "disabled"; };
 &ecspi4 { mcu@1 { status = "disabled"; }; };
 /* the USB-B port: a device controller, and this profile has no device side to give it */
 &usbotg { status = "disabled"; };

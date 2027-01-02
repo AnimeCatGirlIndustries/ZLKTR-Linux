@@ -894,7 +894,7 @@ pub const Link = struct {
     /// written is sent with the standby request in byte 0. Its records are left as they are: the
     /// mixer reads byte 0 whether or not its counter has moved, and a jog reads its header
     /// whatever its records' sequences. Returns whether the request is sent: not for a kind
-    /// without one, nor where no program wrote a frame since the start (recovery), whose
+    /// without one, nor where no program wrote a frame since the start (recovery's mixer), whose
     /// microcontroller is left as it is: the only frame to carry the request would be one made
     /// up here, with every setting in it zero.
     pub fn standby(l: *Link, now: u64) bool {
