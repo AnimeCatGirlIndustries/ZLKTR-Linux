@@ -913,8 +913,8 @@
  * A restart with a word (reboot(2)'s RESTART2) tells the loader how to come back, in SRC_GPR10,
  * which a warm reset keeps and only a power-on clears; no flash is written. Bits 4:2, a number
  * for the loader: 1 the deck as always, 2 to the maintenance program, 3 to go on with an update,
- * 4 to the maintenance program because the deck's would not stay up; 0 after a power-on. The
- * loader chooses the picture, the kernel and its command line's words by it. Bit 30, the boot
+ * 4 to the maintenance program because the deck's would not stay up; 0 after a power-on. It is
+ * for the loader to choose the picture, the kernel and its command line's words by. Bit 30, the boot
  * ROM's: start the loader's second copy. Bits 0 and 1 are the power controller link's and not
  * in the mask. A restart with no word is "normal".
  */

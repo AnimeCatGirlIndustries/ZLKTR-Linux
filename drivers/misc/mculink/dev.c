@@ -128,7 +128,7 @@ static const struct mculink_kind kind_jog = {
  *
  * Bits 0 and 1, of the 25 low general-purpose bits. Not the others: bit 30 is the ROM's
  * PERSIST_SECONDARY_BOOT and bit 29 its PERSIST_BLOCK_REWRITE (8.4.7, Table 8-7 "Persistent
- * Bits", p. 387), bit 30 also the recovery tree's reboot mode and xz-uboot's secondary boot;
+ * Bits", p. 387), bit 30 also the trees' restart words, with bits 4 to 2, and xz-uboot's secondary boot;
  * 27 to 25 the cores' error status (Table 8-7); bit 28 U-Boot's boot-mode switch, which sends
  * the ROM to GPR9 for its boot configuration. GPR9 is "Reserved for Internal Use" (60.7.15,
  * p. 5084) and GPR1 to GPR8 hold the cores' entry points and arguments (Table 8-7), which the
