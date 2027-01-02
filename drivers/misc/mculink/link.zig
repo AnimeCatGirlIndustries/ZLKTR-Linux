@@ -879,7 +879,7 @@ pub const Link = struct {
     /// the check go on a copy on its way out. Null if none gave one since the device was bound,
     /// and for the power controller, which takes no frame (its state is `state`).
     pub fn given(l: *const Link) ?[]const u8 {
-        return if (l.written) l.tx[0..l.write_len] else null;
+        return if (l.written and !l.erp) l.tx[0..l.write_len] else null;
     }
 
     /// Whether the waiting mute call with value `v` may return: 0 or 1, once a transfer has
@@ -1620,7 +1620,7 @@ test "the frame a program last gave is given back as it was written: none at fir
     try testing.expectEqual(@as(?[]const u8, null), l.given());
     // bytes where the counter and the check go too: the program's, not the driver's
     var frame: [96]u8 = @splat(0x5a);
-    l.held();
+    l.held = true;
     try testing.expectEqual(Link.Write.taken, l.write(&frame, ms));
     try testing.expectEqualSlices(u8, &frame, l.given().?);
     l.pace.asserted_anew = true;
