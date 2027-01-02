@@ -13,6 +13,7 @@ Where each statement comes from is marked:
 | FW-F | the microcontroller's firmware and the stock host program, read statically by zlktr-xz's controls and power line on 2026-12-05 |
 | FW-M | the microcontroller's firmware, read statically a second time for this file on 2026-12-05, with a fuller decompilation, by the kernel position |
 | FW-K | the keys, the switches, the lights, the effects' state, the settings and the player and beat records, in this firmware, the panel's and the host program, read statically on 2027-01-01 by zlktr-xz's control-surface position |
+| DSP | the program the microcontroller loads into the DSP, read statically on 2027-01-01 by the power and standby position |
 | HOST | the stock host program (1.26) read statically on 2026-11-24 by zlktr-xz's firmware review (in the private evidence); with the program's symbols; the settings', effects' and play states' names, 2027-01-01 |
 | SM | the service manual: RRV4699 MAIN 13/15 (PDF p. 19), RRV4698 p. 20 |
 | TR | a trace or a sitting on the unit, named where used |
@@ -53,7 +54,7 @@ meaning.
 | 0 bit 5 | the start-up flag (`startupMixerFunction()`) | 1 once the host's audio engine is up; never cleared by the host | lets the mixer's tasks start, no sooner than 7 s after the microcontroller's own start. Read for nothing else, and not again once they run | FW; HOST |
 | 0 bit 4 | test pattern on (`setTestPattern(bool, int)`) | | on a change from 0 to 1: test mode, left only by a reset | FW; HOST |
 | 0 bits 3 to 0 | none | the host clears bit 3 and never sets the rest | not read | FW |
-| 1 bits 7, 6 | PC control on channel 2, channel 1 (flags of the host's `PcChController`) | | each chooses that channel's source type in the DSP (1 set, 4 clear); both set also turns on a group of USB-MIDI outputs. The type taken when set is the one channels 3 and 4 take with their selector at the computer; what the other is: NK | FW-M; FW-K; the name FW-F, HOST |
+| 1 bits 7, 6 | PC control on channel 2, channel 1 (flags of the host's `PcChController`) | | each chooses that channel's source in the DSP: 1, the computer, when set; 4, the SoC's link, when clear. A change is silent and takes the channel off its source for a time ([the source change](#the-source-change)); both set also turns on a group of USB-MIDI outputs | FW-M; FW-K; DSP; the name FW-F, HOST |
 | 1 bits 4, 3 | the two arguments of `setPortState(int, int)` | | used only in test mode: the test code sent to the panel becomes 3 (bit 4) or 4 (bit 3). The factory port test's | FW-M; HOST |
 | 1 bits 2 to 0 | the test pattern's number (`setTestPattern`) | | in test mode, sent to the panel as its test code when under 3; echoed in reply byte 1 | FW; HOST |
 | 2 bits 7, 6 | SHIFT (the host's key `0x4103`) held on deck 2, deck 1 | | bit 7 with byte 1 bit 7, or bit 6 with byte 1 bit 6: the four channel CUE keys are locked (presses dropped, their lights held on; MASTER CUE is not) | FW-M; FW-K; HOST |
@@ -201,6 +202,23 @@ Its timers (FW): 7,000 ms before running; 2 ms after a link error; 4 + 4 ms the 
 of on-air; the meters' peak held 2,000 ms, falling a segment every 40 ms; a clip light's
 blink 1,000 ms (the last three FW-M).
 
+### The source change
+
+The mixer's task writes "no source" for the channel to the DSP, waits for the DSP to answer that the channel
+is there, with no limit on the wait, waits 50 ms, and writes the new source (FW-M). In the DSP each of the two is an even
+fade of 440 samples, 10 ms, to zero, the switch, about 16 ms held silent, and the same fade up (DSP, its program read).
+From the frame having gone out to the microcontroller, at the longest:
+
+| | |
+|---|---|
+| the channel is silent | 20 ms |
+| the whole change is done | 120 ms |
+| one asked while another is under way | 240 ms: it waits for the first |
+
+The effects do not lengthen it. No reply byte shows it. In the microcontroller's first 7 s a change is kept and
+made when its tasks start. These are counts of the two programs' own ticks and samples, not measured. With source 1 a
+computer on USB that plays is heard from that channel.
+
 ## What it controls
 
 | | | |
@@ -255,6 +273,7 @@ use, the XPAD's bytes.
 | Never send byte 0 bit 7 but on the way to a power-off: the DSP is then in reset until the supply goes | standby, done |
 | Never send byte 0 bit 4 | test mode is left by a reset only |
 | The outputs' silence is not the mixer's to give: it has no mute | [power-controller.md](power-controller.md), the mute |
+| To have a deck's link out of the sound, over a restart or while its line may move, set that channel's bit of byte 1 and wait 20 ms; clear it and wait 120 ms before counting on the sound | [the source change](#the-source-change) |
 
 ## Where the sources disagree
 
