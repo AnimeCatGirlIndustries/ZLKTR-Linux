@@ -217,7 +217,8 @@ From the frame having gone out to the microcontroller, at the longest:
 | the whole change is done | 120 ms |
 | one asked for the same channel while another is under way | 240 ms, worked out: it waits for the first |
 
-The effects do not lengthen it. No reply byte shows it. In the microcontroller's first 7 s a change is kept and
+Each channel has its own state and its own count, and the task goes round them all: two channels asked in one
+frame change side by side. The effects do not lengthen it. No reply byte shows it. In the microcontroller's first 7 s a change is kept and
 made when its tasks start. These are counts of the two programs' own ticks and samples, not measured. With source 1 a
 computer on USB that plays is heard from that channel.
 
