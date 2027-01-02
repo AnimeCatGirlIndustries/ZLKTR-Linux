@@ -60,7 +60,7 @@ opens it, for at most 30 s (`WATCHDOG_HANDLE_BOOT_ENABLED`, `WATCHDOG_OPEN_TIMEO
 starts it before it jumps, so a boot that hangs before the supervisor's open is reset and
 comes back to the loader.
 
-Every variant has kexec, for starting the next kernel from a running one (zlktr-services' `xs load`: [packaging.md](../../../../../zlktr-services/docs/packaging.md#clean-handoff)). A kexec is not a power-on: the boot ROM and the loader do not run, and the devices are handed over as the previous kernel left them. A watchdog that runs is set to its longest time, 128 s, and serviced once by the previous kernel's shutdown (`imx2_wdt_shutdown`), so the next kernel starts with that and not with the loader's 60 s. On an SMP ARM kernel Kconfig allows kexec only with suspend support (`SUSPEND`, which brings `PM_SLEEP_SMP` and `HOTPLUG_CPU`), so every variant builds with it only as kexec's dependency (`xz-common.config`). A release image on the flash therefore takes a trial image over SSH, with no use of the network's boot path. Nothing uses suspend: the deck does not suspend (zlktr-xz's [supervisor, How a run ends](../../../../../zlktr-xz/docs/components/supervisor/spec/README.md#how-a-run-ends): with the power switch off the power controller takes the supply).
+Every variant has kexec, for starting the next kernel from a running one (zlktr-services' `xs load`: [replacement-start.md](../../../../../zlktr-services/docs/contracts/replacement-start.md)). A kexec is not a power-on: the boot ROM and the loader do not run, and the devices are handed over as the previous kernel left them. A watchdog that runs is set to its longest time, 128 s, and serviced once by the previous kernel's shutdown (`imx2_wdt_shutdown`), so the next kernel starts with that and not with the loader's 60 s. On an SMP ARM kernel Kconfig allows kexec only with suspend support (`SUSPEND`, which brings `PM_SLEEP_SMP` and `HOTPLUG_CPU`), so every variant builds with it only as kexec's dependency (`xz-common.config`). A release image on the flash therefore takes a trial image over SSH, with no use of the network's boot path. Nothing uses suspend: the deck does not suspend (zlktr-xz's [supervisor, How a run ends](../../../../../zlktr-xz/docs/components/supervisor/spec/README.md#how-a-run-ends): with the power switch off the power controller takes the supply).
 
 What kexec brought into the release variant, by its configuration compared whole against the
 build before it (store keys `2f0e990a…` and `5673a1b1…`): thirteen symbols added, none removed
@@ -231,8 +231,8 @@ the unit by one case alone (`kexec.round`), which looks at few of its devices.
 ### Packages
 
 This project packs nothing. zlktr-services' `xs package` makes both envelopes from a variant's
-files in the store and a root from zlktr-xz (its `zig build root-publish`), and its `docs/packaging.md` owns the formats, the
-memory layout and the identity rules: a FIT (the kernel, the tree and the root, each hashed).
+files in the store and a root from zlktr-xz (its `zig build root-publish`), and its [image-package.md](../../../../../zlktr-services/docs/contracts/image-package.md)
+owns the formats, the memory layout and the identity rules: a FIT (the kernel, the tree and the root, each hashed).
 
 ### Recovery device tree
 

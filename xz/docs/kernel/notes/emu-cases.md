@@ -97,9 +97,9 @@ equally busy: the rest of the difference is not the move's. The longest that rem
 `panic.restart` (71 s), `power.mute-open` (33 s), `wdt.reset` and `power.starting-frame` (30 s each);
 the first three wait out the kernel's own delays or start the machine cold, which is the property.
 
-Not built: `--machines N`, every case over N machines at once, one place each, two at most; three
-only for a whole set before a flash, held by name. It waits for the emulator's four places
-(the umbrella's DEVELOPMENT.md, "Emulator time"). The cases that end a boot stay together on one
+Not built: `--machines N`, every case over N machines at once. Machines start at once and wait for
+no other, and who starts them chooses how many ([the emulator](../../../../../docs/development/emulator.md),
+which has what four at a time cost). The cases that end a boot stay together on one
 machine, in their order; the rest are dealt by their host seconds, whole groups. It is shown by a
 host test that deals every case once, and by the whole set passing at N of 1 and 2.
 
