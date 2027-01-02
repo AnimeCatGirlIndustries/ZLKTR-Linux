@@ -11,6 +11,9 @@
 //!                                         then "end N" with how many it read
 //!   xzt link write LABEL HEX [nb]         one write; "sent" or the error's name, then
 //!                                         "writable" or "full" as poll says after it
+//!   xzt link given LABEL LEN [asked]      the frame a program last wrote to the node, LEN its
+//!                                         write length: HEX or the error's name (asked: asks
+//!                                         with the node open, and calls once answered)
 //!   xzt link asked LABEL                  the node's records, as `read` prints them, up to
 //!                                         the first frame, 60 s for each; then asks, and
 //!                                         once answered
@@ -455,12 +458,14 @@ fn linkWrite(label: [*:0]const u8, hx: [*:0]const u8, nonblock: bool) u8 {
 }
 
 /// The frame a program last gave the node's device, `len` bytes of it asked for.
-fn linkGiven(label: [*:0]const u8, len: u32) u8 {
+/// `held`: with the node open it asks the case, and makes the call once answered.
+fn linkGiven(label: [*:0]const u8, len: u32, held: bool) u8 {
     var pb: [64]u8 = undefined;
     var frame: [512]u8 = undefined;
     if (len > frame.len) return fail("at most {d} bytes", .{frame.len});
     const fd = C.open(node(label, &pb), O_RDONLY);
     if (fd < 0) return fail("open {s}", .{errName(errno())});
+    if (held and !answer(ask() orelse return 1)) return 1;
     const cmd: c_ulong = 0x8000d806 | @as(c_ulong, len) << 16; // MCULINK_IOC_GIVEN(len)
     if (C.ioctl(fd, cmd, &frame) < 0) say("{s}\n", .{errName(errno())}) else say("{x}\n", .{frame[0..len]});
     flush();
@@ -1637,7 +1642,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
         const what = rest[0];
         const label = rest[1];
         if (eql(what, "read") and rest.len >= 4) return linkRead(label, num(u32, rest[2]), num(i64, rest[3]), rest.len > 4);
-        if (eql(what, "given") and rest.len == 3) return linkGiven(label, num(u32, rest[2]));
+        if (eql(what, "given") and rest.len >= 3) return linkGiven(label, num(u32, rest[2]), rest.len > 3);
         if (eql(what, "write") and rest.len >= 3) return linkWrite(label, rest[2], rest.len > 3);
         if (eql(what, "asked")) return linkAsked(label);
         if (eql(what, "wait") and rest.len == 3) return linkWait(label, if (eql(rest[2], "asked")) null else num(c_int, rest[2]));

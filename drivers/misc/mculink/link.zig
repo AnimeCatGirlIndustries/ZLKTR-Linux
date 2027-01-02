@@ -877,8 +877,9 @@ pub const Link = struct {
     }
 
     /// The frame a program last gave, sent or still waiting, as it was written: the counter, the
-    /// check and a power-off's standby request go on a copy on its way out. Null if none gave one since the device was bound,
-    /// and for the power controller, which takes no frame (its state is `state`).
+    /// check and a power-off's standby request go on a copy on its way out. Null if none gave one
+    /// since the device was bound, and for the power controller, which takes no frame (its state
+    /// is `state`).
     pub fn given(l: *const Link) ?[]const u8 {
         return if (l.written and !l.erp) l.tx[0..l.write_len] else null;
     }

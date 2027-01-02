@@ -496,9 +496,9 @@ def nand_fault_busy(ctx):
 @link_case("power.off")
 def power_off(ctx):
     """A power-off with the switch off and no program having written the mixer or a jog, as in
-    recovery: the last frame goes and closes the mute, those links are asked nothing (a frame made
-    up for them would be one they accept, with every setting zero), and the machine shuts down (and
-    is started again from cold for what follows)."""
+    recovery: the last frame goes, the driver then says the mute closed (power.off-switch-on reads
+    it), those links are asked nothing (a frame made up for them would be one they accept, with
+    every setting zero), and the machine shuts down (and is started again from cold for what follows)."""
     m = ctx.m
     if not m.reboot():      # a case before this one may have written them
         return False, f"no start to power off: {m.silence}"

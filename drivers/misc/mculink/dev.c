@@ -745,9 +745,10 @@ static __poll_t mculink_poll(struct file *file, poll_table *wait)
  * The frame a program last gave the device, on every node that takes written frames: as it was
  * written, whoever wrote it and whether or not its file is still open, for that is what the
  * device goes on being sent. So a program started again takes up the device's settings from the
- * one place that has them. Any open mode.
+ * one place that has them; a power-off's standby request is never in it. Any open mode.
  *
  *   MCULINK_IOC_GIVEN(len)     read len bytes, the device's write length (another: EINVAL).
+ *                              ENODEV, whatever the length, if the file's device is gone;
  *                              ENODATA if no program gave one since the device was bound;
  *                              ENOTTY on the power controller's node, which has ERP_GET
  */
@@ -759,12 +760,13 @@ static long mculink_given(struct mculink_file *f, u32 len, void __user *to)
 	u8 frame[MCULINK_MAX_FRAME];
 	int ret;
 
-	if (d->erp)
-		return -ENOTTY;
-	if (len > sizeof(frame))
-		return -EINVAL;
 	mutex_lock(&d->lock);
-	ret = mculink_file_live(f) ? mculink_link_given(d->index, frame, len) : -ENODEV;
+	if (!mculink_file_live(f))	/* first: the slot may be another kind's by now */
+		ret = -ENODEV;
+	else if (d->erp)
+		ret = -ENOTTY;
+	else
+		ret = mculink_link_given(d->index, frame, len);
 	mutex_unlock(&d->lock);
 	if (ret)
 		return ret;

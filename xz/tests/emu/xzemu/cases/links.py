@@ -556,9 +556,10 @@ def link_calls(ctx):
 @link_case("link.given")
 def link_given(ctx):
     """A node gives back the frame a program last wrote to it, as it was written, to another
-    program after the writer's end, and the reading changes nothing of what the device is sent:
-    the mixer's and a jog's. With none written since the binding it says so (ENODATA); another
-    length is refused, and the power controller's node has no such call."""
+    program after the writer's end, and the far end goes on hearing that frame: the mixer's and a
+    jog's. With none written since the binding it says so (ENODATA); another length is refused,
+    the power controller's node has no such call, and a file whose device was unbound says that
+    it is gone, whatever it asks for (a length no device has, here)."""
     m = ctx.m
     f = facts(ctx)
     labels = ("mixer", "jog-l")
@@ -572,17 +573,23 @@ def link_given(ctx):
     m.passes(0.3)
     far = {label: m.far(label, "accepted", "refused") for label in labels}
     back = {label: m.out(f"xzt link given {label} {n}") for label, n in lengths.items()}
-    m.passes(0.3)
+    m.drain()
+    heard = {label: m.find_transfer(label, n, lambda t, label=label: content(label, t) == content(label, frames[label]))[1] is not None
+             for label, n in lengths.items()}
     now = {label: m.far(label, "accepted", "refused") for label in labels}
     wrong = [m.out(f"xzt link given mixer {n}") for n in (0, lengths["mixer"] - 1, lengths["mixer"] + 1, 400)]
     erp = m.out(f"xzt link given {NODE['erp']} {f['erp']['write']}")
+    bg = Asking(ctx, "xzt link given mixer 400 asked")
+    bg.asked()
     rebind(ctx, *labels)
+    bg.done()
+    gone = bg.join()[1].strip()
     m.drain()
     same = {label: back[label] == frames[label].hex() for label in labels}
-    went_on = all(now[label]["accepted"] > far[label]["accepted"] and now[label]["refused"] == far[label]["refused"] for label in labels)
-    ok = none == ["ENODATA"] * 2 and all(same.values()) and went_on and wrong == ["EINVAL"] * 4 and erp == "ENOTTY"
-    return ok, (f"before a write: {none}; the frame last written, given back whole {same}; the far ends go on accepting it {went_on}; "
-                f"other lengths: {wrong}; the power controller's node: {erp}")
+    went_on = all(heard.values()) and all(now[label]["accepted"] > far[label]["accepted"] and now[label]["refused"] == far[label]["refused"] for label in labels)
+    ok = none == ["ENODATA"] * 2 and all(same.values()) and went_on and wrong == ["EINVAL"] * 4 and erp == "ENOTTY" and gone == "ENODEV"
+    return ok, (f"before a write: {none}; the frame last written, given back whole {same}; the far ends go on hearing and accepting it {went_on}; "
+                f"other lengths: {wrong}; the power controller's node: {erp}; a file whose device is gone: {gone}")
 
 
 def sending(ctx, label):

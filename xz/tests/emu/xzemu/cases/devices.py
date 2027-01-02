@@ -644,7 +644,8 @@ def display_kept(ctx):
     """What a program showed stays when the program ends, by a kill and by its own exit, until
     the next one's first frame: the display controller is not switched off, reset or given a mode
     again, its frames go on, the picture is the one left, and the backlight's PWM and enable line
-    do not move, nor while the next program takes the display with the same mode. Three programs,
+    do not move, nor while the next program starts and takes the display with the same mode (read
+    ten times or more, or the case has not looked). Three programs,
     each on the screen the one before left; the memory of a picture that left the screen is free
     again."""
     m = ctx.m
@@ -710,7 +711,7 @@ def display_kept(ctx):
     ok = stood[0] and stood[5] and not gone and all(left) and min(frames) > 30 and min(taken) >= 10 and len(set(memory)) == 1
     return ok, (f"the display and the backlight before, {', '.join(ipu)}, PWM on, sample, period, enable: {stood}; "
                 + (f"CHANGED: {gone}; " if gone else "the same after each end and each next program; ")
-                + f"read {taken} times while the next took it; the picture left the same {left}; frames in the second after each end {frames}; display memory free with each next program {memory} kB")
+                + f"read {taken} times while the next started and took it (ten wanted); the picture left the same {left}; frames in the second after each end {frames}; display memory free with each next program {memory} kB")
 
 
 @case("display.vblank")
