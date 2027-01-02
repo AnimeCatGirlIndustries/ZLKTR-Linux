@@ -594,30 +594,36 @@ def link_given(ctx):
 
 @link_case("link.recovery", boot="recovery")
 def link_recovery(ctx):
-    """Recovery drives both jogs, for the maintenance program's self test: each one's reply is
-    read, its inputs in it, and a frame written for its lights is what its far end then hears and
-    accepts. Nothing is written to one before that: from its binding until then it is sent zeros,
-    which it refuses."""
+    """Recovery drives both jogs, for the maintenance program's self test. From its binding until a
+    program writes, a jog is sent zeros, which it refuses, and its reply stands as it was: a key
+    held is not in it. A frame written is then what its far end hears and accepts, and the key is
+    in its replies."""
     m = ctx.m
     f = facts(ctx)
     got, before = {}, {label: m.far(label, "accepted")["accepted"] for label in JOGS}
     rebind(ctx, *JOGS)
-    for label in JOGS:
-        reply = jog_reply(ctx, label, b5=1)
-        went = carried(ctx, label, reply)
+
+    def key(label):
+        """The jog's second key as an open of its node finds it, or None."""
         frames = [r for r in read(ctx, label, 1, 3000, frames=True) if r[0] == "frame"]
-        untouched = m.far(label, "accepted")["accepted"] == before[label]
+        return frames[0][4][5] if frames else None
+    for label in JOGS:
+        m.send(label, on_wire(ctx, label, jog_reply(ctx, label, b5=1)))
+        n = m.sent[label]
+        m.passes(0.2)
+        first, untouched = key(label), m.far(label, "accepted")["accepted"] == before[label]
         frame = good(ctx, label, 0x2d)
         m.out(f"xzt link write {label} {frame.hex()}")
         _, heard = m.find_transfer(label, f[label]["write"], lambda t, label=label, frame=frame: content(label, t) == content(label, frame))
-        got[label] = (went, len(frames) == 1 and frames[0][4][5] == 1, untouched, heard is not None,
-                      bool(m.until(lambda label=label: m.far(label, "accepted")["accepted"] > before[label], 5)))
+        carried_it = m.far_reaches(label, "carried", n, timeout=20) >= n
+        m.passes(0.1)
+        got[label] = (first == 0, untouched, heard is not None and m.far(label, "accepted")["accepted"] > before[label], carried_it and key(label) == 1)
         m.send(label, on_wire(ctx, label, jog_reply(ctx, label)))
     rebind(ctx, *JOGS)
     m.drain()
     return all(all(x) for x in got.values()), (
-        "; ".join(f"{label}: its inputs carried {a}, read from its node {b}, no frame accepted before one was written {c}, the written one heard {d} and accepted {e}"
-                  for label, (a, b, c, d, e) in got.items()))
+        "; ".join(f"{label}: read before a write, the key held not in its reply {a}, no frame accepted {b}; the written one heard and accepted {c}, the key then read {d}"
+                  for label, (a, b, c, d) in got.items()))
 
 
 def sending(ctx, label):
