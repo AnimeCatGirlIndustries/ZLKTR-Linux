@@ -21,9 +21,9 @@ and today's sitting (2026-12-05:
 |---|---|---|
 | 1 | Zeros are not "muted". The controller drops a frame whose check fails, and zeros are one: from binding to the program's call the driver was saying nothing at all. After a warm reset the controller simply kept the state it had | fixed: an accepted frame from the first transfer (unheld) |
 | 2 | The release of the mute is one bit (byte 109 bit 0), timed by the controller itself (not before 10 s after it released the resets, then 2 s), and once released nothing the SoC sends closes it: only a power-down does. Both recorded frames carry that bit, and their other differences are lights, by the firmware and the schematic together. So "the wound-down frame mutes" is not something the controller does, though the unit was heard quiet with it | open, and to measure on the line: [below](#what-closes-the-mute). Later: executed in the harness, nothing the SoC sends closes it after the release; the line on the unit is still unmeasured (`mculink.power-fields`) |
-| 3 | A program that died left the outputs asked up; a restart reset the SoC 90 ms after the program's "down", and popped | unheld again when the node's last writer closes. For the reset: nothing the SoC can do closes a released mute, so the driver does nothing at a restart, a kexec or a halt (a 310 ms hold was built on key `09b4d2fb3f24` and removed) |
+| 3 | A program that died left the outputs asked up; a restart reset the SoC 90 ms after the program's "down", and popped | the request taken back when the node's last writer closes (the lights too, until 2027-01-01). For the reset: nothing the SoC can do closes a released mute, so the driver does nothing at a restart, a kexec or a halt (a 310 ms hold was built on key `09b4d2fb3f24` and removed) |
 | 4 | A frame written to the node could carry byte 110 = `55` (the controller's firmware update) or a byte 111 other than `53` (which blocks every later power-down from the SoC) | fixed: the node takes no written frame; the driver composes |
-| 5 | A power-off asked with the switch on is obeyed by the controller: the machine goes to standby (the standby light lit; back on the second key or the switch). The spec said the controller keeps the supply, and the driver's answer was to wait 3 s and restart; the emulator's model ignores the last frame with the switch on | fixed: the power-off is stock's order (the mixer's standby request and its answer, then the last frame until the supply goes), with no restart; xz-emu's model obeys the last frame with the switch on |
+| 5 | A power-off asked with the switch on is obeyed by the controller: the machine goes to standby (the standby light lit; back on the second key or the switch). The spec said the controller keeps the supply, and the driver's answer was to wait 3 s and restart; the emulator's model ignores the last frame with the switch on | fixed: the power-off is stock's order (the mixer's standby request and its answer, then the last frame until the supply goes; later, on 2027-01-01, the last frame first), with no restart; xz-emu's model obeys the last frame with the switch on |
 | 6 | The second key is reply byte 24 bit 0; the standby light is sent byte 104 bit 0; neither had been read on the unit | the light is a field of the state call; the key reaches the program in the node's records. Both to see on the unit |
 | 7 | One transfer of zeros makes the mixer's reply drop byte 0 from `08` to `00`; it comes back about 0.74 s after the program's first frame (2.317 s today; 694 transfers on 2026-11-21). Silence does not drop it: the first reply after the loader's seconds still had `08`. Stock never clocks the mixer zeros | open: [below](#the-click-at-a-boot). Later: by the mixer's firmware bit 3 is an idle flag with no path from the SoC's frames, so "the mixer drops its host" is not what it shows; read on 2027-01-01 as a pulse at the DSP's input 2.000 s before its end, which here is at about 0.317 s and not explained ([mixer.md](../spec/mixer.md#where-the-sources-disagree)) |
 | 8 | The reply carries no acknowledgement of the mute, the supply or a fault: "in effect" can only be time since the frame went out | the mute call's state read says asked and in effect, by that time |
@@ -36,9 +36,9 @@ and today's sitting (2026-12-05:
 | The mute call, up | stock's settled frame, whole | the release requested (if not yet released: the controller's own 10 s and 2 s); the lights lit | the same frame, composed; returns at once, `MCULINK_IOC_MUTE_STATE` says when it is on the wire |
 | The mute call, down | stock's wound-down frame | the lights dark; byte 109 still set, so by the firmware no change to the mute | the unheld frame (the lights dark and the request cleared); by the firmware it closes nothing once the mute was released |
 | A frame written to the node | sent as written | whatever it held, bytes 110 and 111 included | refused |
-| The program dies | the last frame stays | as it was | the unheld frame |
+| The program dies | the last frame stays | as it was | the unheld frame; later (2027-01-01) the last frame with the request taken back |
 | A restart, a kexec, a halt | the link stops at a frame's end, whatever stood on it | unchanged across the reset | the same: the controller cannot know |
-| The kernel's power-off | the last frame; 3 s; restart if the supply stays | mute closed, the supply off 310 ms later, with the switch on too (executed later: the mute 8 ms after the frame, the supply 318 ms after it) | the mixer's standby request and "standby prepared" first, then the last frame until the supply goes; no restart |
+| The kernel's power-off | the last frame; 3 s; restart if the supply stays | mute closed, the supply off 310 ms later, with the switch on too (executed later: the mute 8 ms after the frame, the supply 318 ms after it) | the mixer's standby request and "standby prepared" first, then the last frame until the supply goes; no restart. Later (2027-01-01) the last frame first |
 
 Across today's restart (`stop-lines.log`, `dmesg-after-restart.log`): the program's "down"
 at 286.4039 s, the restart asked at 286.5051 s, the watchdog's shutdown line at 286.5174 s:
@@ -130,13 +130,13 @@ On `/dev/mcu-erp`; the frame is the driver's.
 | `poll` | writable again once the state last set has gone out on the wire; on every node, once the frame last written has |
 | `write` | refused, `EOPNOTSUPP` |
 
-The driver's own states are two: unheld (nobody has the node open for writing) and held
-(its holder's fields); at the kernel's power-off it sends the mixer's standby request and
-then the last frame. The machine's states (starting, running,
+The driver sends its holder's fields; at the kernel's power-off the last frame, and then, the
+mute closed, the mixer's and the jogs' standby requests (since 2027-01-01; before, the last
+frame came after them). The machine's states (starting, running,
 standby, stopping) are the program's, built from these fields.
 
-What a node is sent after it is closed: the power controller, the unheld frame; the panel,
-the mixer and the jogs, the frame last written. Zeros are no frame to any of them (each drops
+What a node is sent after it is closed: the frame last written, the power controller's with
+the mute's release no longer requested (since 2027-01-01; before, its lights went dark). Zeros are no frame to any of them (each drops
 a frame whose check fails); a program that stops in order writes its own
 off frames first, and one that died leaves its lights until it is started again.
 

@@ -165,7 +165,7 @@ half what to do, then makes one full-duplex SPI transfer of 8-bit words, with th
 released. Each transfer clocks the longer of the kind's two lengths. Before the program's first
 write the mixer and the jogs are sent zeros and the panel's port nothing; after it, the last frame
 written, on every transfer (the panel's port, once). The power controller is sent the frame the
-driver composes, the unheld one from its first transfer. Then the Zig half checks the reply and decides whether
+driver composes, from its first transfer. Then the Zig half checks the reply and decides whether
 to queue it, and the work wakes any reader or writer. If the Zig half asks to be called again
 later, the work arms the timer for that time. Under the fully pre-emptible kernel the interrupt
 handler and the work are both threads. The path's departures from the real-time rules are listed
@@ -199,14 +199,14 @@ bad-check, realigned, stalled).
 
 **Stopping at a frame's end.** When the system goes down (a restart, a kexec, a halt) each link
 stops after the transfer on the bus ends, so no frame is cut by the reset or the next kernel.
-At a power-off the power controller's link keeps running to carry the last frame, and so do
-the links that carry a standby request.
+At a power-off the power controller's link keeps running to carry the last frame, which closes
+the mute, and so do the links that then carry a standby request.
 
 **The mute call.** The power controller holds the machine's analogue mute. Five `ioctl`s on
 `/dev/mcu-erp` only let the program ask for the outputs up (stock's settled frame becomes what
-is sent) or down (the unheld frame, with the request taken back), wait until a frame has gone or
+is sent) or down (the lights dark, the request taken back), wait until a frame has gone or
 the mute is open, read back how far the request has come, and set the lights and the other fields.
-When the last file open for writing is closed the unheld frame goes out again. The driver asks for
+When the last file open for writing is closed the request is taken back and the lights stay. The driver asks for
 nothing of its own accord, so a kernel with no program, recovery included, never releases the
 mute. The numbers and errors are in
 [the mute call](mculink/spec/README.md#the-power-controllers-calls).

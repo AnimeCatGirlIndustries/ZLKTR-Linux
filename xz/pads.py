@@ -39,10 +39,11 @@ FROM_UNIT = {
     },
 }
 
-# Pads whose pull the tree sets to agree with the board, where the stock table's value or the
-# unit's register works against it: xz/docs/kernel/notes/board-values.md (pads.pulls_from_board)
-# and the tree's comment at each. Pad control: PKE bit 12, PUE bit 13, PUS bits 15:14 (00 100k
-# down, 10 100k up); only the pull differs from the value it replaces.
+# Pads whose pull or drive the tree sets to agree with the board, where the stock table's value
+# or the unit's register works against it: xz/docs/kernel/notes/board-values.md
+# (pads.pulls_from_board, pads.audio_inputs) and the tree's comment at each. Pad control: PKE bit 12, PUE bit 13, PUS bits 15:14 (00 100k
+# down, 10 100k up), DSE bits 5:3 (0 no output driver); only the pull, or the drive, differs
+# from the value it replaces.
 # By stock array.
 FROM_BOARD = {
     "mx6q_xdj_pads_rev8": {
@@ -64,6 +65,13 @@ FROM_BOARD = {
         # pull-up reads not-ready while a jog is in reset. Stock table 0x100b1.
         "MX6QDL_PAD_EIM_D24__GPIO3_IO24": 0x1B0B1,
         "MX6QDL_PAD_DISP0_DAT3__GPIO4_IO24": 0x1B0B1,
+        # The audio links' clocks and data in: they only receive. Unit 0x1b0b0.
+        "MX6QDL_PAD_CSI0_DAT4__AUD3_TXC": 0x1B080,
+        "MX6QDL_PAD_CSI0_DAT6__AUD3_TXFS": 0x1B080,
+        "MX6QDL_PAD_CSI0_DAT7__AUD3_RXD": 0x1B080,
+        "MX6QDL_PAD_KEY_COL0__AUD5_TXC": 0x1B080,
+        "MX6QDL_PAD_KEY_COL1__AUD5_TXFS": 0x1B080,
+        "MX6QDL_PAD_KEY_ROW1__AUD5_RXD": 0x1B080,
     },
 }
 

@@ -224,7 +224,7 @@ reset; `t` is the model's own time since its reset.
 | State | Input | Next, and what the reply shows |
 |---|---|---|
 | any | reset | waiting; `seen` none; reply all zero but its own version (48 to 49); the line low |
-| any | a transfer of 96 bytes whose check fails (zeros included) | no change of state; the line high for 2 ms, then low; the same reply again |
+| any | a transfer of 96 bytes whose check fails (zeros included) | no change of state; the line high for 2 ms, then low; the next reply is built anew, as on every pass |
 | any but the first cycle | every reply | byte 0 bit 3 = 1 when not in test mode and nothing is on the meters or moved; the first reply after reset has it 0 |
 | any | an accepted frame | bytes 0 to 7 taken. Counter equal to `seen`: bytes 10 to 91 ignored. Else: `seen` = counter, bytes 10 to 91 taken. The line high for the time of the work (tens of microseconds), then low |
 | any | an accepted frame whose byte 0 bit 6 rose | as above, then the line high 2 ms; reply byte 0 bit 6 = 1 while the last accepted frame had it |
