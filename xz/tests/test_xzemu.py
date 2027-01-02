@@ -5,13 +5,14 @@ import gzip
 import io
 import json
 import re
+import struct
 import sys
 import threading
 import time
 import types
 
 import pytest
-from xzemu import cli, guest, nand
+from xzemu import cli, guest, nand, stick, tree
 from xzemu.cases import CASES
 from xzemu.cases.links import burst_frame, content, counter_of, crc16_x25, distinct, panel_echo, sequence_frame, stamp
 
@@ -359,7 +360,7 @@ def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_
     for file, wanted in {
             "drivers/gpu/drm/etnaviv/etnaviv_sched.c": {"display", "backlight", "pd"}, "drivers/gpu/drm/imx/ipuv3/ipuv3-crtc.c": {"display", "backlight", "pd"},
             "drivers/dma/imx-sdma.c": {"sound", "link", "nand"}, "drivers/spi/spi-imx.c": {"link", "power"},
-            "drivers/power/reset/reboot-mode.c": {"wdt", "panic", "power", "ramoops"}, "drivers/usb/core/hub.c": {"usb"},
+            "drivers/power/reset/reboot-mode.c": {"wdt", "panic", "power", "ramoops"}, "drivers/usb/core/hub.c": {"usb", "kexec"},
             "drivers/video/backlight/pwm_bl.c": {"backlight"}, "sound/soc/codecs/d810.c": {"sound", "usb"},
             "drivers/gpio/gpiolib.c": {"pads", "gpio", "link", "leds", "backlight", "touch", "power"},
             "drivers/pinctrl/core.c": {"pads", "gpio", "link", "leds", "backlight", "touch", "power"},
@@ -389,7 +390,7 @@ def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_
         assert names == list(CASES), file
         assert any(file in line and "every case" in line for line in why), why
     # a file of cases: its own, and those of the files that use its helpers
-    assert groups("xz/tests/emu/xzemu/cases/resets.py") == {"wdt", "panic", "power", "nand", "ramoops", "net", "sound"}
+    assert groups("xz/tests/emu/xzemu/cases/resets.py") == {"wdt", "panic", "power", "nand", "ramoops", "net", "sound", "kexec"}
     links, _ = changed.cases(["xz/tests/emu/xzemu/cases/links.py"])
     assert {n for n in CASES if CASES[n].fn.__module__.endswith((".links", ".power", ".resets"))} <= set(links)
     # one that takes a helper inside its own function too
@@ -993,3 +994,30 @@ def test_a_case_of_the_links_begins_once_both_jogs_run(tmp_path, monkeypatch):
     # and every case that asks the links something is one: link.nodes asks only what is bound
     of_links = {n for n in CASES if n.startswith(("link.", "power.off"))}
     assert {n for n in of_links if not hasattr(CASES[n].fn, "__wrapped__")} == {"link.nodes"}
+
+
+def test_a_trees_root_image_is_placed_in_chosen():
+    """A flattened tree of two nodes, made here: what is added is read back, and the rest is as it was."""
+    words = struct.pack(">I4x", 1) + struct.pack(">I", 1) + b"chosen\0\0" + struct.pack(">3I", 3, 2, 0) + b"a\0\0\0" + struct.pack(">I", 2)
+    words += struct.pack(">I", 1) + b"memory\0\0" + struct.pack(">4I", 2, 2, 9, 0)[:12]
+    names = b"bootargs\0"
+    blob = struct.pack(">10I", 0xD00DFEED, 56 + len(words) + len(names), 56, 56 + len(words), 40, 17, 16, 0, len(names), len(words)) + bytes(16) + words + names
+    before, after = dict(tree.nodes(blob)), dict(tree.nodes(tree.with_initrd(blob, 0x14000000, 0x14000123)))
+    chosen = next(p for p in after if p.endswith("chosen"))
+    assert after[chosen] == before[chosen] | {"linux,initrd-start": b"\x14\0\0\0", "linux,initrd-end": b"\x14\0\x01\x23"}
+    assert {p: v for p, v in after.items() if p != chosen} == {p: v for p, v in before.items() if p != chosen}
+
+
+def test_a_stick_holds_its_files_where_its_directory_says():
+    files = {"release.tar": bytes(range(256)) * 40, "zImage": b"\x01" * 5000}
+    made = stick.image(files, 4 << 20)
+    volume = made[stick.START * 512:]
+    directory = volume[stick.HEAP * 512 + 2 * stick.CLUSTER:][:stick.CLUSTER]
+    found = {}
+    for at in range(64, 64 + 96 * len(files), 96):
+        first, size = struct.unpack_from("<IQ", directory, at + 32 + 20)
+        name = directory[at + 66:at + 96].decode("utf-16-le").rstrip("\0")
+        found[name] = volume[stick.HEAP * 512 + (first - 2) * stick.CLUSTER:][:size]
+    assert found == files and len(made) == 4 << 20
+    with pytest.raises(ValueError, match="do not fit"):
+        stick.image({"a": bytes(4 << 20)}, 4 << 20)

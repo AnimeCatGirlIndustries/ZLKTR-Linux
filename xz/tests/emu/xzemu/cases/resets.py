@@ -9,8 +9,9 @@ import threading
 import time
 
 from .. import nand as image
+from .. import tree
 from ..machine import HUNG_S, RESET_S
-from . import case
+from . import case, devices
 from .links import JOGS, at_rest, content, facts, link_case, power_reply, stamp
 from .nand import mtds, scratch
 
@@ -167,6 +168,40 @@ def sound_dma_stopped(ctx):
     ok = opened and running.bit_count() == 3 and halted and after == 0 and not said and up
     return ok, (f"channels enabled with two streams playing and one recording {running:#010x}, after the halt {after:#010x}; "
                 f"halted {bool(halted)}; warnings {said}; started again {up}")
+
+
+ROOT_AT = 0x14000000        # where `xzt kexec` puts the root image
+
+
+@case("kexec.recovery-stick")
+def kexec_recovery_stick(ctx):
+    """Recovery started by kexec from the running utility kernel, as an update starts it, with a
+    stick left in its socket: its kernel, its root and its tree are read from the stick, the
+    running kernel shuts its devices down and starts it, and it finds the stick at the same path
+    and reads the release on it. It says no WARNING, BUG or Oops."""
+    m = ctx.m
+    recovery, root = ctx.variants["recovery"], ctx.initrd.read_bytes()
+    stick, digest = devices.stick_with_a_release(
+        ctx, zImage=(recovery / "zImage").read_bytes(), root=root,
+        tree=tree.with_initrd((recovery / "imx6q-xdj-xz-emu.dtb").read_bytes(), ROOT_AT, ROOT_AT + len(root)))
+    devices.plug(ctx, stick)
+    there, whole, before = devices.stick_reads(ctx, digest)
+    loaded = m.sh("mount -t exfat -o ro /dev/sda1 /mnt && xzt kexec /mnt/zImage /mnt/root /mnt/tree; s=$?; umount /mnt; exit $s", 120)
+    seen, resets = len(m.console()), m.resets()
+    detached(ctx, "xzt kexec start")
+    up = m.wait_agent(cmd="grep -c ' recovery ' /proc/cmdline", says="1")
+    no_reset = m.resets() == resets
+    again, whole_again, after = devices.stick_reads(ctx, digest) if up else (False, False, "")
+    said = [x for x in m.console()[seen:].splitlines() if any(w in x for w in ("WARNING", "BUG", "Oops"))]
+    devices.pull(ctx)
+    stick.unlink(missing_ok=True)
+    back_up = m.reboot()
+    if back_up:
+        ctx.booted()
+    ok = there and whole and loaded[0] == 0 and up and no_reset and again and whole_again and before == after and not said and back_up
+    return ok, (f"the stick at {before or 'no path'}, its release whole: {whole}; the load: {loaded[0]} {loaded[1]}; recovery up by kexec: {bool(up)}"
+                f"{'' if up else ', ' + m.silence}, no reset: {no_reset}; the stick after at the same path: {bool(after) and before == after}, its release whole: {whole_again}; "
+                f"warnings {said}; the utility kernel again: {back_up}")
 
 
 # the audio links' eight pads' mux registers: CSI0_DAT4 to DAT7, KEY_COL0, ROW0, COL1, ROW1

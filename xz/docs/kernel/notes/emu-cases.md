@@ -18,7 +18,7 @@ whatever else runs. `--list` names every case with its property.
 | Piece | What it is |
 |---|---|
 | Where | `xz/tests/emu/` in this repository: outside the key (like `xz/tests/`), so a case changes without a new kernel. `xzemu/` is the runner and the cases (a console script of `xz/pyproject.toml`), `guest/` the test root's own sources |
-| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `zlktr-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20270101-1`, xz-emu `e999a34`: the power controller's far end named `erp`, the acknowledgement between a guest's program and a case, `asked` and `done`, and the machine's clock over the monitor, `clock-ns` and the mark, the counted start, and on a counted start the bound on a round of the processors' turns, `round-ns`), taken from the emulator's store (`$ZLKTR_BUILD_DIR/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$ZLKTR_EMU_DIR` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
+| What it boots | a key's `utility` variant (`zImage`, `imx6q-xdj-xz-emu.dtb`), and for `ramoops.console`, `usb.stick-recovery` and `kexec.recovery-stick` the `recovery` variant, taken from the store through `xzk` (in-process, after the consumer's checks), so a store filled by `xzk fetch` works the same. The machine is xz-emu's, by `zlktr-emu direct` of the build the cases are written against: the tag `EMU_TAG` in `xzemu/cli.py` (`v20270101-1`, xz-emu `e999a34`: the power controller's far end named `erp`, the acknowledgement between a guest's program and a case, `asked` and `done`, and the machine's clock over the monitor, `clock-ns` and the mark, the counted start, and on a counted start the bound on a round of the processors' turns, `round-ns`), taken from the emulator's store (`$ZLKTR_BUILD_DIR/emulator/<tag>/`), which keeps every tag; a run refuses to start if the tag is not there. `$ZLKTR_EMU_DIR` names a checkout or worktree to use instead, for work on the emulator itself. The run's first line says which build it is and each machine's line the commit its QEMU was built from. A new tag is a change of `EMU_TAG`, with the cases it moves. The machine has the cases' own NAND image: a blank chip with known pages and one block marked bad the maker's way in `bb1` |
 | The guest | the test root, built here and cached by the hash of its inputs in `xz/.cache/xzemu/` (below). No root of zlktr-xz's and no deck program: a case that needs the program's behaviour is zlktr-xz's |
 | A guest's program beside a case | where a case acts on something a guest's program has open (touch, the power switch's key, MIDI, the display held on, a jog's replies, a poll, a node held open), the program asks and the case answers, by the machine's `asked` and `done` (`Asking` in `cases/links.py`, `xzt ask` and the verbs' `asked`): neither has a fixed time to be ready in. An event is waited for up to 60 s of the guest's; a request not answered in that is said with both numbers |
 | Reaching the guest | the root's command agent on port 22, which xz-emu forwards: one shell command a connection, its output and exit status back. No login and no keys: it exists only in this root, on the emulator's user network |
@@ -86,7 +86,7 @@ fault of a row it was added to (the fuse words').
 | `drivers/power/reset/` | the SoC's own power-off does nothing | **nothing**: the power controller cuts the supply, on the deck too, so nothing here depends on that driver (`ramoops.console`, which the row picks, was not run on this kernel). `reboot-mode.c`, which this fork changes, and `syscon-reboot-mode.c`, which the recovery tree binds, have no case. None of the three is covered by any emulator case, and a run for a change to them says so |
 | `drivers/spi/` | one bit turned in every word received | nine of the `link` cases, `power.switch-level`, `power.switch-key`, the two `power.mute` and the two `power.off` cases |
 | `drivers/dma/` | the SDMA moves half of each period; the APBH's is 4 bytes short | `sound.playback` (`sound.capture` passed with it: it does not show the size of a period); every `nand` case, `nand.dma` by the refusals counted, the others because the chip was never identified: they failed before their own property |
-| `drivers/usb/` | the hub not released | `usb.hub`; the other four `usb` cases, which had no hub: they failed before their own property |
+| `drivers/usb/` | the hub not released | `usb.hub`; the four other `usb` cases there were then, which had no hub: they failed before their own property |
 
 A case's line ends with its host seconds, and the line of counts with the seconds it waited for a
 machine: what the run cost, never what a case claims. Every case on one counted machine, beside
@@ -230,6 +230,7 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | `wdt.reset` | kicks that stop reset the machine one period later: 4.5 to 5.5 s of the guest's clock from the last kick's own stamp to the machine's reset (`reset-ns`, placed on the guest's clock) |
 | `panic.restart` | a panic restarts the machine 10 s later (9.5 to 10.5 s of the guest's clock from the line's stamp to the machine's reset), and the kernel then finds the panic in pstore (the ramoops region, every variant) |
 | `ramoops.console` | the recovery kernel keeps the console of the boot before in the tree's ramoops region |
+| `kexec.recovery-stick` | recovery started by kexec from the running utility kernel, with no reset between and a stick left in its socket: its kernel, root and tree are read from that stick (`xzt kexec`, `kexec_load` with its own segments), and it finds the stick at the same path and reads the release on it whole; no WARNING, BUG or Oops |
 
 ### Display, input, sound, USB, network
 
@@ -253,6 +254,7 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | `sound.pads-off-at-shutdown` | the links' eight pads are on the links while the system runs, inputs after a halt and on the links again after the next start. The emulator has neither the pads' muxing kept through a warm reset nor what the mux's defaults drive |
 | `usb.hub` | the hub driver releases the hub; 0451:8027 at high speed |
 | `usb.stick` | a stick behind the hub is a disk at high speed; pulled and plugged again |
+| `usb.stick-recovery` | the recovery kernel reads a release from a stick and writes a backup to it: in the hub's port 1, by the path zlktr-xz names that socket with; an exFAT partition mounted, 11 MB read with their hash, 24 MB written and read back after the stick was let go and mounted again; pulled during a write, the write ends with an error, the mount is let go, no WARNING, BUG or Oops, and the stick is found when plugged again |
 | `usb.midi-host` | a MIDI device behind the hub is a raw MIDI node, bytes both ways (`kernel.usb-midi`) |
 | `usb.keyboard` | a keyboard plugged behind the hub is an event node with letter keys, found by its capability bits; a key pressed and released is read there, the kernel's repeats aside; pulled with a key held, the key is released to the reader and the node goes |
 | `usb.pointer` | a relative pointer plugged beside a keyboard is an event node of its own with X and Y; motion, a button and a wheel step are read there and a key on the keyboard's node, neither on the other's (sent interleaved, both readers open); pulled, its node goes and the keyboard's stays |
@@ -286,8 +288,9 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
-Not covered: a kernel started by kexec from a running system. Every case starts its kernel on a fresh
-machine, or after a reset, so what the kernel before left running does not show in it. The fault
+One case starts a kernel by kexec from a running one, `kexec.recovery-stick`, and it asks only for the
+stick. Every other starts its kernel on a fresh machine, or after a reset, so what the kernel
+before left running does not show in it. The fault
 of that kind seen so far, packets written into the next kernel's memory, is held from the other side, by
 `net.fec-stopped`, and the sound's DMA by `sound.dma-stopped`; the emulator shows the first too, when a system that runs there loads a kernel.
 

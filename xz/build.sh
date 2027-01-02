@@ -2,21 +2,19 @@
 # SPDX-License-Identifier: GPL-2.0
 # The XDJ-XZ's kernels from this tree, in xz/kbuild.Dockerfile's container, as `xzk build` runs it:
 #
-#   docker run --rm -v <tree>:/src:ro -v <tmp>:/out -v <tree>/build/kobj:/kobj \
-#     -e VARIANTS="utility release recovery" -e OUT=/out -e KOBJ=/kobj \
-#     <image> sh /src/xz/build.sh
+#   VARIANTS="utility release recovery" OUT=/out KOBJ=/kobj sh /src/xz/build.sh
 #
-# The source is read-only: objects go to $KOBJ/arm-<variant>. Each
-# variant's outputs go to $OUT/<variant>/: zImage, config, System.map, version.txt, the unit's
+# /src is the commit's source and /kobj the objects, both kept from one build to the next; objects
+# go to $KOBJ/arm-<variant>. Each variant's outputs go to $OUT/<variant>/: zImage, config, System.map, version.txt, the unit's
 # tree imx6q-xdj-xz.dtb, the emulator's imx6q-xdj-xz-emu.dtb and drivers.json; the utility
 # variant's also imx6q-xdj-xz-diagnostic.dtb and imx6q-xdj-xz-emu-diagnostic.dtb, the
-# recovery variant's also
-# imx6q-xdj-xz-recovery-diagnostic.dtb and imx6q-xdj-xz-emu-recovery-diagnostic.dtb. Every driver is built in; no kernel has module support.
+# recovery variant's also imx6q-xdj-xz-recovery-diagnostic.dtb and
+# imx6q-xdj-xz-emu-recovery-diagnostic.dtb. Every driver is built in; no kernel has module support.
 # $OUT/toolchain.txt is the compiler's version line, the same in every variant's config or the
 # build fails. Nothing else is written. The variants (xz/README.md):
 #   release         xz-common, xz
 #   utility         xz-common, xz, xz-utility
-#   recovery        xz-common, xz-recovery, xz-recovery-fit
+#   recovery        xz-common, xz-recovery
 set -eu
 : "${VARIANTS:?name the variants}" "${OUT:?name the output directory}" "${KOBJ:?name the object directory}"
 SRC=$(cd "$(dirname "$0")/.." && pwd)
@@ -35,7 +33,7 @@ for variant in $VARIANTS; do
   case "$variant" in
     release)        fragments="xz-common xz" ;;
     utility)        fragments="xz-common xz xz-utility" ;;
-    recovery)       fragments="xz-common xz-recovery xz-recovery-fit" ;;
+    recovery)       fragments="xz-common xz-recovery" ;;
     *) echo "unknown kernel variant: $variant" >&2; exit 2 ;;
   esac
   export KBUILD_OUTPUT=$KOBJ/arm-$variant
@@ -68,7 +66,7 @@ for variant in $VARIANTS; do
   cp -f "$KO/System.map" "$V/System.map"
   # The deck's trees, compiled here against the kernel's headers with its own dtc: the utility
   # variant's are told so (XZ_UTILITY: its image runs the supervisor's development plan), and
-  # both recovery variants compile the recovery sources under the same names
+  # the recovery variant compiles the recovery sources under the same names
   define=""
   if [ "$variant" = utility ]; then define="-DXZ_UTILITY"; fi
   suffix=""
@@ -79,12 +77,11 @@ for variant in $VARIANTS; do
       "$TREES/$dts$suffix.dts" -o "$KO/$dts.pp.dts"
     "$KO/scripts/dtc/dtc" -q -I dts -O dtb -o "$V/$dts.dtb" "$KO/$dts.pp.dts"
   done
-  # The utility variant alone has three more trees, each one of the two above with one thing
-  # changed: the diagnostic pair (a shell for init) and the emulator's with the display path on
+  # The utility and recovery variants each have a diagnostic pair more: the two trees above with a
+  # shell for init
   more=""
   case "$variant" in
     utility)  more="imx6q-xdj-xz-diagnostic imx6q-xdj-xz-emu-diagnostic" ;;
-    # the recovery variant loader B starts has the recovery trees with a shell for init
     recovery) more="imx6q-xdj-xz-recovery-diagnostic imx6q-xdj-xz-emu-recovery-diagnostic" ;;
   esac
   for dts in $more; do

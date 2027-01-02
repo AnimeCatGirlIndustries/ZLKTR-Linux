@@ -20,7 +20,7 @@ this directory the build and the tools around it.
 |---|---|---|
 | `release` | `xz-common`, `xz` | the loader |
 | `utility` | `xz-common`, `xz`, `xz-utility` | the loader |
-| `recovery` | `xz-common`, `xz-recovery`, `xz-recovery-fit` | the loader |
+| `recovery` | `xz-common`, `xz-recovery` | the loader |
 
 Each tree's `/chosen/bootargs` is the whole command line. Its words `dev`, `emu` and
 `recovery` are the plan words of the deck's supervisor, and `rdinit=/init` names its init:

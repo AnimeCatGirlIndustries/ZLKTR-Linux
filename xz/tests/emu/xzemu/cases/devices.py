@@ -3,13 +3,15 @@
 path, the touch controller, the panel's LEDs, the sound card, the USB-A hub and what is plugged
 behind it, the Ethernet controller."""
 import contextlib
+import hashlib
 import itertools
 import re
+import secrets
 import socket
 import struct
 import threading
 
-from .. import tree
+from .. import stick, tree
 from . import case
 from .links import Asking, Background
 from .soc import cpu_list, irqs_sent_to
@@ -184,6 +186,66 @@ def usb_stick(ctx):
     ok = first and port is not None and devs[port][2] == "480" and size == str((16 << 20) // 512) and gone and again
     return ok, (f"a disk: {first}, at {port} {' '.join(devs.get(port, []))}, {size} sectors; pulled, gone: {gone}; "
                 f"plugged again, back: {again}")
+
+
+RELEASE = "release.tar"
+
+
+def stick_with_a_release(ctx, **more):
+    """A stick's image in the machine's run directory with a file of a release package's size
+    on it, beside `more`'s; the image's path and the file's hash."""
+    content = secrets.token_bytes((11 << 20) + 123)
+    image = ctx.m.run / "stick.img"
+    image.write_bytes(stick.image({RELEASE: content, **more}))
+    return image, hashlib.sha256(content).hexdigest()
+
+
+def stick_reads(ctx, digest):
+    """What the guest has of the stick in the hub's port 1: its partition's device by the
+    socket's path, as zlktr-xz's src/board/usb.zig names it, and whether the release on it
+    reads back whole from a read-only mount."""
+    m = ctx.m
+    path = m.until(lambda: m.out("readlink -f /sys/class/block/sda1 | grep '/1-1/1-1.1/'"), 30, 0.5) or ""
+    read = m.out(f"mount -t exfat -o ro /dev/sda1 /mnt && sha256sum /mnt/{RELEASE}; umount /mnt", 120).split()
+    return bool(path), bool(read) and read[0] == digest, path
+
+
+@case("usb.stick-recovery", boot="recovery")
+def usb_stick_recovery(ctx):
+    """Recovery reads a release from a stick and writes a backup to it: in the hub's port 1, by the
+    deck's path for it; an exFAT partition mounted, 11 MB read with their hash; 24 MB written, and
+    there after the stick was let go and mounted again. Pulled during a write, the write ends with an
+    error, the mount is let go, the kernel says no WARNING, BUG or Oops, and the stick is found again."""
+    m = ctx.m
+    seen = len(m.console())
+    image, digest = stick_with_a_release(ctx)
+    plug(ctx, image)
+    there, whole, path = stick_reads(ctx, digest)
+    wrote = m.out("mount -t exfat /dev/sda1 /mnt && head -c 25165824 /dev/urandom > /tmp/backup && cp /tmp/backup /mnt/backup && "
+                  "sync && umount /mnt && mount -t exfat -o ro /dev/sda1 /mnt && cmp /tmp/backup /mnt/backup && echo same; "
+                  "umount /mnt; rm -f /tmp/backup", 300) if whole else ""
+    if wrote != "same" or m.sh("mount -t exfat /dev/sda1 /mnt")[0] != 0:
+        pull(ctx)
+        image.unlink(missing_ok=True)
+        return False, (f"the partition at {path or 'no path of port 1'}; the release read whole: {whole}; "
+                       f"24 MB written and read back: {wrote or 'no'}; no stick to write to")
+    bg = Asking(ctx, "sh -c 'xzt ask; while dd if=/dev/zero of=/mnt/cut bs=1M count=8 conv=fsync 2>&1; do :; done; echo ended'", timeout=120)
+    bg.asked()
+    bg.done()
+    m.passes(1)
+    pull(ctx)
+    _, cut = bg.join()
+    let_go = m.out("umount /mnt && echo yes")
+    gone = wait_disk(ctx, False)
+    said = [x for x in m.console()[seen:].splitlines() if any(w in x for w in ("WARNING", "BUG", "Oops"))]
+    plug(ctx, image)
+    again = wait_disk(ctx, True)
+    pull(ctx)
+    wait_disk(ctx, False)
+    image.unlink(missing_ok=True)
+    ok = there and cut.endswith("ended") and let_go == "yes" and gone and not said and again
+    return ok, (f"the partition at {path or 'no path of port 1'}; the release read whole and 24 MB written and read back; "
+                f"pulled during a write: {' '.join(cut.split()[-12:])}; let go: {let_go or 'no'}; gone: {gone}; warnings {said}; plugged again, back: {again}")
 
 
 @case("usb.midi-host")

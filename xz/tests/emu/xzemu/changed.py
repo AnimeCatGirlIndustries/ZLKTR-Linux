@@ -24,7 +24,7 @@ ROWS = (
     ("drivers/video/backlight/", ("backlight",)),
     ("drivers/pwm/", ("backlight",)),
     ("sound/", ("sound", "usb.midi-host")),
-    ("drivers/usb/", ("usb",)),
+    ("drivers/usb/", ("usb", "kexec")),
     ("drivers/hid/", ("usb",)),
     ("drivers/input/", ("touch", "usb", "power.switch-key")),
     ("drivers/regulator/", ("pmic", "pd")),

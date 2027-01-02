@@ -354,29 +354,29 @@ image.
 |---|---|---|---|
 | release | `xz-common`, `xz` | the deck's and the emulator's | the loader, from a FIT |
 | utility | `xz-common`, `xz`, `xz-utility` | the same with `XZ_UTILITY`, and the two diagnostic trees | the loader, or by kexec from a running kernel (zlktr-services' `xs load`) |
-| recovery | `xz-common`, `xz-recovery`, `xz-recovery-fit` | the two recovery trees, under the same output names, and the two recovery diagnostic trees | loader B |
+| recovery | `xz-common`, `xz-recovery` | the two recovery trees, under the same output names, and the two recovery diagnostic trees | the loader, or by kexec from a running kernel |
 
 `xz-common` is what every variant has. It covers the SoC and its timers, the watchdog kept
 alive for at most 30 s until init opens it, and a reset 10 s after a panic or an oops. It
 covers what user space needs (`IO_URING` and `SIGNALFD` among it), the microcontroller link
-driver, NAND with UBI and UBIFS, Ethernet, and the input layer. It also has no module support
+driver, NAND with UBI and UBIFS, USB sticks with exFAT, the display, kexec, Ethernet, and the input layer. It also has no module support
 and no tag support (the loader passes the tree, not tags). The cgroups the supervisor uses are
 here too.
 
 `xz` adds the deck: the fully pre-emptible kernel (`PREEMPT_RT`) with a 1000 Hz tick, no tick
-on an isolated core, and core isolation. It adds the display, the GPU, touch, the sound card,
-USB audio and MIDI, the key LEDs, sticks and SD, USB host and gadget, and IPv6.
+on an isolated core, and core isolation. It adds the GPU, touch, the sound card,
+USB audio and MIDI, the key LEDs, SD, USB keyboards and the gadget, and IPv6.
 
 `xz-utility` adds only development and inspection on top of release: virtio for the emulator's
 entropy source (its network driver is built too, and the machine gives it no device), spidev and the GPIO character device for the emulator check, debugfs, symbol names,
-tracing and probes, kexec (with suspend and CPU hotplug only as its dependencies), I2C from user
+tracing and probes, I2C from user
 space and `/dev/mem` limited to device pages. So the utility image is the release image plus
 one fragment.
 
-`xz-recovery` shares only the common fragment with the others. It has no display, audio, touch
-or stick drivers, and no real-time kernel (a 100 Hz tick). It adds kexec, the reset mode,
-debugfs, I2C and GPIO from user space, and virtio for the emulator's entropy source. `xz-recovery-fit` adds the early console; the RAM
-console kept across a reset (pstore on the ramoops region) is `xz-common`'s, in every variant.
+`xz-recovery` shares only the common fragment with the others. It has no audio, touch or USB
+keyboard drivers, no USB device side (its tree has the USB-B port off) and no real-time kernel
+(a 100 Hz tick). It adds the early console, the reset mode, debugfs, I2C and GPIO from user
+space, and virtio for the emulator's entropy source; the RAM console kept across a reset (pstore on the ramoops region) is `xz-common`'s, in every variant.
 The full option lists, and why each is there, are in the kernel spec's
 [Configuration](kernel/spec/README.md#configuration).
 
@@ -388,7 +388,7 @@ The full option lists, and why each is there, are in the kernel spec's
 | the build's own checks | every fragment option in the final configuration; the same compiler in every variant | `xz/build.sh` |
 | `xz/tests/` | the tooling on the host, no container and no kernel: the store with a stand-in build (`test_store.py`: publishing once, the consumer's checks, refusing a dirty tree, the per-variant trees, a tooling change keeping the key), the store of commits, the kept build directories, the reading of a first-transfers record (`test_pace.py`) | `uv run --project xz pytest -q xz/tests` |
 | `xz/pads.py --check` | the tree's pins against the stock pad table | by hand |
-| the kernel's emulator cases | one property each: the machine's own clock and rounds, the boot and the tree, every device bound, the release variant's drivers and every variant's configuration (without booting), the microcontroller links and the power controller, NAND with its correction and the chip's faults, the SoC's fuses, temperature, power domain, timers and tracing, the watchdog, a panic, both power-offs, the recovery kernel's console kept, the display, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. A key's utility and recovery kernels on xz-emu's machine with a test root built here (BusyBox and `xz/tests/emu/guest/xzt.zig`), the far ends driven by the cases ([emu-cases](kernel/notes/emu-cases.md)) | `uv run --project xz xzemu KEY`, before every hand-over |
+| the kernel's emulator cases | one property each: the machine's own clock and rounds, the boot and the tree, every device bound, the release variant's drivers and every variant's configuration (without booting), the microcontroller links and the power controller, NAND with its correction and the chip's faults, the SoC's fuses, temperature, power domain, timers and tracing, the watchdog, a panic, both power-offs, the recovery kernel's console kept and a release read from a stick in it, recovery started by kexec with the stick left in, the display, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. A key's utility and recovery kernels on xz-emu's machine with a test root built here (BusyBox and `xz/tests/emu/guest/xzt.zig`), the far ends driven by the cases ([emu-cases](kernel/notes/emu-cases.md)) | `uv run --project xz xzemu KEY`, before every hand-over |
 
 Before a key is handed over its emulator cases pass, or the hand-over names each failure and
 its reason ([AGENTS.md](../../AGENTS.md), "How a kernel change lands").

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /* The complete board description is inherited. Of the microcontrollers only the power
- * controller is needed here. The display is driven as in every variant; no driver for audio
- * or USB storage is built into this profile. */
+ * controller is needed here. The display and USB sticks are driven as in every variant; no
+ * driver for audio or for the USB-B port's device side is built into this profile. */
 / {
 	chosen { bootargs = "console=ttymxc0,115200 earlycon loglevel=7 recovery rdinit=/init"; };
 };
@@ -9,6 +9,8 @@
 &ecspi3 { status = "disabled"; };
 &ecspi5 { status = "disabled"; };
 &ecspi4 { mcu@1 { status = "disabled"; }; };
+/* the USB-B port: a device controller, and this profile has no device side to give it */
+&usbotg { status = "disabled"; };
 /* A named warm restart can select ROM's secondary boot copy without /dev/mem.
  * The driver masks only GPR10[30]; modern U-Boot consumes this bit early.
  * This interface does not install a loader or change NAND. */

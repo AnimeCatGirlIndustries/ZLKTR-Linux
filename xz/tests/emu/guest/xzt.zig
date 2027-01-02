@@ -145,6 +145,10 @@
 //!                                         "LABEL OFFSET NAME" for each
 //!   xzt wdt PATH TIMEOUT KICKS MS         set the timeout, kick KICKS times MS apart, then
 //!                                         stop kicking and leave without the magic close
+//!   xzt kexec ZIMAGE ROOT TREE            the next kernel put in memory with its root image and
+//!                                         its flattened tree, each at the place given below
+//!                                         (KEXEC_*): nothing printed, or the error's name
+//!   xzt kexec start                       that kernel started, this one's devices shut down first
 //!
 //! The agent: a client connects, sends one command line ended by a newline, and gets back what
 //! `/bin/sh -c` wrote to its standard output and error, then "\x00XZT:<status>\n". Each
@@ -186,6 +190,9 @@ const C = struct {
     extern "c" fn pthread_create(t: *usize, attr: ?*const anyopaque, f: *const fn (?*anyopaque) callconv(.c) ?*anyopaque, arg: ?*anyopaque) c_int;
     extern "c" fn pthread_join(t: usize, ret: ?*?*anyopaque) c_int;
     extern "c" fn mmap(addr: ?*anyopaque, len: usize, prot: c_int, flags: c_int, fd: c_int, off: i64) usize;
+
+    extern "c" fn lseek(fd: c_int, off: i64, whence: c_int) i64;
+    extern "c" fn sync() void;
 };
 
 const PollFd = extern struct { fd: c_int, events: i16, revents: i16 };
@@ -1492,6 +1499,36 @@ fn flipsHeld(card: [*:0]const u8, cm: u32, channel: u32, cpus: [*:0]const u8, ow
     return 0;
 }
 
+// where a kexec puts the three: the kernel where a loader would, low in the first 128 MiB it unpacks
+// itself into, and the other two above what it unpacks to
+const KEXEC_KERNEL = 0x1000_8000;
+const KEXEC_ROOT = 0x1400_0000;
+const KEXEC_TREE = 0x1600_0000;
+const SYS_reboot = 88;
+const SYS_kexec_load = 347;
+
+const Segment = extern struct { from: usize, len: usize, to: usize, room: usize };
+
+fn kexecLoad(files: [3][*:0]const u8) u8 {
+    var segments: [3]Segment = undefined;
+    for (&segments, files, [_]usize{ KEXEC_KERNEL, KEXEC_ROOT, KEXEC_TREE }) |*s, path, to| {
+        const fd = C.open(path, O_RDONLY);
+        if (fd < 0) return fail("{s}: {s}", .{ path, errName(errno()) });
+        const len: usize = @intCast(C.lseek(fd, 0, 2));
+        const from = C.mmap(null, len, 1, 2, fd, 0);
+        if (from == std.math.maxInt(usize)) return fail("{s}: {s}", .{ path, errName(errno()) });
+        s.* = .{ .from = from, .len = len, .to = to, .room = std.mem.alignForward(usize, len, 4096) };
+    }
+    if (C.syscall(SYS_kexec_load, @as(usize, KEXEC_KERNEL), @as(usize, 3), &segments, @as(usize, 0)) != 0) return fail("{s}", .{errName(errno())});
+    return 0;
+}
+
+fn kexecStart() u8 {
+    C.sync();
+    _ = C.syscall(SYS_reboot, @as(c_uint, 0xfee1dead), @as(c_uint, 672274793), @as(c_uint, 0x45584543), @as(usize, 0));
+    return fail("{s}", .{errName(errno())});
+}
+
 pub fn main(init: std.process.Init.Minimal) u8 {
     const a = init.args.vector;
     if (a.len < 2) return fail("usage: xzt VERB ... (see xz/tests/emu/guest/xzt.zig)", .{});
@@ -1524,6 +1561,8 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "pcm") and rest.len == 3) return pcm(rest[0], rest[1], num(u32, rest[2]));
     if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], if (eql(rest[1], "asked")) null else num(i64, rest[1]), num(u32, rest[2]));
     if (eql(verb, "flips") and (rest.len == 9 or rest.len == 10)) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]), num(u32, rest[7]), num(u32, rest[8]), if (rest.len == 10) num(i64, rest[9]) else 0);
+    if (eql(verb, "kexec") and rest.len == 3) return kexecLoad(.{ rest[0], rest[1], rest[2] });
+    if (eql(verb, "kexec") and rest.len == 1 and eql(rest[0], "start")) return kexecStart();
     if (eql(verb, "gpio") and rest.len == 1) return gpio(rest[0]);
     if (eql(verb, "wdt") and rest.len == 4) return wdt(rest[0], num(i32, rest[1]), num(u32, rest[2]), num(i64, rest[3]));
     return fail("xzt: no such verb or wrong arguments", .{});

@@ -29,5 +29,21 @@ def by_phandle(all_nodes):
     return {cells(p, "phandle")[0]: (path, p) for path, p in all_nodes if "phandle" in p}
 
 
+def with_initrd(blob, start, end):
+    """The flattened tree with the root image's place in /chosen, as a loader writes it there."""
+    head = list(struct.unpack_from(">10I", blob))
+    TOTAL, WORDS, NAMES, NAMES_LEN, WORDS_LEN = 1, 2, 3, 8, 9
+    if head[NAMES] < head[WORDS] or head[NAMES] + head[NAMES_LEN] != len(blob):
+        raise ValueError("the tree's names are not its last block")
+    at = blob.index(b"\0\0\0\1chosen\0\0", head[WORDS]) + 12      # the node's first property
+    first, second = b"linux,initrd-start\0", b"linux,initrd-end\0"
+    added = struct.pack(">8I", 3, 4, head[NAMES_LEN], start, 3, 4, head[NAMES_LEN] + len(first), end)
+    head[TOTAL] += len(added + first + second)
+    head[NAMES] += len(added)
+    head[NAMES_LEN] += len(first + second)
+    head[WORDS_LEN] += len(added)
+    return struct.pack(">10I", *head) + blob[40:at] + added + blob[at:] + first + second
+
+
 def enabled(props):
     return props.get("status", b"okay\0").rstrip(b"\0") in (b"okay", b"ok")
