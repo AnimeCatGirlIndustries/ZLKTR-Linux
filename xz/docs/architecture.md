@@ -397,7 +397,7 @@ The full option lists, and why each is there, are in the kernel spec's
 | the kernel's emulator cases | one property each: the machine's own clock and rounds, the boot and the tree, every device bound, the release variant's drivers and every variant's configuration (without booting), the microcontroller links and the power controller, NAND with its correction and the chip's faults, the SoC's fuses, temperature, power domain, timers and tracing, the watchdog, a panic, both power-offs, the restart words, the recovery kernel's console kept and a release read from a stick in it, recovery's touch, its mixer and jog links and its key LEDs, recovery started by kexec with the stick left in, the three kernels started by each other, the display and its picture kept between programs, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. A key's utility and recovery kernels, and in one case the release kernel, on xz-emu's machine with a test root built here (BusyBox and `xz/tests/emu/guest/xzt.zig`), the far ends driven by the cases ([emu-cases](kernel/notes/emu-cases.md)) | `uv run --project xz xzemu KEY`, before every hand-over |
 
 Before a key is handed over its emulator cases pass, or the hand-over names each failure and
-its reason ([AGENTS.md](../../AGENTS.md), "How a kernel change lands").
+its reason ([AGENTS.md](../../AGENTS.md), "Kernel changes").
 
 The emulator is xz-emu, a separate project: a QEMU machine of the XDJ-XZ with models of the
 microcontrollers' buses, NAND, display, sound, touch and the USB-A hub. zlktr-xz's own
