@@ -145,7 +145,11 @@ def plug(ctx, image):
     """The stick in the hub's port 1: a port not named is the one freed longest ago, so another each time."""
     m = ctx.m
     m.qmp.cmd("blockdev-add", driver="raw", **{"node-name": "xzstick"}, file={"driver": "file", "filename": str(image)})
-    m.qmp.cmd("device_add", driver="usb-storage", drive="xzstick", id="xzstick", bus="usb-bus.1", port="1.1", removable=True)
+    try:
+        m.qmp.cmd("device_add", driver="usb-storage", drive="xzstick", id="xzstick", bus="usb-bus.1", port="1.1", removable=True)
+    except RuntimeError:        # refused, the port taken: its image is not left to refuse the next one
+        m.qmp.cmd("blockdev-del", **{"node-name": "xzstick"})
+        raise
 
 
 def pull(ctx):
