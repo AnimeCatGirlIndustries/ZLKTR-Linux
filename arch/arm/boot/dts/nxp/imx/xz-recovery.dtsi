@@ -1,25 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0
-/* The complete board description is inherited. Of the microcontrollers only the power
- * controller is needed here. The display and USB sticks are driven as in every variant; no
- * driver for audio or for the USB-B port's device side is built into this profile. */
+/* The complete board description is inherited, and with it the display, the touch and USB
+ * sticks. Of the microcontrollers the power controller and the mixer are driven: the encoder,
+ * its push, MENU and BACK are in the mixer's replies. No driver for audio or for the USB-B
+ * port's device side is built into this profile. */
 / {
 	chosen { bootargs = "console=ttymxc0,115200 earlycon loglevel=7 recovery rdinit=/init"; };
 };
 &ecspi2 { status = "disabled"; };
 &ecspi3 { status = "disabled"; };
-&ecspi5 { status = "disabled"; };
 &ecspi4 { mcu@1 { status = "disabled"; }; };
 /* the USB-B port: a device controller, and this profile has no device side to give it */
 &usbotg { status = "disabled"; };
-/* A named warm restart can select ROM's secondary boot copy without /dev/mem.
- * The driver masks only GPR10[30]; modern U-Boot consumes this bit early.
- * This interface does not install a loader or change NAND. */
-&src {
-    compatible = "fsl,imx6q-src", "fsl,imx51-src", "syscon", "simple-mfd";
-    reboot-mode {
-        compatible = "syscon-reboot-mode";
-        offset = <0x44>;
-        mask = <0x40000000>;
-        mode-secondary = <0x40000000>;
-    };
-};
+/* The audio links' pads at rest, as the audio mux's driver leaves them: here nothing takes
+ * them over, and the SoC keeps their muxing through a warm reset and a kexec. */
+&iomuxc { pinctrl-0 = <&pinctrl_hog &pinctrl_audmux_rest>; };

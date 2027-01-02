@@ -910,6 +910,32 @@
 };
 
 /*
+ * A restart with a word (reboot(2)'s RESTART2) tells the loader how to come back, in SRC_GPR10,
+ * which a warm reset keeps and only a power-on clears; no flash is written. Bits 4:2, a number
+ * for the loader: 1 the deck as always, 2 to the maintenance program, 3 to go on with an update,
+ * 4 to the maintenance program because the deck's would not stay up; 0 after a power-on. The
+ * loader chooses the picture, the kernel and its command line's words by it. Bit 30, the boot
+ * ROM's: start the loader's second copy. Bits 0 and 1 are the power controller link's and not
+ * in the mask. A restart with no word is "normal".
+ */
+&src {
+	compatible = "fsl,imx6q-src", "fsl,imx51-src", "syscon", "simple-mfd";
+
+	reboot-mode {
+		compatible = "syscon-reboot-mode";
+		offset = <0x44>;
+		mask = <0x4000001c>;
+		mode-normal = <0x4>;
+		mode-maintenance = <0x8>;
+		mode-update = <0xc>;
+		mode-failed = <0x10>;
+		mode-secondary = <0x40000004>;
+		mode-secondary-maintenance = <0x40000008>;
+		mode-secondary-update = <0x4000000c>;
+	};
+};
+
+/*
  * The LVDS clock's selector. stock: the video PLL (CS2CDR bits 11 to 9 are 0), which runs at
  * 840 MHz post-divided by 4: 210 MHz, a seventh of which is the panel's 30 MHz. unit (our
  * kernel, no assignment here): the selector kept its reset value, mmdc_ch1_axi at 528 MHz.
