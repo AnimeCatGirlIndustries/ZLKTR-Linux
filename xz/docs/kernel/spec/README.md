@@ -282,7 +282,7 @@ only what a tree cannot know:
 | From loader B | The kernel's side | State |
 |---|---|---|
 | The root image's range (`linux,initrd-start`, `-end`) | `BLK_DEV_INITRD`, `RD_GZIP` | |
-| The Ethernet address, on the node the `ethernet0` alias names (`&fec`), from the factory environment block after its checksum | the FEC driver takes the tree's address | the supervisor also reads the address from its own words; which of the two stays is open (`kernel.loader-handoff`) |
+| The Ethernet address, on the node the `ethernet0` alias names (`&fec`), from the factory environment block after its checksum | the FEC driver takes the tree's address | the one owner: the supervisor reads the environment's only to compare, and sets none |
 | `/memory` | the tree's own: 1 GiB at 0x10000000 | B writes the same value, and refuses to boot unless the memory controller reports exactly 1 GiB |
 | WDOG1 running, 60 s, started about 15 ms before entry (after the FIT is verified and the display is off) and not serviced by B again | `WATCHDOG_HANDLE_BOOT_ENABLED` keeps it alive until init opens it, for at most 30 s (`WATCHDOG_OPEN_TIMEOUT`); a boot that hangs before the supervisor's open is reset and comes back to the loader | xz-uboot `f16f9081` |
 | The ramoops region, 0x4d000000, 1 MiB, reserved (`no-map`) in B's control tree; B's check fails if its stack comes within 1 MiB of the region's end | the same range in `xz-recovery.dtsi`; `PSTORE_RAM` in the `recovery` variant. Both move together | xz-uboot `f16f9081` |
