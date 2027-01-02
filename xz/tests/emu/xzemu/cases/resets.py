@@ -12,7 +12,7 @@ from .. import nand as image
 from .. import tree
 from ..machine import HUNG_S, RESET_S
 from . import case
-from .links import JOGS, Background, at_rest, content, facts, link_case, power_reply, stamp
+from .links import JOGS, Background, at_rest, content, facts, good, link_case, power_reply, stamp
 from .nand import mtds, scratch
 
 
@@ -180,6 +180,43 @@ def sound_dma_stopped(ctx):
                 f"halted {bool(halted)}; warnings {said}; started again {up}")
 
 
+# The restart words every variant takes, and what each leaves for the loader in SRC_GPR10: bits 4:2
+# how to come back (1 normally, 2 to maintenance, 3 to go on with an update, 4 to maintenance
+# because the deck's program would not stay up), bit 30 the boot ROM's choice of the loader's
+# second copy.
+RESTART_BITS = 0x4000001C
+RESTARTS = {"normal": 0x4, "maintenance": 0x8, "update": 0xC, "failed": 0x10,
+            "secondary": 0x40000004, "secondary-maintenance": 0x40000008, "secondary-update": 0x4000000C}
+
+
+@case("restart.modes")
+def restart_modes(ctx):
+    """A restart with a word leaves the loader what the word says, in the bits of SRC_GPR10 that
+    only a power-on clears, whatever the restart before it left, and the link driver's two bits
+    beside them as they were; a word that is no mode leaves what stood, and a restart with no word
+    what `normal` does. Every variant's tree has the same words."""
+    from .power import GPR10
+    m = ctx.m
+    trees = {v: next((p for _, p in ctx.tree(v) if "syscon-reboot-mode" in tree.strings(p, "compatible")), {}) for v in ctx.variants}
+    words = {v: {name[5:]: tree.cells(p, name)[0] for name in p if name.startswith("mode-")} for v, p in trees.items()}
+    same = all(w == RESTARTS for w in words.values()) and all(
+        tree.cells(p, "offset") == [GPR10 - 0x020D8000] and tree.cells(p, "mask") == [RESTART_BITS] for p in trees.values())
+    got, beside = {}, True
+    asked = [*RESTARTS, "no-such-mode", ""]
+    want = [*RESTARTS.values(), RESTARTS["secondary-update"], RESTARTS["normal"]]
+    for word in asked:
+        was, resets = m.qmp.word(GPR10), m.resets()
+        detached(ctx, f"xzt restart {word}" if word else "reboot -f")
+        if m.wait_reset(resets) is None or not back(ctx):
+            return False, f"the restart {word!r} did not bring the machine back: {m.silence}"
+        now = m.qmp.word(GPR10)
+        got[word] = now & RESTART_BITS
+        beside &= (now ^ was) & 3 == 0
+    ok = same and list(got.values()) == want and beside
+    return ok, (f"every variant's tree with the same words: {same}{'' if same else ' ' + str({v: sorted(w) for v, w in words.items()})}; left for the loader "
+                + ", ".join(f"{w or 'no word'} {v:#x}" for w, v in got.items()) + f"; the link driver's bits kept {beside}")
+
+
 ROOT_AT = 0x14000000        # where `xzt kexec` puts the root image
 
 
@@ -217,6 +254,97 @@ def kexec_recovery_stick(ctx):
     return ok, (f"the stick at {before}, its release whole; recovery up by kexec: {bool(up)}{'' if up else ', ' + silence}, no reset: {no_reset}; "
                 f"the stick after at the same path: {bool(after) and before == after}, its release whole: {whole_again}; "
                 f"warnings {said}; the utility kernel again: {back_up}")
+
+
+KEPT = "xzemu-kept"           # the volume the kernels of `kexec.round` hand on
+
+
+def variant_running(ctx):
+    """Which variant runs, by what it has: recovery's word on the command line; the release
+    kernel has no copy of its configuration."""
+    return ctx.m.out("grep -q ' recovery ' /proc/cmdline && echo recovery || { [ -e /proc/config.gz ] && echo utility || echo release; }")
+
+
+def system_works(ctx, mark):
+    """What a kernel started by another has to find working, whoever ran before it: the lines
+    that do not hold. `mark` is the file this one adds to the volume it hands on."""
+    m = ctx.m
+    wrong = []
+    checks = {
+        "the volume, written by the one before and mounted as it went": (
+            "[ -e /sys/class/ubi/ubi0 ] || xzt ubi attach $(sed -n 's/^mtd\\([0-9]*\\):.*\"ubi\"$/\\1/p' /proc/mtd); mkdir -p /run/kept; "
+            f"mount -t ubifs ubi0:{KEPT} /run/kept && cd /run/kept && sha256sum -c sums && head -c 300000 /dev/urandom > {mark} && "
+            f"sha256sum {mark} >> sums && sync"),
+        "the picture": "xzt drm /dev/dri/card0 100 4",
+        "the touch controller": "grep -q TSC2007 /sys/class/input/event*/device/name",
+        "the power controller's replies": "[ $(cat /sys/class/misc/mcu-erp/switch) = on ]",
+        "the mixer's link": "a=$(sed -n 's/^transfers //p' /sys/class/misc/mcu-mixer/stats); sleep 1; "
+                            "b=$(sed -n 's/^transfers //p' /sys/class/misc/mcu-mixer/stats); [ $b -gt $((a + 100)) ]",
+        "the restart words": "[ -e /sys/class/reboot-mode/syscon-reboot-mode/reboot_modes ]",
+    }
+    if variant_running(ctx) != "recovery":
+        checks["the sound card"] = "grep -q ALPHATHETA /proc/asound/cards"
+    for what, cmd in checks.items():
+        status, said = m.sh(cmd, 60)
+        if status != 0:
+            wrong.append(f"{what}: {status} {' '.join(said.split())[-160:]}")
+    return wrong
+
+
+@case("kexec.round")
+def kexec_round(ctx):
+    """The kernels start each other by kexec, and each finds the deck working: utility to recovery
+    and back, to recovery again, to release (on the test root) and back to recovery, with no reset
+    between. In each: a UBIFS volume that the one before wrote and left mounted reads back whole and
+    takes more; the display shows a picture and flips; the touch controller, the power controller's
+    and the mixer's links, the sound card (not recovery) and the stick's files are there; the
+    console has no WARNING, BUG or Oops."""
+    from . import devices
+
+    m = ctx.m
+    root = ctx.initrd.read_bytes()
+    files = {"root": root}
+    for v, path in ctx.variants.items():
+        files[f"{v}.k"] = (path / "zImage").read_bytes()
+        files[f"{v}.t"] = tree.with_initrd((path / "imx6q-xdj-xz-emu.dtb").read_bytes(), ROOT_AT, ROOT_AT + len(root))
+    went, said = ["utility"], ""
+    made = m.out(f"xzt ubi mkvol /dev/ubi0 {KEPT} 16777216")
+    first = m.sh(f"mkdir -p /run/kept && mount -t ubifs ubi0:{KEPT} /run/kept && cd /run/kept && head -c 300000 /dev/urandom > first && "
+                 "sha256sum first > sums && sync")
+    if not made.startswith("vol ") or first[0] != 0:
+        return False, f"no volume to hand on: {made} {first}"
+    with devices.stick_with_a_release(ctx, **files) as (image, _):
+        devices.plug(ctx, image)
+        seen, resets = len(m.console()), m.resets()
+        for n, to in enumerate(("recovery", "utility", "recovery", "release", "recovery")):
+            if not devices.wait_disk(ctx, True):
+                said = f"{went[-1]} has no stick to read {to} from"
+                break
+            loaded = m.sh(f"mount -t exfat -o ro /dev/sda1 /mnt && xzt kexec /mnt/{to}.k /mnt/root /mnt/{to}.t; s=$?; umount /mnt; exit $s", 120)
+            if loaded[0] != 0:
+                said = f"{went[-1]} did not load {to}: {loaded}"
+                break
+            at = len(m.console())
+            start = Background(ctx, "xzt kexec start", 20)
+            m.until(lambda at=at, start=start: "Booting Linux" in m.console()[at:] or not start.t.is_alive(), 30)
+            # the agent that answers is the next kernel's, not the one going down: its uptime is young
+            if "Booting Linux" not in m.console()[at:] or not m.wait_agent():
+                said = f"{went[-1]} did not start {to}: {start.result if not start.t.is_alive() else m.silence}"
+                break
+            went.append(variant_running(ctx))
+            wrong = system_works(ctx, f"leg{n}") if went[-1] == to else [f"{to} was asked for"]
+            if wrong:
+                said = f"in {went[-1]}, started by {went[-2]}: " + "; ".join(wrong)
+                break
+        no_reset = m.resets() == resets
+        loud = [x for x in m.console()[seen:].splitlines() if any(w in x for w in ("WARNING", "BUG", "Oops"))]
+    back_up = m.reboot()
+    if back_up:
+        ctx.booted()
+        vid = m.out(f"for d in /sys/class/ubi/ubi0_*; do [ \"$(cat $d/name)\" = {KEPT} ] && echo ${{d##*_}}; done")
+        m.out(f"xzt ubi rmvol /dev/ubi0 {vid}")
+    ok = went == ["utility", "recovery", "utility", "recovery", "release", "recovery"] and not said and no_reset and not loud and back_up
+    return ok, (f"ran {' '.join(went)}; no reset {no_reset}; {said or 'everything found working in each'}; warnings {loud}; the utility kernel again {back_up}")
 
 
 # the audio links' eight pads' mux registers: CSI0_DAT4 to DAT7, KEY_COL0, ROW0, COL1, ROW1
@@ -282,12 +410,12 @@ def sound_pads_off_at_shutdown(ctx):
 def power_off_switch_on(ctx):
     """A power-off with the switch on is a power-off all the same, and the mute closes first: the
     last frame goes to the power controller, which closes the mute and later removes the supply
-    whatever its switch says; then the mixer is asked to stand by (no program having written a
-    frame: stock's byte 0, `a0`, on zeros, the driver's counter and check on it), accepts it and
-    answers prepared by itself, and both jogs are asked too and stand by (the display dark, the
-    lights, the backlight and the ring off). No restart, no panic. The order is the driver's
-    lines on the console, and the far ends', read together until the supply goes: never the
-    mixer prepared, which puts the DSP in reset, or a jog standing by with the mute open."""
+    whatever its switch says; then the mixer is asked to stand by on the frame a program last
+    wrote it, accepts it and answers prepared by itself, and both jogs are asked the same way and
+    stand by (the display dark, the lights, the backlight and the ring off). No restart, no
+    panic. The order is the driver's lines on the console, and the far ends', read together until
+    the supply goes: never the mixer prepared, which puts the DSP in reset, or a jog standing by
+    with the mute open."""
     m = ctx.m
     f = facts(ctx)
     m.send("erp", power_reply(ctx, on=True))
@@ -296,7 +424,10 @@ def power_off_switch_on(ctx):
     m.drain()
     frames = last_frames(m)
     seen = len(m.console())
-    request = stamp(b"\xa0" + bytes(f["mixer"]["write"] - 1))
+    for label in ("mixer",) + JOGS:
+        m.out(f"xzt link write {label} {good(ctx, label, 0x40).hex()}")
+    m.passes(0.2)
+    request = stamp(b"\x80" + good(ctx, "mixer", 0x40)[1:])
     was = m.far("mixer", "prepared", "accepted")
     detached(ctx, "poweroff -f")
     # with its switch on the model takes the supply away and leaves the machine to the test
@@ -313,7 +444,7 @@ def power_off_switch_on(ctx):
         at_rest(ctx)
     ok = opened and asked and not was["prepared"] and now["prepared"] and now["accepted"] > was["accepted"] and in_order and early == 0 and sent > 0 \
         and jogs[0] and (status == "shutdown" or supply is False) and "restarting" not in text and "Kernel panic" not in text and up
-    return ok, (f"the mixer's far end heard the standby request, a0 on zeros with its check: {asked}, accepted {now['accepted'] - was['accepted']} "
+    return ok, (f"the mixer's far end heard the standby request on the frame last written: {asked}, accepted {now['accepted'] - was['accepted']} "
                 f"frames and went from prepared {was['prepared']} to {now['prepared']} (its state: {now['state']}); the jogs standing by {jogs[0]} {jogs[1]}; "
                 f"the mute open before {opened}; said in order, the last frame, the mute closed, the mixer and both jogs prepared: {in_order}; "
                 f"the mixer prepared or a jog standing by with the mute open, in the readings: {early}; the last frame "
@@ -349,28 +480,33 @@ def nand_fault_busy(ctx):
 
 @link_case("power.off")
 def power_off(ctx):
-    """A power-off with the switch off: the last frame goes and closes the mute, then the mixer
-    and both jogs are asked to stand by and do (the mixer prepared; each jog's display dark, its
-    lights, backlight and ring off), never with the mute open, and the machine shuts down (and is
-    started again from cold for what follows)."""
+    """A power-off with the switch off and no program having written the mixer or a jog, as in
+    recovery: the last frame goes and closes the mute, those links are asked nothing (a frame made
+    up for them would be one they accept, with every setting zero), and the machine shuts down (and
+    is started again from cold for what follows)."""
     m = ctx.m
+    if not m.reboot():      # a case before this one may have written them
+        return False, f"no start to power off: {m.silence}"
+    at_rest(ctx)
     opened = mute_open(ctx)
     m.send("erp", power_reply(ctx, on=False))
     m.passes(0.3)
     frames = last_frames(m)
     seen = len(m.console())
+    was = {label: m.far(label, "accepted")["accepted"] for label in ("mixer",) + JOGS}
     detached(ctx, "poweroff -f")
     early, sent, status, supply, jogs = watch_power_off(m, frames, 20)
     text = m.console()[seen:]
-    in_order = said_in_order(text)
+    unasked = {label: m.far(label, "accepted")["accepted"] for label in was} == was and not m.far("mixer", "prepared")["prepared"] \
+        and "prepared for standby" not in text and "did not answer" not in text
     stayed = "the supply is still on" in text
     m.send("erp", power_reply(ctx, on=True))
     up = m.reboot()
     if up:
         at_rest(ctx)
-    ok = opened and status == "shutdown" and sent > 0 and not stayed and early == 0 and jogs[0] and in_order and up
-    return ok, (f"the machine {status}; last frames sent {sent}; the jogs standing by {jogs[0]} {jogs[1]}; the mute open before {opened}; "
-                f"said in order {in_order}; the mixer prepared or a jog standing by with the mute open, in the readings: {early}; 'still on' said: {stayed}; "
+    ok = opened and status == "shutdown" and sent > 0 and not stayed and unasked and up
+    return ok, (f"the machine {status}; last frames sent {sent}; the mute open before {opened}; the mixer and the jogs sent no frame they accept: "
+                f"{unasked}; 'still on' said: {stayed}; "
                 f"switched on and started again: {up}")
 
 

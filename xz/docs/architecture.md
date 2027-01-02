@@ -50,7 +50,7 @@ Our commits to upstream code are few and each says why. By subject they cover: q
 set-up (the SDMA engine on its ROM scripts, SPI buses that name no DMA channel); the LVDS
 driver's missing Kconfig `select`; display vblank counting once per enable; a flip's event
 ordered against the frames' ends, and none taken from while the interrupt was off; the planes'
-blend mode; an interrupt thread of a chained domain on its interrupt's processors; a small driver
+blend mode; the picture kept when its program goes; an interrupt thread of a chained domain on its interrupt's processors; a small driver
 that releases the USB-A hub over I2C, and no autosuspend for that hub; the GPU driver's hang
 check skipped when the job had finished; the display hand-over from the loader (clock, IPU,
 LDB, imx-drm and backlight changes); the D810 codec driver and its stopped-clock signal; and a
@@ -117,11 +117,12 @@ watchdog; the framebuffer node when its picture is on the panel (its hand-over b
 boot-stage records; and one command-line word, `zlktr.source=` (where the image came from).
 
 The recovery trees are the deck's tree or the emulator's with `xz-recovery.dtsi`. It turns off
-every microcontroller but the power controller: ECSPI2, 3 and 5, and the panel's node on ECSPI4.
+every microcontroller but the power controller and the mixer (the browse encoder and its keys are in
+the mixer's replies): ECSPI2 and 3, and the panel's node on ECSPI4. It rests the audio links' pads.
 The deck's tree, and so every tree, reserves a 1 MiB RAM region at 0x4d000000 for the console of
-the boot before and a panic's record (ramoops), read from /sys/fs/pstore after the next boot. The
-recovery trees also expose the reset controller with a `secondary` restart mode, which asks the boot ROM for
-the second loader copy and writes nothing to NAND.
+the boot before and a panic's record (ramoops), read from /sys/fs/pstore after the next boot. Every
+tree also has the restart words, by which a program tells the loader how to come back, in a register
+that a warm reset keeps ([the kernel spec](kernel/spec/README.md#the-restart-words)).
 
 The emulator's tree, `imx6q-xdj-xz-emu.dts`, is the deck's tree for xz-emu's machine and is
 never for a deck. It turns off the blocks the machine does not model: the vector graphics core,
@@ -376,9 +377,9 @@ tracing and probes, I2C from user
 space and `/dev/mem` limited to device pages. So the utility image is the release image plus
 one fragment.
 
-`xz-recovery` shares only the common fragment with the others. It has no audio, touch or USB
+`xz-recovery` shares only the common fragment with the others. It has no audio or USB
 keyboard drivers, no USB device side (its tree has the USB-B port off) and no real-time kernel
-(a 100 Hz tick). It adds the early console, the reset mode, debugfs, I2C and GPIO from user
+(a 100 Hz tick). It adds the early console, debugfs, I2C and GPIO from user
 space, and virtio for the emulator's entropy source; the RAM console kept across a reset (pstore on the ramoops region) is `xz-common`'s, in every variant.
 The full option lists, and why each is there, are in the kernel spec's
 [Configuration](kernel/spec/README.md#configuration).

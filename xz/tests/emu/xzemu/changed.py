@@ -20,6 +20,7 @@ ROWS = (
     ("drivers/dma/", ("sound", "link", "nand")),
     ("drivers/mtd/", ("nand",)),
     ("drivers/gpu/", ("display", "backlight", "pd")),
+    ("include/drm/", ("display", "backlight", "pd")),
     ("include/video/imx-ipu-v3.h", ("display", "backlight")),
     ("drivers/video/backlight/", ("backlight",)),
     ("drivers/pwm/", ("backlight",)),
@@ -36,14 +37,12 @@ ROWS = (
     ("drivers/nvmem/", ("fuses", "thermal")),
     ("drivers/net/", ("net",)),
     ("drivers/watchdog/", ("wdt", "panic", "power.mute-warm", "ramoops")),  # the restart is its too
-    ("drivers/power/reset/", ("wdt", "panic", "power", "ramoops")),
+    ("drivers/power/reset/", ("wdt", "panic", "power", "ramoops", "restart")),
     ("fs/pstore/", ("panic", "ramoops")),
 )
 # files whose own work no case shows, whatever their row runs, and why
 UNCOVERED = {
     "drivers/power/reset/syscon-poweroff.c": "the power controller cuts the supply, so the machine goes off without it",
-    "drivers/power/reset/reboot-mode.c": "only the recovery tree has it, and no case restarts into a mode",
-    "drivers/power/reset/syscon-reboot-mode.c": "only the recovery tree has it, and no case restarts into a mode",
 }
 # no machine: the host's tests and lint have these, or nothing does
 NONE = ("xz/.gitignore", "xz/docs/", "xz/src/", "xz/tests/", "xz/README.md", "xz/pyproject.toml", "xz/uv.lock", ".github/", ".gitignore", "AGENTS.md", "CLAUDE.md", "README.md")
