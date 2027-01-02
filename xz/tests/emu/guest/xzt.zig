@@ -133,9 +133,9 @@
 //!                                         channels, 44,100 Hz): "start NS" (the first frame,
 //!                                         on the kernel's clock), "floor P", "at NS peak P
 //!                                         frame F" for each block well above the floor
-//!   xzt level DEV LEVEL plain|ramp        play LEVEL left and -LEVEL right until killed, as the
+//!   xzt level DEV LEVEL                   play LEVEL left and -LEVEL right until killed, as the
 //!                                         deck's streams are: two periods of 128 frames;
-//!                                         ramp: silence asked for over the whole buffer and a
+//!                                         silence asked for over the whole buffer and a
 //!                                         stop one period past it. "holding" once it plays
 //!   xzt pcm DEV p|c FRAMES               a stream of the sound card's PCM node, S24_LE, two
 //!                                         channels, 44,100 Hz, periods of 1,024 frames, by
@@ -1040,7 +1040,7 @@ const SwParams = extern struct {
 };
 
 /// Play a steady level until killed or stopped, to see how the sound ends.
-fn level(dev: [*:0]const u8, at: i32, ramp: bool) u8 {
+fn level(dev: [*:0]const u8, at: i32) u8 {
     const period = 128;
     const fd = C.open(dev, O_RDWR);
     if (fd < 0) return fail("open {s}", .{errName(errno())});
@@ -1049,11 +1049,10 @@ fn level(dev: [*:0]const u8, at: i32, ramp: bool) u8 {
     if (C.ioctl(fd, PCM_HW_PARAMS, &p) < 0) return fail("hw_params {s}", .{errName(errno())});
     var sw: SwParams = .{ .avail_min = period, .start_threshold = 2 * period, .stop_threshold = 2 * period };
     if (C.ioctl(fd, PCM_SW_PARAMS, &sw) < 0) return fail("sw_params {s}", .{errName(errno())});
-    if (ramp) {
-        sw.silence_size = sw.boundary;
-        sw.stop_threshold = 3 * period;
-        if (C.ioctl(fd, PCM_SW_PARAMS, &sw) < 0) return fail("sw_params {s}", .{errName(errno())});
-    }
+    // the first call gives the boundary, which is what asks for silence over the whole buffer
+    sw.silence_size = sw.boundary;
+    sw.stop_threshold = 3 * period;
+    if (C.ioctl(fd, PCM_SW_PARAMS, &sw) < 0) return fail("sw_params {s}", .{errName(errno())});
     if (C.ioctl(fd, PCM_PREPARE, @as(usize, 0)) < 0) return fail("prepare {s}", .{errName(errno())});
     var buf: [period * 2]i32 = undefined;
     for (&buf, 0..) |*v, i| v.* = (if (i % 2 == 0) at else -at) & 0xffffff;
@@ -1607,7 +1606,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     if (eql(verb, "spi") and rest.len == 3) return spi(rest[0], num(u32, rest[1]), rest[2]);
     if (eql(verb, "ubi")) return ubi(rest);
     if (eql(verb, "sleeps") and rest.len == 4) return sleeps(num(u8, rest[0]), num(c_int, rest[1]), num(usize, rest[2]), num(i64, rest[3]));
-    if (eql(verb, "level") and rest.len == 3) return level(rest[0], @bitCast(num(u32, rest[1])), eql(rest[2], "ramp"));
+    if (eql(verb, "level") and rest.len == 2) return level(rest[0], @bitCast(num(u32, rest[1])));
     if (eql(verb, "pcm") and rest.len == 3) return pcm(rest[0], rest[1], num(u32, rest[2]));
     if (eql(verb, "drm") and rest.len == 3) return drm(rest[0], if (eql(rest[1], "asked")) null else num(i64, rest[1]), num(u32, rest[2]));
     if (eql(verb, "flips") and (rest.len == 9 or rest.len == 10)) return flipsHeld(rest[0], num(u32, rest[1]), num(u32, rest[2]), rest[3], num(u8, rest[4]), num(i64, rest[5]), num(u32, rest[6]), num(u32, rest[7]), num(u32, rest[8]), if (rest.len == 10) num(i64, rest[9]) else 0);

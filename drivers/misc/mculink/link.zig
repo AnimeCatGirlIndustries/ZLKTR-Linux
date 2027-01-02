@@ -540,8 +540,9 @@ pub const Link = struct {
     /// reply), and whether the kernel is powering off (the last frame is what is sent).
     switch_on: ?bool = null,
     powering_off: bool = false,
-    /// The transfer on the bus carries the last frame; it was taken, and that was said.
+    /// The transfer on the bus carries the last frame.
     carrying_last: bool = false,
+    /// The controller has taken the last frame, and that was said (`Done.last_taken`).
     last_taken: bool = false,
     /// The power controller: the fields its frame is composed from (`setErp`).
     /// `lights_set`: the program has set a state of its own since it opened the node, so the

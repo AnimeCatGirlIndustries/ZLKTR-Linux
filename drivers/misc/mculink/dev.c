@@ -998,8 +998,7 @@ static int mculink_power_off_prepare(struct sys_off_data *data)
 				 m->label, MCULINK_STANDBY_WAIT_MS);
 	}
 	msleep(MCULINK_POWER_OFF_WAIT_MS);
-	dev_err(&d->spi->dev, "power-off: the supply is still on %d ms after the power controller took the last frame; it is still being sent\n",
-		MCULINK_POWER_OFF_WAIT_MS);
+	dev_err(&d->spi->dev, "power-off: the power controller took the last frame and the supply is still on; the frame is still being sent\n");
 	for (;;)
 		msleep(1000);
 	return NOTIFY_DONE;

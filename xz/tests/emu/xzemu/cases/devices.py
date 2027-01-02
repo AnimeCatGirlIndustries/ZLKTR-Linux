@@ -858,11 +858,11 @@ def sound_ends_in_silence(ctx):
     deck's two periods of 128 frames, silence asked for over the whole buffer and a stop one
     period past it, a steady level held on each link, up on the left and down on the right, the
     program killed or only stopped. At the far end every frame is the level until the last one
-    written, then each is a little nearer to zero than the one before, to zero itself, and only
-    zeros after."""
+    written, then each is a little nearer to zero than the one before, the two alike, to zero itself
+    with the 112th, and only zeros after."""
     level, seen, ok = 0x400000, [], True
     for link, how in ((0, "KILL"), (1, "KILL"), (0, "STOP")):
-        recs, out = sound_capture(ctx, f"xzt level /dev/snd/pcmC0D{link}p {level} ramp > /tmp/hold & p=$!; "
+        recs, out = sound_capture(ctx, f"xzt level /dev/snd/pcmC0D{link}p {level} > /tmp/hold & p=$!; "
                                        f"for i in $(seq 100); do grep -q holding /tmp/hold && break; sleep 0.05; done; "
                                        f"cat /tmp/hold; kill -{how} $p; sleep 0.3; kill -9 $p; wait $p")
         heard = [(r[4], -r[5] & 0xFFFFFF) for r in recs if r[1] == SENT and r[2] == link]  # both as heights
@@ -870,7 +870,7 @@ def sound_ends_in_silence(ctx):
         tail = heard[last:] if last is not None else []
         steps = [a[c] - b[c] for a, b in zip(tail, tail[1:], strict=False) for c in (0, 1)]
         ramp = sum(1 for x in tail[1:] if x != (0, 0))
-        good = "holding" in out and ramp > 100 and max(steps) <= level // 100 and min(steps) >= 0 and tail[-1] == (0, 0)
+        good = "holding" in out and ramp == 111 and all(a == b for a, b in tail) and max(steps) <= level // 100 and min(steps) >= 0 and tail[-1] == (0, 0)
         ok &= good
         seen.append(f"link {link}, {how}: {len(heard)} frames heard, {ramp} between the level and zero, the largest step "
                     f"{max(steps) if steps else 'none seen'} of {level}, the last frame {tail[-1] if tail else None}")
