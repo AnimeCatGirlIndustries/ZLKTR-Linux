@@ -71,8 +71,9 @@ pads by register offset and mux mode, never by name. `pads.py --check` holds the
 table. Where the stock table left a pad to the boot loader, the tree states the value read off
 the running unit, so the tree does not depend on which loader ran
 ([board values](kernel/notes/board-values.md)). Where the stock value or the unit's pull works
-against the board's own pull or the line's meaning, the tree sets the pull the board asks for,
-and `pads.py` lists each such pad (`FROM_BOARD`).
+against the board's own pull or the line's meaning, the tree sets the pull the board asks for;
+where a pad only receives on the audio links, its output driver is off. `pads.py` lists each such
+pad (`FROM_BOARD`).
 
 What the tree describes:
 
@@ -218,10 +219,12 @@ driver's input device, `xdj-xz power switch`.
 
 **Power-off.** The driver registers a power-off handler. From the prepare step on, every
 transfer to the power controller carries the last frame: all zeros except byte 109 = 1 and
-byte 111 = 0x53, then its check. The step then waits 3 s for the supply to go. The power
-controller obeys that frame whatever its switch says. If the supply is still there after the
-wait, the driver logs `power-off: the supply is still on after 3000 ms: the power controller has not
-taken the last frame; it is still being sent` and stays there, the last frame still going out.
+byte 111 = 0x53, then its check. The power controller obeys that frame whatever its switch
+says: the mute closes 8 ms after it and the supply goes 318 ms after it. Once a transfer that
+carried it has come back good, and 10 ms more, the mixer and the jogs are asked to stand by and
+waited for, at most 200 ms. A frame not taken in 3 s is said, and nobody else is asked until it
+is; a supply still there 3 s after the answers is said too. The last frame goes on being sent in
+both. The order and its reasons are in [the mculink spec](mculink/spec/README.md#behaviour).
 
 With debugfs (all three variants enable it today), the driver also keeps each link's first 16,384
 transfers from binding in `/sys/kernel/debug/mculink/<label>.first`, to show how a

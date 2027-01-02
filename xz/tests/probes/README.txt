@@ -12,7 +12,7 @@ silence DEVICE SECONDS [PERIOD_FRAMES] [TONE_HZ [DBFS]]
 outputs 0|1|state [HOLD_SECONDS]
     The link driver's mute call on /dev/mcu-erp: 1 up (stock's settled frame), 0 down (the unheld
     frame), state = the request's state, bits 0 to 3: asked, sent, the mute open, a warm start. The request
-    lasts only while the tool holds the node: at its exit the unheld frame goes out again, so give
+    lasts only while the tool holds the node: at its exit it is taken back, the lights staying, so give
     HOLD_SECONDS. /dev/mcu-erp must be free: the deck program held.
 
 pace-run.sh OUT SECONDS LABEL=PERIOD_US ...

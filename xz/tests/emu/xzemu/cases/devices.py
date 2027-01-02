@@ -856,15 +856,16 @@ def sound_playback(ctx):
 def sound_ends_in_silence(ctx):
     """A program that stops writing while it plays ends in a ramp and not in a step: with the
     deck's two periods of 128 frames, silence asked for over the whole buffer and a stop one
-    period past it, a steady level held on each link, the program killed or only stopped. At the
-    far end every frame is the level until the last one written, then each is a little lower than
-    the one before, down to zero, and only zeros after."""
+    period past it, a steady level held on each link, up on the left and down on the right, the
+    program killed or only stopped. At the far end every frame is the level until the last one
+    written, then each is a little nearer to zero than the one before, to zero itself, and only
+    zeros after."""
     level, seen, ok = 0x400000, [], True
     for link, how in ((0, "KILL"), (1, "KILL"), (0, "STOP")):
         recs, out = sound_capture(ctx, f"xzt level /dev/snd/pcmC0D{link}p {level} ramp > /tmp/hold & p=$!; "
                                        f"for i in $(seq 100); do grep -q holding /tmp/hold && break; sleep 0.05; done; "
                                        f"cat /tmp/hold; kill -{how} $p; sleep 0.3; kill -9 $p; wait $p")
-        heard = [(r[4], r[5]) for r in recs if r[1] == SENT and r[2] == link]
+        heard = [(r[4], -r[5] & 0xFFFFFF) for r in recs if r[1] == SENT and r[2] == link]  # both as heights
         last = max((i for i, x in enumerate(heard) if x == (level, level)), default=None)
         tail = heard[last:] if last is not None else []
         steps = [a[c] - b[c] for a, b in zip(tail, tail[1:], strict=False) for c in (0, 1)]

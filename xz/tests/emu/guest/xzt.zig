@@ -133,7 +133,7 @@
 //!                                         channels, 44,100 Hz): "start NS" (the first frame,
 //!                                         on the kernel's clock), "floor P", "at NS peak P
 //!                                         frame F" for each block well above the floor
-//!   xzt level DEV LEVEL plain|ramp        play LEVEL on both channels until killed, as the
+//!   xzt level DEV LEVEL plain|ramp        play LEVEL left and -LEVEL right until killed, as the
 //!                                         deck's streams are: two periods of 128 frames;
 //!                                         ramp: silence asked for over the whole buffer and a
 //!                                         stop one period past it. "holding" once it plays
@@ -1055,7 +1055,8 @@ fn level(dev: [*:0]const u8, at: i32, ramp: bool) u8 {
         if (C.ioctl(fd, PCM_SW_PARAMS, &sw) < 0) return fail("sw_params {s}", .{errName(errno())});
     }
     if (C.ioctl(fd, PCM_PREPARE, @as(usize, 0)) < 0) return fail("prepare {s}", .{errName(errno())});
-    const buf: [period * 2]i32 = @splat(at & 0xffffff);
+    var buf: [period * 2]i32 = undefined;
+    for (&buf, 0..) |*v, i| v.* = (if (i % 2 == 0) at else -at) & 0xffffff;
     var n: u32 = 0;
     while (true) : (n +|= 1) {
         var x: [12]u8 = @splat(0);

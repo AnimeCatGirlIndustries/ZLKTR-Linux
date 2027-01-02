@@ -284,6 +284,7 @@ cases and every `link` case but `link.nodes` wait out before they begin). They a
 | `link.changes-only`, after not answering | a reply is delivered once after the device was not answering | the same |
 | `link.spidev`, the line | a gated line asserts while bytes wait | the line is the model's own: ready whenever it is not processing a frame |
 | a reply whose check fails | counted as `bad-check` and not delivered | every model's reply passes its check (`power.switch-level` says the same of `unknown`) |
+| `power.off`, the last frame not taken | the mixer and the jogs are not asked, it is said after 3 s, and the frame goes on | the power controller's model takes it with the first transfer. That a failed or slipped transfer is not "taken" is the host test's; the wait on it, in `dev.c`, is checked by no case |
 
 Not the kernel's, and left with zlktr-xz: what the supervisor and the deck program do (start and
 stop, the heartbeat as the program runs it, the stick's configuration, identity, the screen's

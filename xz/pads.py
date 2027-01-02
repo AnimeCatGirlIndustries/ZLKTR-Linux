@@ -42,8 +42,8 @@ FROM_UNIT = {
 # Pads whose pull or drive the tree sets to agree with the board, where the stock table's value
 # or the unit's register works against it: xz/docs/kernel/notes/board-values.md
 # (pads.pulls_from_board, pads.audio_inputs) and the tree's comment at each. Pad control: PKE bit 12, PUE bit 13, PUS bits 15:14 (00 100k
-# down, 10 100k up), DSE bits 5:3 (0 no output driver); only the pull, or the drive, differs
-# from the value it replaces.
+# down, 10 100k up); DSE bits 5:3 (0 no output driver). Only the pull, or the drive, differs from
+# the value it replaces.
 # By stock array.
 FROM_BOARD = {
     "mx6q_xdj_pads_rev8": {
