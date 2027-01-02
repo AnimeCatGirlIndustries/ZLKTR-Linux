@@ -2782,12 +2782,32 @@ static void pcm_release_private(struct snd_pcm_substream *substream)
 		snd_pcm_unlink(substream);
 }
 
+/*
+ * A stream closed while it plays, its program gone without stopping it: with a ramp to silence
+ * behind what was written (runtime->silence_ramp) and a stop past it, let it run to that stop
+ * instead of cutting it at the sample it is at. Bounded: a stopped clock gives no end.
+ */
+static void snd_pcm_wait_ramp(struct snd_pcm_substream *substream)
+{
+	struct snd_pcm_runtime *runtime = substream->runtime;
+	u64 ms;
+
+	if (!runtime->silence_ramp || runtime->silence_size < runtime->boundary ||
+	    runtime->stop_threshold >= runtime->boundary || !runtime->rate ||
+	    READ_ONCE(runtime->state) != SNDRV_PCM_STATE_RUNNING)
+		return;
+	ms = div_u64(2000ULL * runtime->stop_threshold, runtime->rate) + 1;
+	wait_event_timeout(runtime->sleep, READ_ONCE(runtime->state) != SNDRV_PCM_STATE_RUNNING,
+			   msecs_to_jiffies(min_t(u64, ms, MSEC_PER_SEC)));
+}
+
 void snd_pcm_release_substream(struct snd_pcm_substream *substream)
 {
 	substream->ref_count--;
 	if (substream->ref_count > 0)
 		return;
 
+	snd_pcm_wait_ramp(substream);
 	snd_pcm_drop(substream);
 	if (substream->hw_opened) {
 		if (substream->runtime->state != SNDRV_PCM_STATE_OPEN)

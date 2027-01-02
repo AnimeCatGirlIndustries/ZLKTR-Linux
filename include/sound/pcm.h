@@ -403,6 +403,9 @@ struct snd_pcm_runtime {
 	/* internal data of auto-silencer */
 	snd_pcm_uframes_t silence_start; /* starting pointer to silence area */
 	snd_pcm_uframes_t silence_filled; /* already filled part of silence area */
+	snd_pcm_uframes_t silence_ramp;	/* frames from the last written one down to silence, set by
+					 * the driver of an S24_LE or S32_LE interleaved stream; no
+					 * more than a period; 0: none */
 
 	bool std_sync_id;		/* hardware synchronization - standard per card ID */
 

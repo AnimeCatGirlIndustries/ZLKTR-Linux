@@ -53,6 +53,46 @@ static inline void update_silence_vars(struct snd_pcm_runtime *runtime,
 }
 
 /*
+ * The silence filled from `start` on, where it follows what the application has written: its
+ * first runtime->silence_ramp frames go from the last written frame down to silence in even
+ * steps. An application that stops writing (killed, hung) then ends in them and not in a step.
+ * Filled behind the hardware's position, so played no sooner than a period on; an application
+ * that goes on writing writes over them.
+ */
+static void snd_pcm_silence_ramp(struct snd_pcm_runtime *runtime, snd_pcm_uframes_t start,
+				 snd_pcm_uframes_t frames)
+{
+	snd_pcm_uframes_t appl_ptr = READ_ONCE(runtime->control->appl_ptr);
+	snd_pcm_uframes_t done = start >= appl_ptr ? start - appl_ptr : start + runtime->boundary - appl_ptr;
+	snd_pcm_uframes_t ramp = runtime->silence_ramp, last, ofs, end, n;
+	__le32 *area = (__le32 *)runtime->dma_area;
+	unsigned int channels = runtime->channels, c;
+
+	/* nothing has been written yet, or the ramp is filled already */
+	if (!area || done >= ramp || (!appl_ptr && !runtime->status->hw_ptr))
+		return;
+	end = min(done + frames, ramp);
+	last = (appl_ptr ? appl_ptr : runtime->boundary) - 1;
+	last %= runtime->buffer_size;
+	for (c = 0; c < channels; c++) {
+		s32 from = le32_to_cpu(area[last * channels + c]);
+		s64 value, step;
+
+		if (runtime->format == SNDRV_PCM_FORMAT_S24_LE)
+			from = sign_extend32(from, 23);
+		/* in 1/65536ths: one division a channel, none a frame */
+		value = (s64)from * 65536;
+		step = div_s64(value, ramp);
+		value -= step * (s64)done;
+		for (n = done; n < end; n++) {
+			ofs = (appl_ptr + n) % runtime->buffer_size;
+			value -= step;
+			area[ofs * channels + c] = cpu_to_le32((s32)(value >> 16));
+		}
+	}
+}
+
+/*
  * fill ring buffer with silence
  * runtime->silence_start: starting pointer to silence area
  * runtime->silence_filled: size filled with silence
@@ -64,7 +104,7 @@ static inline void update_silence_vars(struct snd_pcm_runtime *runtime,
 void snd_pcm_playback_silence(struct snd_pcm_substream *substream, snd_pcm_uframes_t new_hw_ptr)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	snd_pcm_uframes_t frames, ofs, transfer;
+	snd_pcm_uframes_t frames, ofs, transfer, start, filled;
 	int err;
 
 	if (runtime->silence_size < runtime->boundary) {
@@ -122,7 +162,11 @@ void snd_pcm_playback_silence(struct snd_pcm_substream *substream, snd_pcm_ufram
 		return;
 	if (frames == 0)
 		return;
-	ofs = (runtime->silence_start + runtime->silence_filled) % runtime->buffer_size;
+	start = runtime->silence_start + runtime->silence_filled;
+	if (start >= runtime->boundary)
+		start -= runtime->boundary;
+	filled = frames;
+	ofs = start % runtime->buffer_size;
 	do {
 		transfer = ofs + frames > runtime->buffer_size ? runtime->buffer_size - ofs : frames;
 		err = fill_silence_frames(substream, ofs, transfer);
@@ -131,6 +175,8 @@ void snd_pcm_playback_silence(struct snd_pcm_substream *substream, snd_pcm_ufram
 		frames -= transfer;
 		ofs = 0;
 	} while (frames > 0);
+	if (runtime->silence_ramp && runtime->silence_size >= runtime->boundary)
+		snd_pcm_silence_ramp(runtime, start, filled);
 	snd_pcm_dma_buffer_sync(substream, SNDRV_DMA_SYNC_DEVICE);
 }
 
