@@ -229,6 +229,8 @@ static int imx_drm_bind(struct device *dev)
 	drm->mode_config.funcs = &imx_drm_mode_config_funcs;
 	drm->mode_config.helper_private = &imx_drm_mode_config_helpers;
 	drm->mode_config.normalize_zpos = true;
+	/* the picture and the backlight stay between one program and the next */
+	drm->mode_config.keep_fb_on_close = true;
 
 	ret = drmm_mode_config_init(drm);
 	if (ret)
