@@ -145,7 +145,7 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | Case | Property |
 |---|---|
 | `drivers.release` | without booting: every device the deck's tree enables has a driver in the release variant, or is listed with why (the variant's `drivers.json`, which `xz/drivers.py` writes at the build) |
-| `config.variants` | without booting: every variant's configuration has what every consumer relies on (`IO_URING`, `SIGNALFD`, no `MODULES`, no `ATAGS`, `PANIC_TIMEOUT=10`, `WATCHDOG_HANDLE_BOOT_ENABLED`) |
+| `config.variants` | without booting: every variant's configuration has what every consumer relies on (`IO_URING`, `SIGNALFD`, no `MODULES`, no `ATAGS`, `PANIC_TIMEOUT=10`, `WATCHDOG_HANDLE_BOOT_ENABLED`, `KEXEC`, `SYSCON_REBOOT_MODE`, `TOUCHSCREEN_TSC2007`) |
 | `boot.cmdline` | the machine starts on the emulator tree's own `/chosen/bootargs`, with no word from anywhere else; `/proc/cmdline` equals it |
 | `boot.tree` | the running tree's compatible and model are the emulator tree's |
 | `boot.log-clean` | no kernel line at warning level or above, except those listed with why (`kernel.log-warnings`); listed: the bad block the cases' image marks |
@@ -185,10 +185,10 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | `power.node-closed` | when the last file open for writing on the node is closed, by a stop or by a program killed, the frame stands as it was with the mute's release no longer requested: every light as the program left it |
 | `power.mute-open` | from a cold start (the switch off and on again: the controller cuts the supply and starts the machine, a power-on reset, its 10 s timer anew) the mute state reads the mute closed and no warm start, and GPR10 (`xp 0x020d8044`) the driver's cold mark (bit 0) without bit 1; the waiting mute call with 2 (`xzt mute ... up-open`) returns with bit 2, never before the controller's mute line went high (the rise by the controller's own record on the machine's clock, `mute-changes`; the call's return placed on that clock through the guest's `/proc/uptime` read between two marks of it) and not more than 3.0 s after it; the line's last change is high; GPR10 then has bit 1 too. The bound is set from the estimate, not yet measured: the driver places the release of the resets at its own clock's zero (later than the machine's start) and a request standing at the timer's end 0.24 s after it, which the model does not wait |
 | `power.mute-warm` | after the mute opened, a warm restart (`reboot -f`): the first mute state read after it, before anything is asked, has bit 3 (a warm start) and bit 2 (the mute open); the line stays high with no change; the waiting call with 2 returns at once; GPR10 keeps both bits |
-| `restart.modes` | a restart with each of the restart words leaves its bits in SRC_GPR10 (`xp 0x020d8044`) and the link driver's two beside them as they were; a word that is no mode leaves what stood; a restart with none is `normal`. Every variant's tree has the same words |
+| `restart.modes` | a restart with each of the restart words leaves its bits in SRC_GPR10 (`xp 0x020d8044`) and the link driver's two beside them set, the mute opened first; a word that is no mode leaves what stood; a restart with none is `normal`. Every variant's tree has the same words |
 | `kexec.round` | utility, recovery, utility, recovery, release, recovery, each started by the one before with no reset between, each with the test root from a stick; in each a UBIFS volume the one before wrote and left mounted reads back whole and takes more, the display flips, and the touch controller, the power controller's and the mixer's links, the restart words and (not in recovery) the sound card are there; no WARNING, BUG or Oops |
 | `power.off-switch-on` | a power-off with the switch on is a power-off all the same, and the mute, open before, closes first: the last frame goes to the power controller; then the mixer's far end hears the standby request on the frame a program last wrote, accepts it and becomes prepared by itself, and both jogs stand by (`display-dark`, `lights` 0, `backlight` 0, `ring` off); the supply goes. The order by the driver's lines on the console and by the far ends read together (never the mixer prepared, which puts the DSP in reset, or a jog standing by with the mute open); no restart, no panic |
-| `power.off` | a power-off with the switch off and no program having written the mixer or a jog since the start, as in recovery: the mute, open before, closes, those three are sent no frame they accept, and the machine shuts down |
+| `power.off` | a power-off with the switch off and no program having written the mixer or a jog since the start, as in recovery: the mute, open before, closes with the last frame, those three are sent no frame they accept, and the machine shuts down |
 
 ### NAND
 
@@ -244,11 +244,11 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | `display.flip-taken` | a flip's event does not come before the IPU takes the flip's buffer: the channel's buffer-ready bits, read from the IPU's registers through `/dev/mem` after the event, are never seen set more than a quarter of a frame after it (the IPU takes a buffer 0.48 ms after the frame's end). 20 flips at rest, and 20 asked just after a frame's end whose interrupt thread has not yet run: every processor it may run on is kept busy above it until after the flip, and the flip is a commit made in the case's own thread. A held flip the case came to ask too late made no race and is void; most must make it |
 | `display.flip-starved` | the same with the interrupt thread kept from running across two frames' ends, the flip asked after the second: 10 flips |
 | `display.flip-idle` | the first flip after the display's interrupt was off: 10 flips, each after 400 ms of nothing with DRM's vblank-off delay at 50 ms for the case. A frame's end from that time is not taken for one that followed the flip |
-| `display.kept` | what a program showed stays when it ends, by a kill and by itself, until the next one's first frame: the controller, its resets, the frames, the picture, the backlight's PWM and enable line read all through the second after each end and again once the next program has the display; a level other than the default is kept; the memory of the pictures before is free again |
+| `display.kept` | what a program showed stays when it ends, by a kill and by itself, until the next one's first frame: the controller, its resets, the frames, the picture, the backlight's PWM and enable line read all through the second after each end and while the next program takes the display; a level other than the default is kept; the memory of the pictures before is free again |
 | `backlight.levels` | the backlight's levels rise with the light, the PWM's duty falling: with the display on the default level is a duty of 64 % (stock's setting 3), the top level a duty of nothing, stock's dimmest one of 96 %, the period the one chosen with a level for each count of it, each sample what the driver makes of the level; level 0 is the PWM off and the enable line low; turned on from off, the panel lit after its `backlight-after-frames` whole frames, the trim first and the enable straight after |
 | `touch.reports` | a touch set on the model reports X, Y and pressure as set |
 | `touch.release` | a release reports BTN_TOUCH 0 with pressure 0, after at most one report from the reading it fell inside: xz-emu's touch changes at once, so that reading's four conversions straddle it and its pressure is anything up to the full (seen 3300 and 1944) |
-| `touch.recovery` | the recovery kernel has what the maintenance program is used by: a touch reports its place, the mixer's node delivers its replies; the audio links' eight pads are inputs |
+| `touch.recovery` | the recovery kernel has what the maintenance program is used by: a touch reports its place, the mixer's node delivers its replies; the audio links' eight pads are inputs, the six that only receive with no drive, which a reset alone would not give |
 | `leds.panel` | every LED the tree names exists, starts off, and drives its line high when lit |
 | `sound.card` | the deck's card binds with its two links |
 | `sound.playback` | a stream played reaches the link's far end, on each link |
@@ -295,8 +295,8 @@ stop, the heartbeat as the program runs it, the stick's configuration, identity,
 content, lanes, timing of the program's own threads). Display hand-over from the loader is
 uboot's case, through its own route.
 
-One case starts a kernel by kexec from a running one, `kexec.recovery-stick`, and it asks only for the
-stick. Every other starts its kernel on a fresh machine, or after a reset, so what the kernel
+Two cases start a kernel by kexec from a running one: `kexec.recovery-stick`, which asks for the
+stick, and `kexec.round`. Every other starts its kernel on a fresh machine, or after a reset, so what the kernel
 before left running does not show in it. The fault
 of that kind seen so far, packets written into the next kernel's memory, is held from the other side, by
 `net.fec-stopped`, and the sound's DMA by `sound.dma-stopped`; the emulator shows the first too, when a system that runs there loads a kernel.

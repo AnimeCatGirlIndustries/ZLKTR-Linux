@@ -361,7 +361,7 @@ def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_
     for file, wanted in {
             "drivers/gpu/drm/etnaviv/etnaviv_sched.c": {"display", "backlight", "pd"}, "drivers/gpu/drm/imx/ipuv3/ipuv3-crtc.c": {"display", "backlight", "pd"},
             "drivers/dma/imx-sdma.c": {"sound", "link", "nand"}, "drivers/spi/spi-imx.c": {"link", "power"},
-            "drivers/power/reset/reboot-mode.c": {"wdt", "panic", "power", "ramoops"}, "drivers/usb/core/hub.c": {"usb", "kexec"},
+            "drivers/power/reset/reboot-mode.c": {"wdt", "panic", "power", "ramoops", "restart"}, "drivers/usb/core/hub.c": {"usb", "kexec"},
             "drivers/video/backlight/pwm_bl.c": {"backlight"}, "sound/soc/codecs/d810.c": {"sound", "usb"},
             "drivers/gpio/gpiolib.c": {"pads", "gpio", "link", "leds", "backlight", "touch", "power"},
             "drivers/pinctrl/core.c": {"pads", "gpio", "link", "leds", "backlight", "touch", "power"},
@@ -369,8 +369,8 @@ def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_
         assert groups(file) == wanted, file
     assert "power.switch-key" in changed.cases(["drivers/input/evdev.c"])[0] and "power.mute-warm" in changed.cases(["drivers/watchdog/imx2_wdt.c"])[0]
     # what the cases cannot show is said beside what they are run for
-    for file in ("drivers/power/reset/syscon-poweroff.c", "drivers/power/reset/reboot-mode.c", "drivers/power/reset/syscon-reboot-mode.c"):
-        assert any(line.startswith(f"{file}: NOT COVERED by any case: ") for line in changed.cases([file])[1]), file
+    file = "drivers/power/reset/syscon-poweroff.c"
+    assert any(line.startswith(f"{file}: NOT COVERED by any case: ") for line in changed.cases([file])[1])
     assert not any("NOT COVERED" in line for line in changed.cases(["drivers/spi/spi-imx.c"])[1])
     # a name in a row that no case has would choose nothing in silence
     for prefix, row in changed.ROWS + (("every driver", changed.EVERY_DRIVER),):
@@ -391,7 +391,7 @@ def test_a_change_runs_the_cases_of_its_files_and_every_case_where_no_row_names_
         assert names == list(CASES), file
         assert any(file in line and "every case" in line for line in why), why
     # a file of cases: its own, and those of the files that use its helpers
-    assert groups("xz/tests/emu/xzemu/cases/resets.py") == {"wdt", "panic", "power", "nand", "ramoops", "net", "sound", "kexec"}
+    assert groups("xz/tests/emu/xzemu/cases/resets.py") == {"wdt", "panic", "power", "nand", "ramoops", "net", "sound", "kexec", "restart", "touch"}
     links, _ = changed.cases(["xz/tests/emu/xzemu/cases/links.py"])
     assert {n for n in CASES if CASES[n].fn.__module__.endswith((".links", ".power", ".resets"))} <= set(links)
     # one that takes a helper inside its own function too

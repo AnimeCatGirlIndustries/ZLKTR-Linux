@@ -270,9 +270,10 @@ def usb_stick_recovery(ctx):
 def touch_recovery(ctx):
     """Recovery has what the maintenance program is used by: a touch reports its place, and the
     mixer's node delivers its replies (the encoder, its push, MENU and BACK are in them). The
-    audio links' pads, which no driver has there, are inputs."""
+    audio links' pads, which no driver has there, are inputs, and as the tree puts them: a reset
+    leaves them inputs too, but with the drive that the tree takes off the six that only receive."""
     from .links import read
-    from .resets import SOUND_PADS
+    from .resets import SOUND_PADS, drives
     m = ctx.m
     node = touch_node(ctx)
     x, y = 1234, 2345
@@ -283,10 +284,11 @@ def touch_recovery(ctx):
         m.qmp.set("/machine/tsc2007", "touch", "up")
     place = {code: v for t, code, v in reversed(got) if t == EV_ABS}
     frames = [r for r in read(ctx, "mixer", 1, 3000, frames=True) if r[0] == "frame"]
-    pads = [m.qmp.word(at) & 7 for at in SOUND_PADS]
-    ok = (EV_KEY, BTN_TOUCH, 1) in got and place.get(ABS_X) == x and place.get(ABS_Y) == y and len(frames) == 1 and pads == [5] * 8
+    pads, driven = [m.qmp.word(at) & 7 for at in SOUND_PADS], drives(m)
+    ok = ((EV_KEY, BTN_TOUCH, 1) in got and place.get(ABS_X) == x and place.get(ABS_Y) == y and len(frames) == 1
+          and pads == [5] * 8 and not any(driven))
     return ok, (f"the touch at {node or 'no node'}: X {place.get(ABS_X)}, Y {place.get(ABS_Y)} (set {x} {y}); the mixer's replies read {len(frames)}, "
-                f"{frames[0][2] if frames else 0} bytes; the audio pads' functions {pads}")
+                f"{frames[0][2] if frames else 0} bytes; the audio pads' functions {pads}, the drive of those that only receive {driven}")
 
 
 @case("usb.midi-host")
@@ -642,7 +644,7 @@ def display_kept(ctx):
     """What a program showed stays when the program ends, by a kill and by its own exit, until
     the next one's first frame: the display controller is not switched off, reset or given a mode
     again, its frames go on, the picture is the one left, and the backlight's PWM and enable line
-    do not move; the next program's first commit, the same mode, is a page flip. Three programs,
+    do not move, nor while the next program takes the display with the same mode. Three programs,
     each on the screen the one before left; the memory of a picture that left the screen is free
     again."""
     m = ctx.m
@@ -665,12 +667,23 @@ def display_kept(ctx):
     def free():
         return int(m.out("sed -n 's/^CmaFree: *\\([0-9]*\\) kB/\\1/p' /proc/meminfo"))
 
-    gone, held, left = [], [], []
-    bg = Asking(ctx, f"xzt drm {card} asked 0")
-    bg.asked()
+    def start():
+        """The next program, until it has the display; the display and the light read all the way."""
+        before = m.qmp.get("/machine", "asked")
+        program, reads = Asking(ctx, f"xzt drm {card} asked 0"), 0
+        while program.t.is_alive() and m.qmp.get("/machine", "asked") == before:
+            if gone is not None and (now := seen()) != stood:
+                gone.append(("as the next program took the display", now))
+                break
+            reads += 1
+        program.asked()
+        return program, reads
+
+    gone, stood, held, left, taken = None, None, [], [], []
+    bg, _ = start()
     m.out(f"echo {level} > {bl}")
     m.passes(0.2)
-    stood, picture = seen(), shown()
+    stood, picture, gone = seen(), shown(), []
     try:
         for how in ("killed", "ended by itself", "killed"):
             if how == "killed":
@@ -685,8 +698,8 @@ def display_kept(ctx):
                     break
             held.append(m.qmp.get("/machine/ipu1", "count-frames") - frames)
             left.append(shown() == picture)
-            bg = Asking(ctx, f"xzt drm {card} asked 0")
-            bg.asked()
+            bg, reads = start()
+            taken.append(reads)
             if (now := seen()) != stood:
                 gone.append((f"the next program after one {how}", now))
             held.append(free())
@@ -697,7 +710,7 @@ def display_kept(ctx):
     ok = stood[0] and stood[5] and not gone and all(left) and min(frames) > 30 and len(set(memory)) == 1
     return ok, (f"the display and the backlight before, {', '.join(ipu)}, PWM on, sample, period, enable: {stood}; "
                 + (f"CHANGED: {gone}; " if gone else "the same after each end and each next program; ")
-                + f"the picture left the same {left}; frames in the second after each end {frames}; display memory free with each next program {memory} kB")
+                + f"read {taken} times while the next took it; the picture left the same {left}; frames in the second after each end {frames}; display memory free with each next program {memory} kB")
 
 
 @case("display.vblank")

@@ -65,12 +65,15 @@ def watch_power_off(m, frames, seconds):
     return early, sent, status, supply, jogs
 
 
+LAST_FRAME_LINES = ("power-off: the last frame is going to the power controller", "power-off: the mute is closed")
+
+
 def said_in_order(text):
     """The driver's lines: the last frame goes, then the mute is closed, then the mixer and both
     jogs are prepared for standby."""
-    lines = ["power-off: the last frame is going to the power controller", "power-off: the mute is closed"]
+    lines = LAST_FRAME_LINES
     after = [f"the {label} is prepared for standby" for label in ("mixer",) + JOGS]
-    return all(x in text for x in lines + after) and text.index(lines[0]) < text.index(lines[1]) < min(text.index(x) for x in after)
+    return all(x in text for x in (*lines, *after)) and text.index(lines[0]) < text.index(lines[1]) < min(text.index(x) for x in after)
 
 
 def mute_open(ctx):
@@ -193,7 +196,7 @@ RESTARTS = {"normal": 0x4, "maintenance": 0x8, "update": 0xC, "failed": 0x10,
 def restart_modes(ctx):
     """A restart with a word leaves the loader what the word says, in the bits of SRC_GPR10 that
     only a power-on clears, whatever the restart before it left, and the link driver's two bits
-    beside them as they were; a word that is no mode leaves what stood, and a restart with no word
+    beside them set as they were (the mute opened first, so that both are); a word that is no mode leaves what stood, and a restart with no word
     what `normal` does. Every variant's tree has the same words."""
     from .power import GPR10
     m = ctx.m
@@ -201,17 +204,17 @@ def restart_modes(ctx):
     words = {v: {name[5:]: tree.cells(p, name)[0] for name in p if name.startswith("mode-")} for v, p in trees.items()}
     same = all(w == RESTARTS for w in words.values()) and all(
         tree.cells(p, "offset") == [GPR10 - 0x020D8000] and tree.cells(p, "mask") == [RESTART_BITS] for p in trees.values())
-    got, beside = {}, True
+    got, beside = {}, mute_open(ctx) and m.qmp.word(GPR10) & 3 == 3
     asked = [*RESTARTS, "no-such-mode", ""]
     want = [*RESTARTS.values(), RESTARTS["secondary-update"], RESTARTS["normal"]]
     for word in asked:
-        was, resets = m.qmp.word(GPR10), m.resets()
+        resets = m.resets()
         detached(ctx, f"xzt restart {word}" if word else "reboot -f")
         if m.wait_reset(resets) is None or not back(ctx):
             return False, f"the restart {word!r} did not bring the machine back: {m.silence}"
         now = m.qmp.word(GPR10)
         got[word] = now & RESTART_BITS
-        beside &= (now ^ was) & 3 == 0
+        beside = beside and now & 3 == 3
     ok = same and list(got.values()) == want and beside
     return ok, (f"every variant's tree with the same words: {same}{'' if same else ' ' + str({v: sorted(w) for v, w in words.items()})}; left for the loader "
                 + ", ".join(f"{w or 'no word'} {v:#x}" for w, v in got.items()) + f"; the link driver's bits kept {beside}")
@@ -339,7 +342,7 @@ def kexec_round(ctx):
             at = len(m.console())
             start = Background(ctx, "xzt kexec start", 20)
             m.until(lambda at=at, start=start: "Booting Linux" in m.console()[at:] or not start.t.is_alive(), 30)
-            # the agent that answers is the next kernel's, not the one going down: its uptime is young
+            # the next kernel's first line comes after the last agent's end, so the agent that answers is its own
             if "Booting Linux" not in m.console()[at:] or not m.wait_agent():
                 said = f"{went[-1]} did not start {to}: {start.result if not start.t.is_alive() else m.silence}"
                 break
@@ -507,8 +510,10 @@ def power_off(ctx):
     seen = len(m.console())
     was = {label: m.far(label, "accepted")["accepted"] for label in ("mixer",) + JOGS}
     detached(ctx, "poweroff -f")
-    early, sent, status, supply, jogs = watch_power_off(m, frames, 20)
+    _, sent, status, _, _ = watch_power_off(m, frames, 20)
     text = m.console()[seen:]
+    lines = [text.find(x) for x in LAST_FRAME_LINES]
+    closed = -1 < lines[0] < lines[1] and not m.qmp.get("/machine/mcu-erp", "mute-line")
     unasked = {label: m.far(label, "accepted")["accepted"] for label in was} == was and not m.far("mixer", "prepared")["prepared"] \
         and "prepared for standby" not in text and "did not answer" not in text
     stayed = "the supply is still on" in text
@@ -516,8 +521,8 @@ def power_off(ctx):
     up = m.reboot()
     if up:
         at_rest(ctx)
-    ok = opened and status == "shutdown" and sent > 0 and not stayed and unasked and up
-    return ok, (f"the machine {status}; last frames sent {sent}; the mute open before {opened}; the mixer and the jogs sent no frame they accept: "
+    ok = opened and status == "shutdown" and sent > 0 and closed and not stayed and unasked and up
+    return ok, (f"the machine {status}; last frames sent {sent}; the mute open before {opened}, closed by the last frame {closed}; the mixer and the jogs sent no frame they accept: "
                 f"{unasked}; 'still on' said: {stayed}; "
                 f"switched on and started again: {up}")
 

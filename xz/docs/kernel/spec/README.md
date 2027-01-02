@@ -225,8 +225,8 @@ driver or a table entry that is no longer needed; `--json` writes the report the
 as `drivers.json` for each variant.
 
 It proves a driver is present, not that it binds; binding is what the emulator check's
-`bound` case shows on the utility kernel. It exists because the release kernel cannot be
-booted before the unit.
+`bound` case shows on the utility kernel. It exists because the release kernel is booted before
+the unit by one case alone (`kexec.round`), which looks at few of its devices.
 
 ### Packages
 
@@ -252,8 +252,10 @@ A program says how the deck is to come back by restarting with a word (`reboot(2
 `LINUX_REBOOT_CMD_RESTART2`). Every variant's tree has the SRC as a syscon with the standard
 `syscon-reboot-mode` child, which writes the word's bits into `SRC_GPR10` (offset 0x44, mask
 0x4000001c) before any device is shut down. A warm reset keeps the register and only a power-on
-clears it; no flash is written. The loader reads the bits, clears them and chooses its picture, the
-kernel it starts and the words it adds to the command line.
+clears it; no flash is written. The loader is to read the bits, clear them and choose by them its
+picture, the kernel it starts and the words it adds to the command line. The one on the unit does this
+for bit 30 alone: with it `maintenance`, `update` and `failed` start the deck as always, and their
+bits stand.
 
 | Word | Bits 4:2 | Bit 30 | Asks for |
 |---|---|---|---|
@@ -266,9 +268,9 @@ kernel it starts and the words it adds to the command line.
 
 A word that is none of these writes nothing, so what stood before stands. The words a kernel
 knows are listed in `/sys/class/reboot-mode/syscon-reboot-mode/reboot_modes`. Bits 0 and 1 are the link
-driver's ([mculink](../../mculink/spec/README.md)) and outside the mask. A panic's restart and the
-watchdog's write nothing either: the register holds what the restart before them left, less what the
-loader cleared. The case `restart.modes` reads the register after each word; that the loader takes it
+driver's ([mculink](../../mculink/spec/README.md)) and outside the mask. A panic's restart, the
+watchdog's and a kexec write nothing either: the register holds what the restart before them left, less what the
+loader cleared. The case `restart.modes` reads the register after each restart; that the loader takes it
 is xz-uboot's to show, and a warm restart into the second copy on the unit zlktr-services' and
 xz-uboot's (`xs bootloader`, xz-uboot's `docs/secondary-trial.md`).
 
@@ -408,19 +410,19 @@ and the earliest boot.
 ### Between programs
 
 The kernel holds the picture, the display controller, the backlight's power and its level across the
-end of any program, by a stop, a crash or a kill. Nothing is written at the end: the closed file
+end of any program, by its closing the display, a crash or a kill. Nothing is written at the end: the closed file
 gives up its framebuffers, the plane still holds the one it shows, and the controller goes on reading
 that memory. A program does nothing for it, and the kernel draws nothing: the last picture stands.
 
 | | |
 |---|---|
-| The next program's first commit | a page flip, with no mode set, if it asks for the same mode, pixel format and line length (the deck's: 800 x 480, XRGB8888, 3200 bytes); `ALLOW_MODESET` may be given and changes nothing. Another format, size or line length is a mode set, and the display goes off and on |
+| The next program's first commit | a page flip, with no mode set, if it asks for the same mode, pixel format and line length (the deck's: 800 x 480, XRGB8888, 3200 bytes); `ALLOW_MODESET` may be given and changes nothing (by reading: the case uses the older call, SETCRTC). Another format, size or line length is a mode set, and the display goes off and on (by reading) |
 | The memory | the picture left on the screen, 1.5 MB, until that commit takes it off |
-| Every plane | stays, not the first alone: a program that takes the display switches off a plane it does not use |
+| Every plane | stays, not the first alone: a program that takes the display switches off a plane it does not use (by reading) |
 | The light | as the program left it, a level half way through a rise included |
 | A program killed with a flip waiting for the graphics core | the flip goes through with the drawing cancelled, so the picture left can be the buffer's one before, whole and some frames old. By reading |
 | A flip whose frame's end never comes | does not hold the program's end, for the close makes no commit. The next commit waits for it, and so does the kernel's shutdown, 10 s for each object. By reading: no case loses one |
-| To switch the display off | a commit that says so, or the backlight's own files |
+| To switch the display off | a commit that says so; or removing the framebuffer on the screen (`RMFB`), which a program therefore must not do at its stop. The light alone: the backlight's own files |
 | A restart, a power-off, a kexec | switch the display off, at the kernel's shutdown: the picture's memory is the ending kernel's |
 
 The case `display.kept` reads the controller, the picture, the light and the memory over a kill, a
@@ -584,8 +586,9 @@ The fully pre-emptible kernel costs 4 KB over the pre-emptible one.
 | the archived deck project's archived `unit_capture/registers/compare_dts.py`, with the registers read off a unit (to come here: `kernel.register-reader`) | the built tree's mux mode, input select and pad value equal the unit's on all 189 pins of enabled devices; none is left alone |
 | On the unit, by probes run from RAM | SDMA on its ROM scripts (the SDMA and SPI changes): no warning or error line; SDMA holds transmit and receive for each SSI and no ECSPI holds a channel; both DSP links take silence, alone and together from two real-time threads, with no underrun and one SDMA interrupt a period. Every enabled device has its driver, with no deferred device. The log is not free of lines at warning level or above, as an earlier reading with a `dmesg` option this busybox lacks had it: twelve were read on key `a897c633fe69` (`kernel.log-warnings`). With the tree's policy words, core 3 is isolated and without a tick and every device interrupt is on cores 0 and 1. The twelve key LEDs are the keys the tree names. The touch controller reports raw X, Y and pressure 0 to 4095, X running right to left and Y top to bottom, about every 7 ms while touched, matching the stock program's reads. The TUSB4020B driver releases the USB-A hub at start, and the hub and a stick behind it appear with nothing run. The vblank change: the flip event's sequence rises by one a flip, and a refresh is 16.24 ms with the LVDS clock from the video PLL |
 
-Not covered anywhere: the release kernel (it is built, and nothing boots it: the emulator
-needs the utility fragment's stand-ins).
+The release kernel is booted by one case, `kexec.round`, which starts it from recovery and looks at
+its flash volume, display, touch, links and sound card. Every other property above is shown on the
+utility or the recovery kernel.
 
 ## Decisions
 
