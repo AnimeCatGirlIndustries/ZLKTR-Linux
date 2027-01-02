@@ -612,7 +612,7 @@ static int mculink_release(struct inode *inode, struct file *file)
 		 * The last writer has gone, by a stop or by a death: each link goes on with the
 		 * frame last written, so that nothing steps while the outputs are open; the power
 		 * controller's with the mute's release no longer requested, so that a program that
-		 * died before the mute opened leaves no outputs asked up.
+		 * died before the controller took the request leaves no outputs asked up.
 		 */
 		if ((file->f_mode & FMODE_WRITE) && !--d->writers && d->live) {
 			mculink_link_released(d->index, ktime_get_ns());

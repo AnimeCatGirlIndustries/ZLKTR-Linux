@@ -540,8 +540,9 @@ pub const Link = struct {
     /// reply), and whether the kernel is powering off (the last frame is what is sent).
     switch_on: ?bool = null,
     powering_off: bool = false,
-    /// The transfer on the bus carries the last frame.
+    /// The transfer on the bus carries the last frame; it was taken, and that was said.
     carrying_last: bool = false,
+    last_taken: bool = false,
     /// The power controller: the fields its frame is composed from (`setErp`).
     /// `lights_set`: the program has set a state of its own since it opened the node, so the
     /// mute call leaves the lights alone.
@@ -692,7 +693,7 @@ pub const Link = struct {
                     l.stalls += 1;
                     l.stalled = true;
                 }
-                if (l.realign != 0 and !l.powering_off) {
+                if (l.realign != 0) {
                     const k = l.realign;
                     l.realign = 0;
                     return .{ .realign = k };
@@ -742,8 +743,9 @@ pub const Link = struct {
         /// The power controller took the mute's release with this transfer's frame: it opens
         /// `mute_release_ns` later whatever follows, a warm restart included.
         mute_taken: bool = false,
-        /// The power controller took the last frame with this transfer: it closes the mute 8 ms
-        /// later and cuts the supply 318 ms later, whatever follows.
+        /// The power controller took the last frame with this transfer, the first to carry it
+        /// there: it closes the mute 8 ms later and cuts the supply 318 ms later, whatever
+        /// follows.
         last_taken: bool = false,
     };
 
@@ -790,7 +792,8 @@ pub const Link = struct {
         }
         l.slip = 0;
         l.slip_run = 0;
-        var result: Done = .{ .mute_opened = mute_opened, .last_taken = l.carrying_last };
+        var result: Done = .{ .mute_opened = mute_opened, .last_taken = l.carrying_last and !l.last_taken };
+        l.last_taken = l.last_taken or l.carrying_last;
         // a reply that passes its check: the controller's port was armed for this transfer
         // and it took the frame, at the transfer's end
         if (l.erp) if (sent_mute_off) |req| {
@@ -1597,6 +1600,10 @@ test "the last frame is said taken by the first transfer that carried it and cam
     try testing.expect(!l.done(true, &bad, 6 * ms, 0, 7 * ms).last_taken);
     _ = l.step(8 * ms, false, &tx);
     try testing.expect(l.done(true, &replyOf(erp, 1), 8 * ms, 0, 9 * ms).last_taken);
+    // said once; the frame goes on
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, l.step(10 * ms, false, &tx));
+    try testing.expectEqual(power_down, tx[power_down_at]);
+    try testing.expect(!l.done(true, &replyOf(erp, 1), 10 * ms, 0, 11 * ms).last_taken);
 }
 
 test "the mixer's standby request: the last written frame with byte 0 bit 7 and its check again, or stock's byte 0 on zeros; prepared read from the reply; no other kind" {
@@ -1999,6 +2006,19 @@ test "a polled device whose frame slipped some bits is realigned by a partial tr
         _ = l.step(t, false, &tx);
         _ = l.done(true, &slipped, t, 0, t + 1);
     }
+    try testing.expectEqual(@as(u8, 0), l.realign);
+    // past it, with the kernel powering off: realigned all the same, and the last frame taken
+    var p = l;
+    try testing.expect(p.powerOff());
+    var u = t + realign_gap_ns;
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, p.step(u, false, &tx));
+    try testing.expect(!p.done(true, &slipped, u, 0, u + 1).last_taken);
+    u += 3 * ms;
+    try testing.expectEqual(Link.Step{ .realign = 6 }, p.step(u, false, &tx));
+    p.realigned(true, u + 1);
+    u += 3 * ms;
+    try testing.expectEqual(Link.Step{ .transfer = 116 }, p.step(u, false, &tx));
+    try testing.expect(p.done(true, &good, u, 0, u + 1).last_taken);
     try testing.expectEqual(@as(u8, 0), l.realign);
     // replies that fail at no slip never ask for one
     var m: Link = .{};
