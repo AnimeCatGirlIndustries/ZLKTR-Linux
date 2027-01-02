@@ -193,8 +193,8 @@ lost and comes back. Nothing else writes them: no frame field reaches a converte
 no mute line and no converter's reset, in standby or ever. FW. The converters' reset
 (`ADDA_xRST`) is an output of the DSP (SM, MAIN 15/15 and the audio board 6/12). One of the two
 addresses, `9a`, with four registers written, is a PCM1690's by its data sheet, an alternative to the
-AK4458 that the parts list does not have: nothing answers there. That the other is the AK4458,
-and that nothing here writes the AK4384, is INF.
+AK4458 that the parts list does not have (DS; SM). That nothing answers there, that the other is the
+AK4458, and that nothing here writes the AK4384, is INF.
 
 The tick is 1 ms by FW-M's reading of the timer's divider; FW-F leaves it not determined.
 It has not been measured on the unit, so every time above is the firmware's count of ticks.
