@@ -352,6 +352,15 @@
  * 0x9cc00800, PDCR3 0x6000) drive its clocks and its data from port 4. So from the reset to this
  * probe, all of the loader between, the SoC drove AUD3_TXC and AUD3_TXFS, the DSP's own clocks
  * to the converters too, and deck 1's data, with the outputs' mute open.
+ *
+ * A reset with no shutdown before it (a panic's, the watchdog's) leaves the pads on the links.
+ * Port 3's clocks then come from two pads that are not connected and pulled up (DISP0_DAT20,
+ * SD2_DAT1: port 4's inputs as a reset selects them), so the SoC would hold both of the DSP's
+ * clocks high, at 25 ohm, against the DSP. So the six pads that only ever receive, the clocks
+ * and the data in, have drive strength 0, the reference manual's "HI-Z": the output driver is
+ * off whatever the mux asks, the input works as before, and the pad control, like the muxing,
+ * is kept through such a reset. The two data pads out must drive: only the loader can take them
+ * off. Deck 1's is then fed from SD2_DAT0, the mixer link's reply line.
  */
 &audmux {
 	pinctrl-names = "default", "init";
@@ -1237,29 +1246,29 @@
 		pinctrl_audmux: audmuxgrp {
 			fsl,pins = <
 				/* AUD3 */
-				MX6QDL_PAD_CSI0_DAT4__AUD3_TXC          0x1b0b0
+				MX6QDL_PAD_CSI0_DAT4__AUD3_TXC          0x1b080
 				MX6QDL_PAD_CSI0_DAT5__AUD3_TXD          0x1b0b0
-				MX6QDL_PAD_CSI0_DAT6__AUD3_TXFS         0x1b0b0
-				MX6QDL_PAD_CSI0_DAT7__AUD3_RXD          0x1b0b0
+				MX6QDL_PAD_CSI0_DAT6__AUD3_TXFS         0x1b080
+				MX6QDL_PAD_CSI0_DAT7__AUD3_RXD          0x1b080
 				/* AUD5 */
-				MX6QDL_PAD_KEY_COL0__AUD5_TXC           0x1b0b0
-				MX6QDL_PAD_KEY_COL1__AUD5_TXFS          0x1b0b0
+				MX6QDL_PAD_KEY_COL0__AUD5_TXC           0x1b080
+				MX6QDL_PAD_KEY_COL1__AUD5_TXFS          0x1b080
 				MX6QDL_PAD_KEY_ROW0__AUD5_TXD           0x1b0b0
-				MX6QDL_PAD_KEY_ROW1__AUD5_RXD           0x1b0b0
+				MX6QDL_PAD_KEY_ROW1__AUD5_RXD           0x1b080
 			>;
 		};
 
-		/* the same pads off the links: inputs, pulled up, as a cold reset leaves them */
+		/* the same pads off the links: inputs, pulled up */
 		pinctrl_audmux_rest: audmuxrestgrp {
 			fsl,pins = <
-				MX6QDL_PAD_CSI0_DAT4__GPIO5_IO22        0x1b0b0
+				MX6QDL_PAD_CSI0_DAT4__GPIO5_IO22        0x1b080
 				MX6QDL_PAD_CSI0_DAT5__GPIO5_IO23        0x1b0b0
-				MX6QDL_PAD_CSI0_DAT6__GPIO5_IO24        0x1b0b0
-				MX6QDL_PAD_CSI0_DAT7__GPIO5_IO25        0x1b0b0
-				MX6QDL_PAD_KEY_COL0__GPIO4_IO06         0x1b0b0
-				MX6QDL_PAD_KEY_COL1__GPIO4_IO08         0x1b0b0
+				MX6QDL_PAD_CSI0_DAT6__GPIO5_IO24        0x1b080
+				MX6QDL_PAD_CSI0_DAT7__GPIO5_IO25        0x1b080
+				MX6QDL_PAD_KEY_COL0__GPIO4_IO06         0x1b080
+				MX6QDL_PAD_KEY_COL1__GPIO4_IO08         0x1b080
 				MX6QDL_PAD_KEY_ROW0__GPIO4_IO07         0x1b0b0
-				MX6QDL_PAD_KEY_ROW1__GPIO4_IO09         0x1b0b0
+				MX6QDL_PAD_KEY_ROW1__GPIO4_IO09         0x1b080
 			>;
 		};
 
