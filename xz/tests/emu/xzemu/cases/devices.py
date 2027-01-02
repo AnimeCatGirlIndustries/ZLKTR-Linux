@@ -142,9 +142,10 @@ def usb_hub(ctx):
 
 
 def plug(ctx, image):
+    """The stick in the hub's port 1: a port not named is the one freed longest ago, so another each time."""
     m = ctx.m
     m.qmp.cmd("blockdev-add", driver="raw", **{"node-name": "xzstick"}, file={"driver": "file", "filename": str(image)})
-    m.qmp.cmd("device_add", driver="usb-storage", drive="xzstick", id="xzstick", bus="usb-bus.1", removable=True)
+    m.qmp.cmd("device_add", driver="usb-storage", drive="xzstick", id="xzstick", bus="usb-bus.1", port="1.1", removable=True)
 
 
 def pull(ctx):
@@ -191,13 +192,21 @@ def usb_stick(ctx):
 RELEASE = "release.tar"
 
 
-def stick_with_a_release(ctx, **more):
+@contextlib.contextmanager
+def stick_with_a_release(ctx, gpt=False, **more):
     """A stick's image in the machine's run directory with a file of a release package's size
-    on it, beside `more`'s; the image's path and the file's hash."""
+    on it, beside `more`'s: the image's path and the file's hash. Out of the socket and deleted at
+    the end, however the case ends."""
     content = secrets.token_bytes((11 << 20) + 123)
     image = ctx.m.run / "stick.img"
-    image.write_bytes(stick.image({RELEASE: content, **more}))
-    return image, hashlib.sha256(content).hexdigest()
+    image.write_bytes(stick.image({RELEASE: content, **more}, gpt=gpt))
+    try:
+        yield image, hashlib.sha256(content).hexdigest()
+    finally:
+        ctx.m.sh("umount /mnt 2>/dev/null", 10)
+        with contextlib.suppress(RuntimeError):     # already out
+            pull(ctx)
+        image.unlink(missing_ok=True)
 
 
 def stick_reads(ctx, digest):
@@ -219,35 +228,38 @@ def usb_stick_recovery(ctx):
     error, the mount is let go, the kernel says no WARNING, BUG or Oops, and the stick is found again."""
     m = ctx.m
     seen = len(m.console())
-    image, digest = stick_with_a_release(ctx)
-    plug(ctx, image)
-    there, whole, path = stick_reads(ctx, digest)
-    wrote = m.out("mount -t exfat /dev/sda1 /mnt && head -c 25165824 /dev/urandom > /tmp/backup && cp /tmp/backup /mnt/backup && "
-                  "sync && umount /mnt && mount -t exfat -o ro /dev/sda1 /mnt && cmp /tmp/backup /mnt/backup && echo same; "
-                  "umount /mnt; rm -f /tmp/backup", 300) if whole else ""
-    if wrote != "same" or m.sh("mount -t exfat /dev/sda1 /mnt")[0] != 0:
+
+    def taken():
+        """The sectors the stick has taken since it was plugged in; None with no stick."""
+        said = m.out("awk '{print $7}' /sys/class/block/sda/stat 2>/dev/null")
+        return int(said) if said.isdecimal() else None
+
+    with stick_with_a_release(ctx) as (image, digest):
+        plug(ctx, image)
+        there, whole, path = stick_reads(ctx, digest)
+        wrote = m.out("mount -t exfat /dev/sda1 /mnt && head -c 25165824 /dev/urandom > /tmp/backup && cp /tmp/backup /mnt/backup && "
+                      "sync && umount /mnt && mount -t exfat -o ro /dev/sda1 /mnt && cmp /tmp/backup /mnt/backup && echo same; "
+                      "umount /mnt; rm -f /tmp/backup", 300) if whole else ""
+        before = taken()
+        if wrote != "same" or before is None or m.sh("mount -t exfat /dev/sda1 /mnt")[0] != 0:
+            return False, (f"the partition at {path or 'no path of port 1'}; the release read whole: {whole}; "
+                           f"24 MB written and read back: {wrote or 'no'}; no stick to write to")
+        # (`xzt ask` needs /dev/mem, which recovery has not: the stick is pulled once it has taken a MB, the writer still at it)
+        bg = Background(ctx, "while dd if=/dev/zero of=/mnt/cut bs=1M count=8 conv=fsync 2>&1; do :; done; echo ended", timeout=120)
+        writing = m.until(lambda: (taken() or 0) > before + 2048, 60) and bg.t.is_alive()
         pull(ctx)
-        image.unlink(missing_ok=True)
-        return False, (f"the partition at {path or 'no path of port 1'}; the release read whole: {whole}; "
-                       f"24 MB written and read back: {wrote or 'no'}; no stick to write to")
-    # (`xzt ask` needs /dev/mem, which recovery has not: the stick is pulled once it has taken a MB of them)
-    taken = "test $(awk '{print $7}' /sys/class/block/sda/stat) -gt "
-    before = int(m.out("awk '{print $7}' /sys/class/block/sda/stat") or 0)
-    bg = Background(ctx, "while dd if=/dev/zero of=/mnt/cut bs=1M count=8 conv=fsync 2>&1; do :; done; echo ended", timeout=120)
-    writing = m.until(lambda: m.sh(f"{taken}{before + 2048}")[0] == 0, 60)
-    pull(ctx)
-    _, cut = bg.join()
-    let_go = m.out("umount /mnt && echo yes")
-    gone = wait_disk(ctx, False)
+        _, cut = bg.join()
+        let_go = m.out("umount /mnt && echo yes")
+        gone = wait_disk(ctx, False)
+        plug(ctx, image)
+        again = wait_disk(ctx, True)
+        pull(ctx)
+        gone = wait_disk(ctx, False) and gone
     said = [x for x in m.console()[seen:].splitlines() if any(w in x for w in ("WARNING", "BUG", "Oops"))]
-    plug(ctx, image)
-    again = wait_disk(ctx, True)
-    pull(ctx)
-    wait_disk(ctx, False)
-    image.unlink(missing_ok=True)
     ok = there and writing and cut.endswith("ended") and let_go == "yes" and gone and not said and again
     return ok, (f"the partition at {path or 'no path of port 1'}; the release read whole and 24 MB written and read back; "
-                f"pulled during a write ({'under way' if writing else 'none seen'}): {' '.join(cut.split()[-12:])}; let go: {let_go or 'no'}; gone: {gone}; warnings {said}; plugged again, back: {again}")
+                f"pulled during a write ({'under way' if writing else 'none under way'}): {' '.join(cut.split()[-12:])}; let go: {let_go or 'no'}; "
+                f"gone each time: {gone}; plugged again, back: {again}; warnings {said}")
 
 
 @case("usb.midi-host")

@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import types
+import zlib
 
 import pytest
 from xzemu import cli, guest, nand, stick, tree
@@ -1008,9 +1009,20 @@ def test_a_trees_root_image_is_placed_in_chosen():
     assert {p: v for p, v in after.items() if p != chosen} == {p: v for p, v in before.items() if p != chosen}
 
 
-def test_a_stick_holds_its_files_where_its_directory_says():
+@pytest.mark.parametrize("gpt", [False, True])
+def test_a_stick_holds_its_files_where_its_directory_says(gpt):
     files = {"release.tar": bytes(range(256)) * 40, "zImage": b"\x01" * 5000}
-    made = stick.image(files, 4 << 20)
+    made = stick.image(files, 4 << 20, gpt=gpt)
+    if gpt:
+        for at, other in ((1, (4 << 11) - 1), ((4 << 11) - 1, 1)):        # each copy says where it and the other are
+            header = made[at * 512:][:92]
+            assert struct.unpack_from("<QQ", header, 24) == (at, other)
+            assert zlib.crc32(header[:16] + bytes(4) + header[20:]) == struct.unpack_from("<I", header, 16)[0]
+            entries = made[struct.unpack_from("<Q", header, 72)[0] * 512:][:128 * 128]
+            assert zlib.crc32(entries) == struct.unpack_from("<I", header, 88)[0]
+            assert struct.unpack_from("<QQ", entries, 32) == (stick.START, (4 << 11) - 34)
+    else:
+        assert struct.unpack_from("<BxxxII", made, 450) == (7, stick.START, (4 << 11) - stick.START)
     volume = made[stick.START * 512:]
     directory = volume[stick.HEAP * 512 + 2 * stick.CLUSTER:][:stick.CLUSTER]
     found = {}

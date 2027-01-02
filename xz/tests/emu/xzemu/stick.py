@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""A USB stick's image as a Mac formats one: an MBR with one partition, and on it an exFAT volume
-with its files at the root. Made here so that no run needs the host's own tools."""
+"""A USB stick's image: an MBR or a GPT with one partition, and on it an exFAT volume with its files
+at the root. Made here so that no run needs the host's own tools."""
 import struct
+import zlib
 
 SECTOR, CLUSTER = 512, 4096
 START = 2048                                # the partition's first sector
@@ -22,10 +23,10 @@ def upcase():
     return struct.pack("<2H26H2H", 0xFFFF, 0x61, *range(0x41, 0x5B), 0xFFFF, 0x10000 - 0x7B)
 
 
-def boot_region(sectors, clusters, root):
+def boot_region(sectors, clusters, root, used):
     boot = bytearray(SECTOR)
     boot[0:11] = b"\xeb\x76\x90EXFAT   "
-    struct.pack_into("<QQIIIIIIHHBBBB", boot, 64, START, sectors, FAT, HEAP - FAT, HEAP, clusters, root, 0x585A0001, 0x100, 0, 9, 3, 1, 0x80)
+    struct.pack_into("<QQIIIIIIHHBBBBB", boot, 64, START, sectors, FAT, HEAP - FAT, HEAP, clusters, root, 0x585A0001, 0x100, 0, 9, 3, 1, 0x80, used * 100 // clusters)
     boot[510:] = b"\x55\xaa"
     region = bytes(boot) + (bytes(SECTOR - 4) + b"\x00\x00\x55\xaa") * 8 + bytes(SECTOR) * 2
     return region + struct.pack("<I", summed(region, without=(106, 107, 112))) * (SECTOR // 4)
@@ -44,9 +45,29 @@ def file_entries(name, first, size):
     return bytes(entries)
 
 
-def image(files, size=64 << 20):
+def mbr(kind, first, sectors):
+    out = bytearray(SECTOR)
+    struct.pack_into("<B3sB3sII", out, 446, 0, b"\xfe\xff\xff", kind, b"\xfe\xff\xff", first, sectors)
+    out[510:] = b"\x55\xaa"
+    return bytes(out)
+
+
+def gpt_table(total, sectors):
+    """The two copies of the partition table: ({sector: bytes}) for a stick of `total` sectors."""
+    basic_data = bytes.fromhex("a2a0d0ebe5b9334487c068b6b72699c7")
+    entries = struct.pack("<16s16sQQQ72s", basic_data, bytes(range(1, 17)), START, START + sectors - 1, 0, "stick".encode("utf-16-le")).ljust(128 * 128, b"\0")
+
+    def header(here, other, at):
+        fields = [b"EFI PART", 0x10000, 92, 0, 0, here, other, 34, total - 34, bytes(range(17, 33)), at, 128, 128, zlib.crc32(entries)]
+        fields[3] = zlib.crc32(struct.pack("<8sIIIIQQQQ16sQIII", *fields))
+        return struct.pack("<8sIIIIQQQQ16sQIII", *fields)
+    return {1: header(1, total - 1, 2), 2: entries, total - 33: entries, total - 1: header(total - 1, 1, total - 33)}
+
+
+def image(files, size=64 << 20, gpt=False):
     """The whole stick, `size` bytes, holding `files` ({name: content})."""
-    sectors = size // SECTOR - START
+    total = size // SECTOR
+    sectors = total - START - (33 if gpt else 0)        # a GPT's second copy ends the stick
     clusters = (sectors - HEAP) * SECTOR // CLUSTER
     bitmap, capitals, root, free = 2, 3, 4, 5       # the clusters: one each, then the files'
     placed = []
@@ -60,9 +81,6 @@ def image(files, size=64 << 20):
     directory = (struct.pack("<BB18xIQ", 0x81, 0, bitmap, (clusters + 7) // 8)
                  + struct.pack("<BB2xI12xIQ", 0x82, 0, summed(table), capitals, len(table))
                  + b"".join(file_entries(name, first, len(content)) for name, content, first in placed))
-    mbr = bytearray(SECTOR)
-    struct.pack_into("<B3sB3sII", mbr, 446, 0, b"\xfe\xff\xff", 7, b"\xfe\xff\xff", START, sectors)
-    mbr[510:] = b"\x55\xaa"
     out = bytearray(size)
 
     def put(sector, data):
@@ -70,8 +88,10 @@ def image(files, size=64 << 20):
 
     def cluster(n, data):
         put(START + HEAP + (n - 2) * (CLUSTER // SECTOR), data)
-    put(0, mbr)
-    region = boot_region(sectors, clusters, root)
+    put(0, mbr(0xEE, 1, total - 1) if gpt else mbr(7, START, sectors))
+    for sector, data in (gpt_table(total, sectors) if gpt else {}).items():
+        put(sector, data)
+    region = boot_region(sectors, clusters, root, used)
     put(START, region + region)
     put(START + FAT, struct.pack("<5I", 0xFFFFFFF8, 0xFFFFFFFF, *[0xFFFFFFFF] * 3))
     cluster(bitmap, ((1 << used) - 1).to_bytes((clusters + 7) // 8, "little"))

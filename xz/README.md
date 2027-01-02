@@ -19,8 +19,8 @@ this directory the build and the tools around it.
 | Variant | Fragments | Started by |
 |---|---|---|
 | `release` | `xz-common`, `xz` | the loader |
-| `utility` | `xz-common`, `xz`, `xz-utility` | the loader |
-| `recovery` | `xz-common`, `xz-recovery` | the loader |
+| `utility` | `xz-common`, `xz`, `xz-utility` | the loader, or by kexec |
+| `recovery` | `xz-common`, `xz-recovery` | the loader, or by kexec |
 
 Each tree's `/chosen/bootargs` is the whole command line. Its words `dev`, `emu` and
 `recovery` are the plan words of the deck's supervisor, and `rdinit=/init` names its init:

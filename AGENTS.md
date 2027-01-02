@@ -18,32 +18,21 @@ Update the affected spec and its open constraints with the implementation.
 Keep measurements reproducible and identities, captures and private paths out
 of commits. Retire superseded code, configuration and instructions together.
 
-## Resources only one holder can have
+## The unit
 
-Leases are zlktr-services' (the umbrella's `zlktr-services/AGENTS.md`, "Leases and live
-installations"). `XS=../zlktr-services/.venv/bin/xs` from this submodule's root, called directly, with
-`ZLKTR_HOLDER` set to the session's own name.
+There is one, shared by every session, with no lock to take: tell the other sessions by message
+before longer work on it and when it ends. An `xs` command that changes the unit locks for its
+own run alone, and a second is refused with exit status 75: wait, or do something else.
+`xs unit ssh` has no lock.
 
-| Resource | Lease | Covers |
-|---|---|---|
-| The unit | `unit` | anything that changes the shared unit: a load, a restart, standby, a write to its storage, lights or registers. Reading it needs neither the lease nor asking (below) |
-
-Held by another: exit status 75 and the holder's name. Wait or do something else; never work
-around a refusal and never ask another session to. Release before going idle.
-
-Reading the unit is ssh to look at `dmesg`, `/proc`, `/sys`, logs and versions: what takes
-nothing from a running program and clears nothing. Not reading, and so under the lease: opening
-a `/dev/mcu-*` node, which has one reader and gives each record once; `dmesg -c` or `-C`; and
+Reading the unit needs no asking: ssh to look at `dmesg`, `/proc`, `/sys`, logs and versions,
+what takes nothing from a running program and clears nothing. Not reading: opening a
+`/dev/mcu-*` node, which has one reader and gives each record once; `dmesg -c` or `-C`; and
 `/dev/mem`, where reading some registers changes them.
 
-`xs unit ssh` does not look at the lease. A script that changes the unit checks, before every
-on-unit line, that `xs lease status unit` still names its holder, and stops if it does not: a
-lease released or lost in the middle of a script must not let its remaining lines run on
-another holder's unit.
-
-A lease is not a permission. Obtain explicit direction for everything in the unit's row above,
-any write to its storage or boot environment and any load among them, for what is named there as
-not reading, and for anything lasting on a router.
+Obtain the owner's explicit direction for anything that changes it: a load, a restart, standby, a
+write to its storage or boot environment, lights or registers; for what is named above as not
+reading; and for anything lasting on a router. That nobody else is at work on it is not a permission.
 
 ## Consumers
 
@@ -51,7 +40,7 @@ not reading, and for anything lasting on a router.
 |---|---|
 | zlktr-xz (the deck's programs, the supervisor, roots; the requirements) | one build pinned by key and commit in its `kernel.lock`, read through `xzk path`; the command line's plan words `dev`, `emu`, `recovery` and `rdinit=/init`; the `/dev/mcu-*` record format and ioctls, the power switch's attribute and key (the mculink spec); `CONFIG_IO_URING` and `CONFIG_SIGNALFD` in every variant |
 | xz-uboot (the loader, U-Boot 2026.10, both copies on the unit) | what the loader hands over: the kernel spec's "What loader B hands over" |
-| zlktr-services (packaging, delivery, leases, the store's `xzk`) | a variant's files by key; `xz/src/xzk/` is its code |
+| zlktr-services (packaging, delivery, the store's `xzk`) | a variant's files by key; `xz/src/xzk/` is its code |
 | xz-emu (the machine) | the emulator trees and the devices they enable |
 
 ## Kernel changes
