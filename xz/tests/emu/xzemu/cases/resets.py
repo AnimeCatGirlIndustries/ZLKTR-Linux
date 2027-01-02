@@ -403,12 +403,14 @@ def sound_panic_silent(ctx):
 def sound_pads_off_at_shutdown(ctx):
     """The audio links' pads are on the links while the system runs, and are inputs once the kernel
     has shut its devices down, as it does before a restart, and still after the reset, until the
-    next kernel gives them back. The SoC keeps the pads' registers through a warm reset and not the
-    audio mux's routes, whose defaults drive deck 1's data and the clocks the DSP gives the
-    converters. A panic's reset runs no shutdown and leaves the pads on the links: the six that
-    only receive have no output driver then, nor at any other time. Read with the machine held
-    between the reset and the next kernel's first instruction. The emulator keeps the pads'
-    registers as the SoC does and routes nothing by them: what the lines carry is not seen here."""
+    next kernel gives them back. The SoC keeps the pads' functions through a warm reset (read on
+    the unit) and not the audio mux's routes, whose defaults drive deck 1's data and the clocks the
+    DSP gives the converters. A panic runs no shutdown and leaves the pads on the links: the six
+    that only receive have no output driver then, nor at any other time. That the SoC keeps the
+    drive with the function is the emulator's assumption. Read with the machine held between the
+    reset and the next kernel's first instruction; the reset is the monitor's, in place of the
+    halted kernel's and of the panicked one's, which has said that it will restart. The emulator
+    routes nothing by the pads: what the lines carry is not seen here."""
     m = ctx.m
 
     def pads():
@@ -416,11 +418,16 @@ def sound_pads_off_at_shutdown(ctx):
 
     def reset():
         """The pads as a reset leaves them, no kernel having run since; the start; the pads then."""
+        resets = m.resets()
         m.qmp.cmd("stop")
         m.qmp.cmd("system_reset")
-        left = pads()
+        for _ in range(1000):       # asked again and again: the machine's clock stands, so no limit by it
+            if m.resets() != resets:
+                break
+            time.sleep(0.01)
+        came, left = m.resets() == resets + 1, pads()
         m.qmp.cmd("cont")
-        return left, back(ctx), pads()
+        return left, came and back(ctx), pads()
 
     links, rest = [4] * 4 + [2] * 4, [5] * 8
     running = pads()
@@ -431,14 +438,14 @@ def sound_pads_off_at_shutdown(ctx):
     left, up, again = reset()
     seen = len(m.console())
     m.out("touch /tmp/panic")
-    died = m.until(lambda: "Kernel panic" in m.console()[seen:], RESET_S)
+    died = m.until(lambda: "Rebooting in " in m.console()[seen:], RESET_S)      # all that a panic runs has run
     panicked, up2, last = reset()
     every = (running, after, left, again, panicked, last)
     ok = halted and up and died and up2 and [f for f, _ in every] == [links, rest, rest, links, links, links] \
         and not any(any(d) for _, d in every)
     return ok, (f"the pads' functions running {running[0]}, after the halt {after[0]}, after the reset {left[0]}, started again {again[0]}; "
                 f"after a panic and a reset {panicked[0]}, started again {last[0]}; the drive of those that only receive, at each of the "
-                f"six: {[d for _, d in every]}; halted {bool(halted)}, the panic said {bool(died)}")
+                f"six: {[d for _, d in every]}; halted {bool(halted)}, the panic about to restart {bool(died)}; each reset seen and started again {up}, {up2}")
 
 
 @link_case("power.off-switch-on")
