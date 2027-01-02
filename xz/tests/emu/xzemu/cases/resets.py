@@ -178,7 +178,7 @@ def kexec_recovery_stick(ctx):
     """Recovery started by kexec from the running utility kernel, as an update starts it, with a
     stick left in its socket: its kernel, its root and its tree are read from the stick, the
     running kernel shuts its devices down and starts it, and it finds the stick at the same path
-    and reads the release on it. It says no WARNING, BUG or Oops."""
+    from the USB bus on and reads the release on it. It says no WARNING, BUG or Oops."""
     m = ctx.m
     recovery, root = ctx.variants["recovery"], ctx.initrd.read_bytes()
     stick, digest = devices.stick_with_a_release(

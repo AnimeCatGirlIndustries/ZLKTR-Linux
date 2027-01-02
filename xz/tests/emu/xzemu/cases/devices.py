@@ -201,13 +201,14 @@ def stick_with_a_release(ctx, **more):
 
 
 def stick_reads(ctx, digest):
-    """What the guest has of the stick in the hub's port 1: its partition's device by the
-    socket's path, as zlktr-xz's src/board/usb.zig names it, and whether the release on it
-    reads back whole from a read-only mount."""
+    """What the guest has of the stick in the hub's port 1: whether it is a disk by the socket's
+    path, as zlktr-xz's src/board/usb.zig names it, whether the release on it reads back whole
+    from a read-only mount, and the path from the bus on (the controller's number before it is
+    another where the USB-B port is off)."""
     m = ctx.m
     path = m.until(lambda: m.out("readlink -f /sys/class/block/sda1 | grep '/1-1/1-1.1/'"), 30, 0.5) or ""
     read = m.out(f"mount -t exfat -o ro /dev/sda1 /mnt && sha256sum /mnt/{RELEASE}; umount /mnt", 120).split()
-    return bool(path), bool(read) and read[0] == digest, path
+    return bool(path), bool(read) and read[0] == digest, path.partition("/ci_hdrc.")[2].partition("/")[2]
 
 
 @case("usb.stick-recovery", boot="recovery")
@@ -229,10 +230,11 @@ def usb_stick_recovery(ctx):
         image.unlink(missing_ok=True)
         return False, (f"the partition at {path or 'no path of port 1'}; the release read whole: {whole}; "
                        f"24 MB written and read back: {wrote or 'no'}; no stick to write to")
-    bg = Asking(ctx, "sh -c 'xzt ask; while dd if=/dev/zero of=/mnt/cut bs=1M count=8 conv=fsync 2>&1; do :; done; echo ended'", timeout=120)
-    bg.asked()
-    bg.done()
-    m.passes(1)
+    # (`xzt ask` needs /dev/mem, which recovery has not: the stick is pulled once it has taken a MB of them)
+    taken = "test $(awk '{print $7}' /sys/class/block/sda/stat) -gt "
+    before = int(m.out("awk '{print $7}' /sys/class/block/sda/stat") or 0)
+    bg = Background(ctx, "while dd if=/dev/zero of=/mnt/cut bs=1M count=8 conv=fsync 2>&1; do :; done; echo ended", timeout=120)
+    writing = m.until(lambda: m.sh(f"{taken}{before + 2048}")[0] == 0, 60)
     pull(ctx)
     _, cut = bg.join()
     let_go = m.out("umount /mnt && echo yes")
@@ -243,9 +245,9 @@ def usb_stick_recovery(ctx):
     pull(ctx)
     wait_disk(ctx, False)
     image.unlink(missing_ok=True)
-    ok = there and cut.endswith("ended") and let_go == "yes" and gone and not said and again
+    ok = there and writing and cut.endswith("ended") and let_go == "yes" and gone and not said and again
     return ok, (f"the partition at {path or 'no path of port 1'}; the release read whole and 24 MB written and read back; "
-                f"pulled during a write: {' '.join(cut.split()[-12:])}; let go: {let_go or 'no'}; gone: {gone}; warnings {said}; plugged again, back: {again}")
+                f"pulled during a write ({'under way' if writing else 'none seen'}): {' '.join(cut.split()[-12:])}; let go: {let_go or 'no'}; gone: {gone}; warnings {said}; plugged again, back: {again}")
 
 
 @case("usb.midi-host")

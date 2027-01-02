@@ -230,7 +230,7 @@ one was. A case that acts for a reader waits until the reader's program asks (`A
 | `wdt.reset` | kicks that stop reset the machine one period later: 4.5 to 5.5 s of the guest's clock from the last kick's own stamp to the machine's reset (`reset-ns`, placed on the guest's clock) |
 | `panic.restart` | a panic restarts the machine 10 s later (9.5 to 10.5 s of the guest's clock from the line's stamp to the machine's reset), and the kernel then finds the panic in pstore (the ramoops region, every variant) |
 | `ramoops.console` | the recovery kernel keeps the console of the boot before in the tree's ramoops region |
-| `kexec.recovery-stick` | recovery started by kexec from the running utility kernel, with no reset between and a stick left in its socket: its kernel, root and tree are read from that stick (`xzt kexec`, `kexec_load` with its own segments), and it finds the stick at the same path and reads the release on it whole; no WARNING, BUG or Oops |
+| `kexec.recovery-stick` | recovery started by kexec from the running utility kernel, with no reset between and a stick left in its socket: its kernel, root and tree are read from that stick (`xzt kexec`, `kexec_load` with its own segments), and it finds the stick at the same path from the USB bus on (`usb1/1-1/1-1.1/…`; the controller before it is `ci_hdrc.0` there and `ci_hdrc.1` on the deck's tree, for recovery has the USB-B port off) and reads the release on it whole; no WARNING, BUG or Oops |
 
 ### Display, input, sound, USB, network
 

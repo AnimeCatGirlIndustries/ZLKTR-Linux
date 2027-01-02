@@ -235,7 +235,9 @@ memory layout and the identity rules: a FIT (the kernel, the tree and the root, 
 
 Recovery retains the complete board tree and adds `xz-recovery.dtsi`: only the
 power MCU remains enabled among the five controllers, and the USB-B port (`&usbotg`) is off, for the
-variant has no USB device side to give it. The USB-A host and its hub stay on. The SRC is exposed as a
+variant has no USB device side to give it. The USB-A host and its hub stay on, the host's
+controller numbered 0 where the deck's tree has it as 1; a socket's own path (`1-1/1-1.2`, USB 1;
+`1-1/1-1.1`, USB 2) is the same. The SRC is exposed as a
 syscon with a standard `syscon-reboot-mode` child. A named `secondary` RESTART2
 request masks GPR10 bit 30 at offset 0x44; it does not write NAND. Config and DT
 presence do not qualify the physical warm restart. A recovery arming command and
