@@ -707,7 +707,7 @@ def display_kept(ctx):
         m.out(f"echo {default} > {bl}; pkill -9 -f '^xzt drm'; true")
         bg.join()
     frames, memory = held[::2], held[1::2]
-    ok = stood[0] and stood[5] and not gone and all(left) and min(frames) > 30 and len(set(memory)) == 1
+    ok = stood[0] and stood[5] and not gone and all(left) and min(frames) > 30 and min(taken) >= 10 and len(set(memory)) == 1
     return ok, (f"the display and the backlight before, {', '.join(ipu)}, PWM on, sample, period, enable: {stood}; "
                 + (f"CHANGED: {gone}; " if gone else "the same after each end and each next program; ")
                 + f"read {taken} times while the next took it; the picture left the same {left}; frames in the second after each end {frames}; display memory free with each next program {memory} kB")

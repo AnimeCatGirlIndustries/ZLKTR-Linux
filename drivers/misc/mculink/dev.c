@@ -763,10 +763,8 @@ static long mculink_given(struct mculink_file *f, u32 len, void __user *to)
 		return -ENOTTY;
 	if (len > sizeof(frame))
 		return -EINVAL;
-	if (!mculink_file_live(f))
-		return -ENODEV;
 	mutex_lock(&d->lock);
-	ret = mculink_link_given(d->index, frame, len);
+	ret = mculink_file_live(f) ? mculink_link_given(d->index, frame, len) : -ENODEV;
 	mutex_unlock(&d->lock);
 	if (ret)
 		return ret;

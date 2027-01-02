@@ -712,6 +712,7 @@ pub const Link = struct {
                 @memset(tx_out[0..n], 0);
                 if (l.written) {
                     @memcpy(tx_out[0..l.write_len], l.tx[0..l.write_len]);
+                    if (l.standby_asked) tx_out[0] |= standby_bit;
                     if (!l.erp) l.stamp(tx_out[0..l.write_len]);
                 }
                 if (l.erp and l.written) l.sent_mute_off = l.tx[mute_off_at] & 1 != 0;
@@ -875,8 +876,8 @@ pub const Link = struct {
             (@as(u8, @intFromBool(l.mute.open)) << 2) | (@as(u8, @intFromBool(l.mute.warm)) << 3);
     }
 
-    /// The frame a program last gave, sent or still waiting, as it was written: the counter and
-    /// the check go on a copy on its way out. Null if none gave one since the device was bound,
+    /// The frame a program last gave, sent or still waiting, as it was written: the counter, the
+    /// check and a power-off's standby request go on a copy on its way out. Null if none gave one since the device was bound,
     /// and for the power controller, which takes no frame (its state is `state`).
     pub fn given(l: *const Link) ?[]const u8 {
         return if (l.written and !l.erp) l.tx[0..l.write_len] else null;
@@ -897,7 +898,6 @@ pub const Link = struct {
     /// up here, with every setting in it zero.
     pub fn standby(l: *Link, now: u64) bool {
         if (!l.takes_standby or !l.written) return false;
-        l.tx[0] |= standby_bit;
         l.standby_asked = true;
         l.pace.tx_since_ns = now;
         l.pace.tx_pending = true;
@@ -1655,6 +1655,8 @@ test "the mixer's standby request: the last written frame with byte 0 bit 7 and 
     asked[0] |= standby_bit;
     try expectOnWire(&l, &asked, tx[0..96]);
     try testing.expect(checkPasses(tx[0..96], 92));
+    // the request is the wire's alone: the program's frame is given back without it
+    try testing.expectEqualSlices(u8, &frame, l.given().?);
     // the mixer answers prepared in byte 0 bit 7 of a reply whose check passes
     _ = l.done(true, &replyOf(mixer, 0x88), 3 * ms, 0, 3 * ms);
     try testing.expect(l.standby_prepared);

@@ -567,7 +567,7 @@ def link_given(ctx):
     none = [m.out(f"xzt link given {label} {n}") for label, n in lengths.items()]
     frames = {label: good(ctx, label, 0x2c) for label in labels}
     for label in labels:
-        m.out(f"xzt link write {label} {frame_of(lengths[label], 0x11).hex()}")
+        m.out(f"xzt link write {label} {good(ctx, label, 0x2b).hex()}")
         m.out(f"xzt link write {label} {frames[label].hex()}")
     m.passes(0.3)
     far = {label: m.far(label, "accepted", "refused") for label in labels}
