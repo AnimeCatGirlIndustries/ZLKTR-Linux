@@ -139,12 +139,14 @@ without a reader.
 | A stream its program stops writing | | a program killed or hung while it plays left a step from its last sample: to silence, or to all ones when the stream stopped (row above). A stream that asks for silence over its whole buffer (`silence_threshold` 0, `silence_size` the boundary or more) and for its stop one period past it (`stop_threshold` the buffer and a period) now ends in an even ramp from the last written frame to zero, then silence, then the stop. ALSA fills the ramp where it fills the silence, in the part of the buffer already played, so it stands before the position reaches it and a program that goes on writing writes over it; a program is to keep its buffer full for it. A stream closed while it runs, which is what a kill does, runs on to that stop; the wait ends at the latest after twice the stop's time, and after a second. Without those two settings nothing changes: a program that plays has to ask for them, and the deck's program does from zlktr-xz's change for quiet starts and stops on. The case `sound.ends-in-silence`: at half scale, up on one channel and down on the other, 112 even steps, the last frame zero |
 | A panic with a stream open | | the restart comes 10 s after the panic, and until then the SSI and its DMA went on over the last buffer. The SSI's driver now turns the transmitter off from the panic's notifiers, at the end of the frame (the case `sound.panic-silent`). The step to the undriven line is left: nothing runs that could ramp |
 
-What passes sound beyond these links, and what closes it, is [outputs.md](outputs.md). None of these differences matters to sound passing: a 440 Hz tone played by the deck's program
+None of these differences matters to sound passing: a 440 Hz tone played by the deck's program
 through these links, as this kernel runs them, is out at the master output and the headphones
 (the archived deck project's record, 2026-11-20: heard on the unit by its owner). What had kept the outputs silent
 was the power controller's analogue mute, which is released by a frame on that
 microcontroller's link (today the program asks the link driver for it:
 [mculink](../../mculink/spec/README.md#the-power-controllers-calls)), not by anything on the audio links.
+
+What passes sound beyond these links, and what closes it, is [outputs.md](outputs.md).
 
 ### The wake from the device
 

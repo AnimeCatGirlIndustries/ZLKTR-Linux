@@ -156,6 +156,7 @@ it can do to the sound is the main supply and the resets.
 | Released: an accepted frame with 109 bit 0 clear, or with the lights dark; zeros; no frame | no change: nothing the SoC sends closes it again | FW, executed (`c1_hi`, `c2_hi`, `c3_hi`, `c4_fields`: the wound-down frame, the unheld frame, zeros, silence, and each light field alone, after the release); SM (the light fields reach lights only). What was heard on the unit as the dark-lights frame muting (TR, 2026-11-20; 2026-12-05) is not the controller's doing: [the audit](../notes/power-controller-audit.md#what-closes-the-mute) |
 | A supply fault | low after 4 ms of the fault input; back as it was if the input recovers; after 50 ms the power-down | FW; SM |
 | A power-down: byte 111 = `53` accepted, or the switch off for 100 s with no `53`, or the switch off with no frame ever received | on `53`: low 8 ms after the frame, the supply off 310 ms after that (318 ms after the frame), the switch on or off; the other two: low, then the supply off about 310 ms later | `53` FW, executed (`c5_on`, `c5_off`); the 100 s FW, executed (`c6_wait`: the line low 102 s after the switch went off, the supply 310 ms after that); no frame ever received FW |
+| The mains goes | the audio board's mute circuit closes by itself, from capacitors of its own, whatever the line says | SM |
 | In standby | low; 12.7 s after entering standby the firmware raises the pin with the supply off | FW; why NK |
 
 ## The power switch, the second key, the power-down
