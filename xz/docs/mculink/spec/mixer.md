@@ -107,7 +107,7 @@ second byte of player 2's tempo word (bytes 32 to 35): the host's getter gives 1
 a player that is not there yet. It is a value, not a control; the mixer has no rule about
 first frames, and reads the word only when byte 11 bit 5 is set. FW.
 
-The frame stock settles on, as zlktr-xz's program keeps it (`src/deck/links/mixer_frame.zig`,
+The frame stock settles on, as zlktr-xz's program keeps it (`src/devices/links/mixer_frame.zig`,
 from two traced starts): byte 0 = `20`, 4 = `2c`, 5 = `01`, 6 = `05`, 7 = `a1`,
 10 = `03`, 11 = `30`, bytes 16 to 19 and 28 to 31 `7f ff ff ff`, the rest zero but the
 counter and the check (TR). By the host's code byte 0 is `00` until its engine is up and
