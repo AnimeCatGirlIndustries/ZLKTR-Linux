@@ -364,13 +364,14 @@ image.
 `xz-common` is what every variant has. It covers the SoC and its timers, the watchdog kept
 alive for at most 30 s until init opens it, and a reset 10 s after a panic or an oops. It
 covers what user space needs (`IO_URING` and `SIGNALFD` among it), the microcontroller link
-driver, NAND with UBI and UBIFS, USB sticks with exFAT, the display, kexec, Ethernet, and the input layer. It also has no module support
+driver, NAND with UBI and UBIFS, USB sticks with exFAT, the display, touch, the key LEDs, the restart
+words, kexec, Ethernet, and the input layer. It also has no module support
 and no tag support (the loader passes the tree, not tags). The cgroups the supervisor uses are
 here too.
 
 `xz` adds the deck: the fully pre-emptible kernel (`PREEMPT_RT`) with a 1000 Hz tick, no tick
-on an isolated core, and core isolation. It adds the GPU, touch, the sound card,
-USB audio and MIDI, the key LEDs, SD, USB keyboards and the gadget, and IPv6.
+on an isolated core, and core isolation. It adds the GPU, the sound card,
+USB audio and MIDI, SD, USB keyboards and the gadget, and IPv6.
 
 `xz-utility` adds only development and inspection on top of release: virtio for the emulator's
 entropy source (its network driver is built too, and the machine gives it no device), spidev and the GPIO character device for the emulator check, debugfs, symbol names,
@@ -393,7 +394,7 @@ The full option lists, and why each is there, are in the kernel spec's
 | the build's own checks | every fragment option in the final configuration; the same compiler in every variant | `xz/build.sh` |
 | `xz/tests/` | the tooling on the host, no container and no kernel: the store with a stand-in build (`test_store.py`: publishing once, the consumer's checks, refusing a dirty tree, the per-variant trees, a tooling change keeping the key), the store of commits, the kept build directories, the reading of a first-transfers record (`test_pace.py`) | `uv run --project xz pytest -q xz/tests` |
 | `xz/pads.py --check` | the tree's pins against the stock pad table | by hand |
-| the kernel's emulator cases | one property each: the machine's own clock and rounds, the boot and the tree, every device bound, the release variant's drivers and every variant's configuration (without booting), the microcontroller links and the power controller, NAND with its correction and the chip's faults, the SoC's fuses, temperature, power domain, timers and tracing, the watchdog, a panic, both power-offs, the restart words, the recovery kernel's console kept and a release read from a stick in it, recovery's touch and mixer link, recovery started by kexec with the stick left in, the three kernels started by each other, the display and its picture kept between programs, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. A key's utility and recovery kernels, and in one case the release kernel, on xz-emu's machine with a test root built here (BusyBox and `xz/tests/emu/guest/xzt.zig`), the far ends driven by the cases ([emu-cases](kernel/notes/emu-cases.md)) | `uv run --project xz xzemu KEY`, before every hand-over |
+| the kernel's emulator cases | one property each: the machine's own clock and rounds, the boot and the tree, every device bound, the release variant's drivers and every variant's configuration (without booting), the microcontroller links and the power controller, NAND with its correction and the chip's faults, the SoC's fuses, temperature, power domain, timers and tracing, the watchdog, a panic, both power-offs, the restart words, the recovery kernel's console kept and a release read from a stick in it, recovery's touch, its mixer and jog links and its key LEDs, recovery started by kexec with the stick left in, the three kernels started by each other, the display and its picture kept between programs, touch, LEDs, sound, the USB-A hub with a stick and a MIDI device, the Ethernet. A key's utility and recovery kernels, and in one case the release kernel, on xz-emu's machine with a test root built here (BusyBox and `xz/tests/emu/guest/xzt.zig`), the far ends driven by the cases ([emu-cases](kernel/notes/emu-cases.md)) | `uv run --project xz xzemu KEY`, before every hand-over |
 
 Before a key is handed over its emulator cases pass, or the hand-over names each failure and
 its reason ([AGENTS.md](../../AGENTS.md), "How a kernel change lands").

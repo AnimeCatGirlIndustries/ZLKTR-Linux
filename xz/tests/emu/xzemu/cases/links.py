@@ -596,10 +596,12 @@ def link_given(ctx):
 def link_recovery(ctx):
     """Recovery drives both jogs, for the maintenance program's self test: each one's reply is
     read, its inputs in it, and a frame written for its lights is what its far end then hears and
-    accepts. Nothing is written to one before that: until then it is sent zeros, which it refuses."""
+    accepts. Nothing is written to one before that: from its binding until then it is sent zeros,
+    which it refuses."""
     m = ctx.m
     f = facts(ctx)
     got, before = {}, {label: m.far(label, "accepted")["accepted"] for label in JOGS}
+    rebind(ctx, *JOGS)
     for label in JOGS:
         reply = jog_reply(ctx, label, b5=1)
         went = carried(ctx, label, reply)
